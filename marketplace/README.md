@@ -58,7 +58,18 @@ trust root to itself.
 
 Editing the index means re-signing it. The signature covers the file's exact
 bytes. A merge that changes a checksum without a new signature is refused by
-every client rather than silently trusted. `acpilot ext search` on a build whose
+every client rather than silently trusted.
+
+Re-signing is one command, with the maintainer key's 64-hex ed25519 seed:
+
+```bash
+ACPILOT_MAINTAINER_SIGNING_KEY=<64 hex> cargo xtask ext-index
+```
+
+It parses the listing first, refuses a key whose public half is not the one the
+build trusts, and verifies the signature it wrote the way a client does. The
+index and its `.sig` belong in the same pull request: a signature over different
+bytes is the same refusal as no signature at all. `acpilot ext search` on a build whose
 shipped index is stale is still a safe answer: the listings are the release's, not
 a background fetch's.
 

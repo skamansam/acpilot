@@ -2835,6 +2835,19 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     `acpilot update --check` there refuses to replace the copy. The installer also
     printed "no checksums to verify", so it did not compare the download with the
     release's `.sha256`.
+  - **Fixed 2026-11-29:** a release run failed in `installers` with `acpilot-cli-installer.sh
+    names 7 archive(s) and verifies 0`. The archives had downloaded; dist does not hash
+    them again in a global build. It renders each installer's checksums from the
+    `*-dist-manifest.json` files it finds in `target/distrib`, and the archives jobs
+    uploaded only the archives. `cargo xtask dist --artifacts local` now keeps the
+    manifest dist prints (`--output-format=json`) beside the archives, the archives job
+    uploads it, `installers` downloads it with them, and `publish` drops it before
+    attaching the release. The checksum guard now compares the verified count with the
+    archives the job was given, not with the target list, so a planned target that no
+    runner builds does not fail the release. **Open:** the installers still name the
+    four targets no job builds (`aarch64`/`x86_64` musl, linux `aarch64`, Intel macOS),
+    and those downloads are 404s; either those four jobs exist or `targets` shrinks to
+    the three that ship.
   - **Decided 2026-11-17 (ADR 0011):** cargo-dist's shape wins. A release is one archive per program — `acpilot-cli`, `acpilotd`, `acpilot-gui` — that the installers put in the same bin directory, where `acpilot` finds the daemon it spawns by sibling lookup (ADR 0004 §5: `PATH` is deliberately not searched). `release.yml` now runs `cargo xtask dist --artifacts local` per target and `--artifacts global` once, so there is no second shape and nothing is packaged by hand.
   - **Checked 2026-11-17:** `release.yml` installs the generated formulae with real
     Homebrew on a macOS runner, and `publish` waits for that job. It fails the release

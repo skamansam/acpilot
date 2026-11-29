@@ -1167,11 +1167,18 @@ fn run_dist(
         // `--artifacts=local` is not implied by `--target`: without it dist also
         // writes the global installers and the formula, and a release that built
         // those on three runners would upload three files with one name.
-        local.args(["build", "--artifacts=local"]);
+        // `--output-format=json` is the build's manifest. It is the only place a
+        // later build on another machine can read these archives' checksums from;
+        // see `local_manifest_path`.
+        local.args(["build", "--artifacts=local", "--output-format=json"]);
         for target in targets {
             local.args(["--target", target]);
         }
-        if !run_step("build (dist, archives)", local) {
+        if !run_local_build(
+            "build (dist, archives)",
+            local,
+            &local_manifest_path(targets),
+        ) {
             return ExitCode::FAILURE;
         }
     }
@@ -1207,6 +1214,71 @@ fn run_dist(
 
     report_dist_artifacts();
     ExitCode::SUCCESS
+}
+
+/// The manifest dist writes for the archives this machine built.
+///
+/// An installer does not hash the archives it names. It renders the checksums from the
+/// `*-dist-manifest.json` files dist finds in `target/distrib` when the build starts
+/// (`manifest::load_and_merge_manifests`), and a global build on a fresh checkout has
+/// none. `release.yml` therefore uploads this file beside each target's archives and
+/// `installers` downloads both into `target/distrib` before the global build. Without
+/// it every shell installer prints "no checksums to verify" — which is what v0.2.7
+/// shipped, and what the checksum guard below refuses.
+///
+/// The name is the target list, as cargo-dist's own CI names the file. Only the
+/// `-dist-manifest.json` suffix is load-bearing: it is what dist looks for.
+fn local_manifest_path(targets: &[String]) -> PathBuf {
+    let stem = if targets.is_empty() {
+        "host".to_owned()
+    } else {
+        targets.join("-")
+    };
+    dist_dir().join(format!("{stem}-dist-manifest.json"))
+}
+
+/// Run a local dist build and keep the manifest it writes to stdout.
+///
+/// `--output-format=json` puts the manifest on stdout; dist's progress goes to stderr,
+/// so the file is the document and nothing else. It is written to a `.part` path and
+/// renamed on success: dist reads every `*dist-manifest.json` beside it as input, and a
+/// file created empty before the build would be a parse error rather than a build.
+fn run_local_build(name: &str, mut command: Command, manifest: &Path) -> bool {
+    println!("==> {name}");
+    let dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+    if let Err(error) = fs::create_dir_all(dir) {
+        eprintln!("{}: {error}", dir.display());
+        return false;
+    }
+    let partial = manifest.with_extension("json.part");
+    let file = match fs::File::create(&partial) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("{}: {error}", partial.display());
+            return false;
+        }
+    };
+    let status = command.stdout(Stdio::from(file)).status();
+    let built = match status {
+        Ok(status) if status.success() => true,
+        Ok(status) => {
+            eprintln!("==> {name} failed ({status})");
+            false
+        }
+        Err(error) => {
+            eprintln!("==> {name}: {error}");
+            false
+        }
+    };
+    if !built {
+        let _ = fs::remove_file(&partial);
+        return false;
+    }
+    if let Err(error) = fs::rename(&partial, manifest) {
+        eprintln!("{}: {error}", manifest.display());
+        return false;
+    }
+    true
 }
 
 /// The line a formula needs so a Homebrew copy reports itself as `brew`.
@@ -1450,10 +1522,14 @@ const INSTALLER_MARKER: &str =
 
 /// Mark the shell installers, and refuse one that hashes no archive.
 ///
-/// dist reads each archive in `target/distrib` and writes its checksum into the
-/// installer. The `installers` job starts on an empty checkout, so an unguarded run
-/// ships a script that trusts the transport and nothing else. v0.2.7 printed "no
-/// checksums to verify", and no step noticed.
+/// dist writes a checksum into the installer for every archive whose checksum it can
+/// find in `target/distrib`'s `*-dist-manifest.json` files. The `installers` job starts
+/// on an empty checkout, so a run that downloads only the archives — and not the
+/// manifests the archives jobs upload beside them — ships a script that trusts the
+/// transport and nothing else. v0.2.7 printed "no checksums to verify", and no step
+/// noticed. The guard below compares against the archives this job was given, not
+/// against the target list: a target dist plans but no runner builds is a name the
+/// installer already could not download.
 ///
 /// The marker is the other half of the promise. A script that leaves no record of
 /// itself leaves a copy that cannot say whether it may update.
@@ -1494,13 +1570,23 @@ fn mark_shell_installers() -> bool {
                 return false;
             }
         };
-        let (named, verified) = installer_checksum_counts(&text);
-        if named == 0 || verified != named {
+        let Some(program) = installer_program(&name) else {
             eprintln!(
-                "==> dist: {name} names {named} archive(s) and verifies {verified}, so it \
-                 hands `tar` a download nothing checked. dist writes those checksums from \
-                 the archives in target/distrib, which do not exist when the global build \
-                 runs. `release.yml` downloads them first: `installers` needs `archives`."
+                "==> dist: {name} is not named `<program>-installer.sh`, so which archives \
+                 it should verify cannot be counted"
+            );
+            return false;
+        };
+        let (named, verified) = installer_checksum_counts(&text);
+        let present = archives_for_program(&dir, program);
+        if verified == 0 || verified != present {
+            eprintln!(
+                "==> dist: {name} names {named} archive(s) and verifies {verified}, but this \
+                 build has {present} archive(s) for {program}, so it hands `tar` a download \
+                 nothing checked. dist reads those checksums from the `*-dist-manifest.json` \
+                 files in target/distrib. `release.yml`'s archives jobs upload theirs beside \
+                 the archives, and `installers` downloads both: without the manifest a \
+                 global build has the archives and no checksums."
             );
             return false;
         }
@@ -1520,6 +1606,38 @@ fn mark_shell_installers() -> bool {
         println!("    {name} verifies every archive and leaves a marker for update");
     }
     true
+}
+
+/// The program a shell installer installs, from dist's name for the script.
+///
+/// dist writes `<package>-installer.sh`, and the archives the script names are
+/// `<package>-<triple>.tar.gz` or `.zip`. Reading the program back from the name is
+/// what makes the count below one installer's, not the whole directory's: every
+/// installer names all seven targets but only the three every program has.
+fn installer_program(name: &str) -> Option<&str> {
+    name.strip_suffix("-installer.sh")
+}
+
+/// How many of a program's archives this build was given; each must be verified.
+///
+/// The source tarball is not a program's archive: it is made by the global build and
+/// has its own checksum, so counting it would demand a checksum the installer never
+/// names. `.tar.gz` is unix and `.zip` is Windows, the two formats
+/// `dist-workspace.toml` declares.
+fn archives_for_program(dir: &Path, program: &str) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| is_archive_of(program, &entry.file_name().to_string_lossy()))
+        .count()
+}
+
+fn is_archive_of(program: &str, name: &str) -> bool {
+    name.starts_with(&format!("{program}-"))
+        && name != "source.tar.gz"
+        && (name.ends_with(".tar.gz") || name.ends_with(".zip"))
 }
 
 /// How many archives a shell installer names, and how many it checksums.
@@ -2560,6 +2678,51 @@ mod tests {
             _bins="acpilot"
             ;;"#;
         assert_eq!(installer_checksum_counts(checked), (1, 1));
+    }
+
+    #[test]
+    fn an_installer_counts_only_its_own_programs_archives() {
+        assert_eq!(
+            installer_program("acpilot-cli-installer.sh"),
+            Some("acpilot-cli")
+        );
+        assert_eq!(installer_program("acpilotd-installer.sh"), Some("acpilotd"));
+        assert_eq!(installer_program("install.sh"), None);
+
+        assert!(is_archive_of(
+            "acpilot-cli",
+            "acpilot-cli-x86_64-unknown-linux-gnu.tar.gz"
+        ));
+        assert!(is_archive_of(
+            "acpilot-cli",
+            "acpilot-cli-x86_64-pc-windows-msvc.zip"
+        ));
+        // The daemon's archive is not the client's: counting it would make the
+        // client's installer look unchecked.
+        assert!(!is_archive_of(
+            "acpilot-cli",
+            "acpilotd-x86_64-unknown-linux-gnu.tar.gz"
+        ));
+        // The global build makes this beside the archives, with its own checksum.
+        assert!(!is_archive_of("acpilot", "source.tar.gz"));
+        assert!(!is_archive_of(
+            "acpilot-cli",
+            "acpilot-cli-x86_64-unknown-linux-gnu.tar.gz.sha256"
+        ));
+        // The manifest that carries the checksums is not itself an archive.
+        assert!(!is_archive_of(
+            "acpilot-cli",
+            "x86_64-unknown-linux-gnu-dist-manifest.json"
+        ));
+    }
+
+    #[test]
+    fn the_local_manifest_is_named_so_a_global_build_loads_it() {
+        let one = local_manifest_path(&["x86_64-unknown-linux-gnu".to_owned()]);
+        assert!(one.ends_with("x86_64-unknown-linux-gnu-dist-manifest.json"));
+        // A local run with no `--target` builds the host's target, and the file still
+        // has to end in the suffix dist scans for.
+        assert!(local_manifest_path(&[]).ends_with("host-dist-manifest.json"));
     }
 
     /// One job's text: from its key to the next sibling job key.

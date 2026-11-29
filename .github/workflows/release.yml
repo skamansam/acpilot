@@ -209,6 +209,11 @@ jobs:
         run: cargo xtask dist --artifacts local --target "${{ matrix.triple }}"
 
 
+      # `*-dist-manifest.json` is not an artifact a person downloads, but it is the
+      # file the `installers` job needs: dist renders an installer's checksums from the
+      # manifests it finds in `target/distrib`, not by hashing the archives again. A
+      # job that uploads only the archives gives the global build files it cannot read
+      # checksums from, which is how v0.2.7 shipped installers that verified nothing.
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.triple }}
@@ -217,15 +222,17 @@ jobs:
             target/distrib/*.tar.gz.sha256
             target/distrib/*.zip
             target/distrib/*.zip.sha256
+            target/distrib/*-dist-manifest.json
           if-no-files-found: error
 
   installers:
     name: installers
     # `archives` is a need, not just `version`. dist writes each archive's checksum
-    # into the shell installer and the formula. It reads that checksum from the archive
-    # in `target/distrib`. A job that starts before the archives exist finds nothing
-    # there. Every installer then says "no checksums to verify", and the formula has no
-    # `sha256` at all. v0.2.7 shipped exactly that.
+    # into the shell installer and the formula, and it reads that checksum from the
+    # `*-dist-manifest.json` the archives job uploads beside the archive. A job that
+    # starts before those exist finds no checksums at all: every installer says "no
+    # checksums to verify" and the formula has no `sha256`. v0.2.7 shipped exactly
+    # that, and `cargo xtask dist` now fails the build rather than writing one.
     needs: [version, archives]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -241,11 +248,12 @@ jobs:
           command -v dist >/dev/null || cargo install cargo-dist --version "$pinned" --locked
           command -v cargo-cyclonedx >/dev/null || cargo install cargo-cyclonedx --locked
 
-      # dist reads the archives, not the release. The checksum it writes into the
-      # installer and the formula is the digest of a file in `target/distrib`. A fresh
-      # checkout has an empty directory, so an unguarded run makes an installer that
-      # trusts the transport and nothing else. `archives` is a need for the same reason.
-      # A download that starts first finds only this job's own output.
+      # dist reads the archives' manifests, not the release. The checksum it writes
+      # into the installer and the formula comes from the `*-dist-manifest.json` files
+      # in `target/distrib`, and the archives themselves are what those manifests name.
+      # A fresh checkout has an empty directory, so an unguarded run makes an installer
+      # that trusts the transport and nothing else. `archives` is a need for the same
+      # reason; a download that starts first finds only this job's own output.
       - uses: actions/download-artifact@v4
         with:
           path: target/distrib
@@ -509,10 +517,15 @@ jobs:
       # One archive per program, named after the package and the target. The tag
       # says which version. Every `.sha256` has a `.sig` beside it, and `acpilot
       # update` reads the signature before it reads the digest.
+      #
+      # The `*-dist-manifest.json` files came along with the archive artifacts because
+      # the installers job needs them. They describe how the release was built, not what
+      # it ships, so they are removed rather than attached beside the archives.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          rm -f dist/*-dist-manifest.json
           gh release create "${{ needs.version.outputs.tag }}" \
             --target "${{ github.sha }}" \
             --title "Acpilot ${{ needs.version.outputs.version }}" \

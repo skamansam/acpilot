@@ -1834,7 +1834,7 @@ v0.1 (D18).
   - `acpilot ext verify --all` rehashes the store; `acpilot ext prune` removes versions no profile
     activates.
 
-- [ ] **P4.6-4 · Registry: signed static index** (1.5d)
+- [x] **P4.6-4 · Registry: signed static index** (1.5d) — done: signed index, six verbs, `cargo xtask ext-index`
   - The curated list itself exists: `marketplace/index.toml`, reviewed by pull request; `acpilot ext add --from`
     installs. Downloading from a listing, checksums from the index, and the signature remain.
   - `index.json` (`{id, version, kind, checksum, size, publisher, min_acpilot, download}`) plus a
@@ -1867,9 +1867,15 @@ v0.1 (D18).
     spends a budget of `MAX_UNPACKED_BYTES` (64 MiB) from each entry's declared size as it
     writes, naming the entry that crossed it; a download that passes the archive's own check but
     would fill the disk is refused whole, and the store's staging directory means nothing half
-    unpacked survives. **Open:** `--json` and the daemon's `/v1/extensions` surface are P4.6-10,
+    unpacked survives.     **Open:** `--json` and the daemon's `/v1/extensions` surface are P4.6-10,
     and adding a listing means re-signing `index.json` with the maintainer key, which is a
-    release-time step rather than something CI can do.
+    release-time step rather than something CI can do. **Result 2026-11-29:** that step is
+    now one command. `cargo xtask ext-index` parses the reviewed `marketplace/index.json`,
+    refuses a key whose public half is not the one every build trusts, signs the exact
+    bytes, and verifies what it wrote through the same function a client reads before it
+    exits successfully. `marketplace/README.md` documents the invocation. **Open:** a
+    private registry signs its own index with its own key, which this task does not hold;
+    that flow stays the registry's.
 
 - [x] **P4.6-5 · Activation and precedence** (1d) — done: `activation.rs`, `effective.rs`, `ext why`; the daemon's `extension.changed` event waits for the mod-shop phase's task P4.6-10
   - Per-profile `extensions.toml` activation list; precedence built-ins < activated extensions <

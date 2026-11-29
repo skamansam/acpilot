@@ -397,8 +397,11 @@ pub fn verify(
     Ok(signature.key)
 }
 
-/// Sign bytes the way an index is published. Tests only: a program that could
-/// sign an index at runtime would need the maintainer's private key beside it.
+/// Sign bytes the way an index is published.
+///
+/// The caller holds the private key, which is why the shipped daemon never calls this:
+/// `cargo xtask ext-index` is the maintainer's step, and a binary that could sign its
+/// own listing would make the signature mean nothing.
 #[must_use]
 pub fn sign(signing_key: &SigningKey, bytes: &[u8]) -> Signature {
     use ed25519_dalek::Signer;

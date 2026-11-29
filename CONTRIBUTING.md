@@ -574,6 +574,12 @@ per program, named after the package and the target. It installs side by side in
 same bin directory, with a signature over every published checksum (ADR 0011). Nothing in
 the workflow edits an archive after dist made it.
 
+Each archive job uploads the `*-dist-manifest.json` dist wrote beside that target's
+archives. The `installers` job downloads it with them. An installer's checksums come
+from those manifests. It does not compute them from the archives in the job that makes
+the installers. A workflow change that drops the file ships installers that trust the
+transport and nothing else. `cargo xtask dist` fails rather than writing one.
+
 A formula nobody can install is caught before anything is published. The `homebrew` job
 installs `acpilot-cli.rb` and `acpilotd.rb` with Homebrew on a macOS runner. It fails
 the release unless `acpilot update --check` reports `installed by brew` and a plain

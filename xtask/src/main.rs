@@ -1163,6 +1163,23 @@ fn run_dist(
     // once per program. `host` mode alone builds only the installers for *this*
     // machine's OS, which would leave the PowerShell script out of a run on Linux.
     if artifacts.builds_local() {
+        // A local run with no `--target` builds the host. Naming it changes nothing
+        // dist does, and it is what the manifest filter needs: the file this run
+        // writes may hold this target's archives only.
+        let built: Vec<String> = if targets.is_empty() {
+            match host_target() {
+                Some(target) => vec![target],
+                None => {
+                    eprintln!(
+                        "==> dist: cannot ask rustc for the host target, so the archive \
+                         manifest cannot name the only target it should hold"
+                    );
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            targets.to_vec()
+        };
         let mut local = Command::new("dist");
         // `--artifacts=local` is not implied by `--target`: without it dist also
         // writes the global installers and the formula, and a release that built
@@ -1171,13 +1188,14 @@ fn run_dist(
         // later build on another machine can read these archives' checksums from;
         // see `local_manifest_path`.
         local.args(["build", "--artifacts=local", "--output-format=json"]);
-        for target in targets {
+        for target in &built {
             local.args(["--target", target]);
         }
         if !run_local_build(
             "build (dist, archives)",
             local,
-            &local_manifest_path(targets),
+            &local_manifest_path(&built),
+            &built,
         ) {
             return ExitCode::FAILURE;
         }
@@ -1227,14 +1245,11 @@ fn run_dist(
 /// shipped, and what the checksum guard below refuses.
 ///
 /// The name is the target list, as cargo-dist's own CI names the file. Only the
-/// `-dist-manifest.json` suffix is load-bearing: it is what dist looks for.
+/// `-dist-manifest.json` suffix is load-bearing: it is what dist looks for. One file
+/// per target list is also the unit `keep_target_artifacts` narrows, so a rebuild of
+/// that target replaces it rather than adding a second copy of the same digest.
 fn local_manifest_path(targets: &[String]) -> PathBuf {
-    let stem = if targets.is_empty() {
-        "host".to_owned()
-    } else {
-        targets.join("-")
-    };
-    dist_dir().join(format!("{stem}-dist-manifest.json"))
+    dist_dir().join(format!("{}-dist-manifest.json", targets.join("-")))
 }
 
 /// Run a local dist build and keep the manifest it writes to stdout.
@@ -1243,7 +1258,7 @@ fn local_manifest_path(targets: &[String]) -> PathBuf {
 /// so the file is the document and nothing else. It is written to a `.part` path and
 /// renamed on success: dist reads every `*dist-manifest.json` beside it as input, and a
 /// file created empty before the build would be a parse error rather than a build.
-fn run_local_build(name: &str, mut command: Command, manifest: &Path) -> bool {
+fn run_local_build(name: &str, mut command: Command, manifest: &Path, targets: &[String]) -> bool {
     println!("==> {name}");
     let dir = manifest.parent().unwrap_or_else(|| Path::new("."));
     if let Err(error) = fs::create_dir_all(dir) {
@@ -1274,11 +1289,79 @@ fn run_local_build(name: &str, mut command: Command, manifest: &Path) -> bool {
         let _ = fs::remove_file(&partial);
         return false;
     }
+    // Before the rename, so the file dist reads next time is already the narrow one.
+    if let Err(error) = keep_built_targets(&partial, targets) {
+        eprintln!("==> dist: {error}");
+        let _ = fs::remove_file(&partial);
+        return false;
+    }
     if let Err(error) = fs::rename(&partial, manifest) {
         eprintln!("{}: {error}", manifest.display());
         return false;
     }
     true
+}
+
+/// The triple this machine builds for, as rustc names it.
+///
+/// dist resolves the host the same way. A local run with no `--target` builds that
+/// target, and the manifest filter has to name it to keep only its archives.
+fn host_target() -> Option<String> {
+    let output = Command::new("rustc").args(["-vV"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("host: ")
+                .map(|host| host.trim().to_owned())
+        })
+}
+
+/// Reduce the manifest dist wrote to the artifacts these targets produce.
+///
+/// A local build merges every `*dist-manifest.json` already beside it into the one it
+/// writes. A manifest named for one target could therefore carry another target's
+/// digest, and the global build reads all of them: whichever file it reads last wins
+/// for a shared artifact. A rebuilt archive could then be checked against the digest
+/// from before the rebuild, and the installer would reject the archive beside it.
+///
+/// One file per target, holding only that target, gives each archive one
+/// authoritative digest. Rebuilding the target replaces its file, so the stale digest
+/// of anything else it used to carry goes with it.
+fn keep_target_artifacts(manifest: &mut serde_json::Value, targets: &[String]) -> usize {
+    let Some(artifacts) = manifest
+        .get_mut("artifacts")
+        .and_then(|value| value.as_object_mut())
+    else {
+        return 0;
+    };
+    artifacts.retain(|_, artifact| {
+        artifact
+            .get("target_triples")
+            .and_then(|triples| triples.as_array())
+            .is_some_and(|triples| {
+                triples.iter().any(|triple| {
+                    triple
+                        .as_str()
+                        .is_some_and(|triple| targets.iter().any(|target| target == triple))
+                })
+            })
+    });
+    artifacts.len()
+}
+
+/// Read a manifest, keep the built targets' artifacts, and write it back.
+fn keep_built_targets(path: &Path, targets: &[String]) -> Result<usize, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let kept = keep_target_artifacts(&mut manifest, targets);
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(kept)
 }
 
 /// The line a formula needs so a Homebrew copy reports itself as `brew`.
@@ -2720,9 +2803,51 @@ mod tests {
     fn the_local_manifest_is_named_so_a_global_build_loads_it() {
         let one = local_manifest_path(&["x86_64-unknown-linux-gnu".to_owned()]);
         assert!(one.ends_with("x86_64-unknown-linux-gnu-dist-manifest.json"));
-        // A local run with no `--target` builds the host's target, and the file still
-        // has to end in the suffix dist scans for.
-        assert!(local_manifest_path(&[]).ends_with("host-dist-manifest.json"));
+        let two = local_manifest_path(&[
+            "x86_64-unknown-linux-gnu".to_owned(),
+            "aarch64-apple-darwin".to_owned(),
+        ]);
+        assert!(two.ends_with("x86_64-unknown-linux-gnu-aarch64-apple-darwin-dist-manifest.json"));
+    }
+
+    #[test]
+    fn a_targets_manifest_holds_only_that_targets_archives() {
+        // The shape a second local build starts from: its own archive, and the digest
+        // of another target's archive that the first build's manifest merged in. The
+        // global build reads every manifest, so that digest could win for an archive
+        // this run rebuilt, and the installer would reject the archive beside it.
+        let mut manifest = serde_json::json!({
+            "artifacts": {
+                "acpilot-cli-aarch64-apple-darwin.tar.gz": {
+                    "target_triples": ["aarch64-apple-darwin"],
+                    "checksums": {"sha256": "aa"}
+                },
+                "acpilot-cli-x86_64-unknown-linux-gnu.tar.gz": {
+                    "target_triples": ["x86_64-unknown-linux-gnu"],
+                    "checksums": {"sha256": "bb"}
+                },
+                "acpilot-cli-installer.sh": {
+                    "target_triples": ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+                }
+            },
+            "releases": []
+        });
+
+        let kept = keep_target_artifacts(&mut manifest, &["aarch64-apple-darwin".to_owned()]);
+
+        // The installer names both targets and stays: it is not an archive, and it has
+        // no digest to go stale.
+        assert_eq!(kept, 2);
+        assert!(
+            manifest["artifacts"]
+                .get("acpilot-cli-aarch64-apple-darwin.tar.gz")
+                .is_some()
+        );
+        assert!(
+            manifest["artifacts"]
+                .get("acpilot-cli-x86_64-unknown-linux-gnu.tar.gz")
+                .is_none()
+        );
     }
 
     /// One job's text: from its key to the next sibling job key.

@@ -2842,7 +2842,10 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     uploaded only the archives. `cargo xtask dist --artifacts local` now keeps the
     manifest dist prints (`--output-format=json`) beside the archives, the archives job
     uploads it, `installers` downloads it with them, and `publish` drops it before
-    attaching the release. The checksum guard now compares the verified count with the
+    attaching the release. Each local build keeps only that target's artifacts in the
+    file: dist merges every manifest beside it into the one it writes, so a file named
+    for one target could carry another's digest, and the global build could check a
+    rebuilt archive against the digest from before the rebuild. The checksum guard now compares the verified count with the
     archives the job was given, not with the target list, so a planned target that no
     runner builds does not fail the release. **Open:** the installers still name the
     four targets no job builds (`aarch64`/`x86_64` musl, linux `aarch64`, Intel macOS),

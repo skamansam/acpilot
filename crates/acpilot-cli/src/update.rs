@@ -26,7 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
-use acpilot_host::install::{Install, Replaces, install_at};
+use acpilot_host::install::{Install, Replaces, Roots, install_at_with};
 
 use crate::release::{self, PROGRAMS};
 
@@ -58,7 +58,17 @@ impl Plan {
     /// The same, for a binary known by path.
     #[must_use]
     pub fn at(exe: PathBuf) -> Self {
-        match install_at(&exe) {
+        Self::at_in(exe, &Roots::system())
+    }
+
+    /// The same, searching only the roots the caller names.
+    ///
+    /// The daemon and the CLI use [`Self::at`]. Tests use this with
+    /// [`Roots::beside`], so a machine that has acpilot installed does not answer
+    /// a question about a temporary directory.
+    #[must_use]
+    pub fn at_in(exe: PathBuf, roots: &Roots) -> Self {
+        match install_at_with(&exe, roots) {
             Some((marker, install)) => Self {
                 exe,
                 install: Some(install),
@@ -382,9 +392,14 @@ pub fn run(from: Option<PathBuf>, version: Option<String>, check: bool) -> u8 {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use acpilot_host::install::Replaces;
+    use acpilot_host::install::{Replaces, Roots};
 
     use super::{Plan, record, replace, replace_programs};
+
+    /// A plan about this directory only, not about the machine running the test.
+    fn plan(directory: &Path) -> Plan {
+        Plan::at_in(directory.join("acpilot"), &Roots::beside())
+    }
 
     fn marker(directory: &Path, body: &str) -> PathBuf {
         std::fs::write(directory.join("install.json"), body).expect("the marker");
@@ -394,7 +409,7 @@ mod tests {
     #[test]
     fn a_copy_with_no_marker_is_nobody_s_to_replace() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let plan = Plan::at(directory.path().join("acpilot"));
+        let plan = plan(directory.path());
         assert_eq!(plan.replaces(), Replaces::Nobody);
         let report = plan.report().join("\n");
         assert!(report.contains("no install.json was found"), "{report}");
@@ -405,7 +420,7 @@ mod tests {
     fn a_package_managed_copy_reports_the_command_and_not_a_self_update() {
         let directory = tempfile::tempdir().expect("temp dir");
         marker(directory.path(), r#"{ "method": "apt" }"#);
-        let plan = Plan::at(directory.path().join("acpilot"));
+        let plan = plan(directory.path());
         assert_eq!(plan.replaces(), Replaces::PackageManager);
         let report = plan.report().join("\n");
         assert!(
@@ -423,7 +438,7 @@ mod tests {
     fn a_tarball_is_offered_the_update_verb() {
         let directory = tempfile::tempdir().expect("temp dir");
         marker(directory.path(), r#"{ "method": "tarball" }"#);
-        let plan = Plan::at(directory.path().join("acpilot"));
+        let plan = plan(directory.path());
         let report = plan.report().join("\n");
         assert!(report.contains("  acpilot update\n"), "{report}");
         assert!(report.contains("acpilot update --from"), "{report}");
@@ -483,7 +498,7 @@ mod tests {
             directory.path(),
             r#"{ "method": "script", "version": "0.1.0" }"#,
         );
-        let plan = Plan::at(directory.path().join("acpilot"));
+        let plan = plan(directory.path());
         record(&plan, "0.2.0").expect("the marker is written");
         let written = std::fs::read_to_string(directory.path().join("install.json"))
             .expect("the marker is readable");
@@ -500,7 +515,7 @@ mod tests {
     #[test]
     fn a_copy_with_no_marker_records_nothing() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let plan = Plan::at(directory.path().join("acpilot"));
+        let plan = plan(directory.path());
         record(&plan, "0.2.0").expect("nothing to write is not a failure");
         assert!(!directory.path().join("install.json").exists());
     }

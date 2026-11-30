@@ -58,6 +58,27 @@ fn acpilot_with_env(args: &[&str], key: &str, value: &str) -> Output {
         .expect("run acpilot")
 }
 
+#[test]
+fn a_reader_that_closes_early_does_not_panic_the_printer() {
+    use std::process::Stdio;
+
+    // The parent drops the read end before the child has finished starting, so
+    // the first line the command prints meets a closed pipe. `println!` treats
+    // that as fatal. A pipeline treats it as the page being long enough.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .arg("version")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn acpilot");
+    drop(child.stdout.take());
+
+    let output = child.wait_with_output().expect("wait for acpilot");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}
+
 /// A listener answering the two calls `acpilot recipes run` makes: `/v1/health`
 /// and one named run as an SSE stream.
 ///

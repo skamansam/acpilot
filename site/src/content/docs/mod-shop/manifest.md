@@ -69,7 +69,11 @@ path = "grammars/rust"              # manifest.toml + .wasm + queries there
 | `keymap` | A `keymap.toml` layer | Applied above built-ins, below your own file |
 
 A `snippets` file names one language and its templates. A template has a prefix,
-the body lines, and an optional description:
+the body lines, and an optional description. A body may use `$1`, `${1}`,
+`${1:name}`, `${1|one,two|}` and `$0`. `$0` is the final caret. A choice inserts
+its first option and keeps the rest for `Tab`/`Shift-Tab` while that stop is
+selected. A
+backslash takes the next character literally, so `\,` is a comma inside an option:
 
 ```json
 {

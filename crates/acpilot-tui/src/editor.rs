@@ -137,10 +137,20 @@ pub struct PaintedRow {
     pub width: usize,
 }
 
+/// One stop of the snippet being filled.
+#[derive(Clone, Debug)]
+struct SnippetStop {
+    range: Range<usize>,
+    /// The alternatives a choice offers, including the one in the text.
+    choices: Vec<String>,
+    /// Which choice the text currently holds.
+    selected: usize,
+}
+
 /// The tab stops of the snippet being filled.
 #[derive(Clone, Debug)]
 struct SnippetSession {
-    stops: Vec<Range<usize>>,
+    stops: Vec<SnippetStop>,
     current: usize,
 }
 
@@ -374,11 +384,21 @@ impl EditorPane {
         let template = acpilot_text::snippet::expand(body);
         let range = self.document.selections().primary().range();
         let start = range.start;
-        let edited = self.document.insert(&template.text, now);
+        // An empty template still replaces the run it was asked to cover. The
+        // document's insert ignores empty text rather than deleting a selection.
+        let edited = if template.text.is_empty() && !range.is_empty() {
+            self.document.delete_backward(now)
+        } else {
+            self.document.insert(&template.text, now)
+        };
         let stops = template
             .stops
             .iter()
-            .map(|stop| (start + stop.start)..(start + stop.end))
+            .map(|stop| SnippetStop {
+                range: (start + stop.range.start)..(start + stop.range.end),
+                choices: stop.choices.clone(),
+                selected: 0,
+            })
             .collect();
         self.snippet = Some(SnippetSession { stops, current: 0 });
         self.set_mode(Mode::Insert);
@@ -394,11 +414,64 @@ impl EditorPane {
         edited || !template.text.is_empty()
     }
 
+    /// Insert a snippet over a run the caller named, such as the word a
+    /// completion trigger fired on.
+    ///
+    /// The run is selected first, so one undo step takes back the replacement
+    /// as well as the insertion.
+    pub fn insert_snippet_over(&mut self, body: &str, range: Range<usize>, now: Instant) -> bool {
+        self.document.set_selections(Selections::new(
+            vec![Selection::new(range.start, range.end)],
+            0,
+        ));
+        self.insert_snippet(body, now)
+    }
+
+    /// The word the caret sits behind: the run a completion trigger replaces.
+    ///
+    /// A word is what the undo history calls one: a letter, a digit or `_`. The
+    /// trigger and a grouped undo therefore agree about where the run starts.
+    #[must_use]
+    pub fn word_before_caret(&self) -> Option<(Range<usize>, String)> {
+        let at = self.caret_offset();
+        let buffer = self.document.buffer();
+        let mut start = at;
+        while start > 0
+            && buffer
+                .char_at(start - 1)
+                .is_some_and(acpilot_text::buffer::is_word)
+        {
+            start -= 1;
+        }
+        if start == at {
+            return None;
+        }
+        let word: String = (start..at)
+            .filter_map(|index| buffer.char_at(index))
+            .collect();
+        Some((start..at, word))
+    }
+
     /// Move to the next or previous snippet stop.
     ///
+    /// A choice stop holds both keys while it has another answer. Its options are
+    /// the smaller steps inside one stop, and this is the key that walks stops.
     /// Returns `false` when no snippet is active, so the caller can indent
     /// instead. A forward move past the last stop ends the snippet.
-    pub fn snippet_next(&mut self, forward: bool) -> bool {
+    pub fn snippet_next(&mut self, forward: bool, now: Instant) -> bool {
+        if self.snippet.as_ref().is_some_and(|snippet| {
+            snippet.stops.get(snippet.current).is_some_and(|stop| {
+                stop.choices.len() > 1
+                    && if forward {
+                        stop.selected + 1 < stop.choices.len()
+                    } else {
+                        stop.selected > 0
+                    }
+            })
+        }) {
+            self.snippet_choice(forward, now);
+            return true;
+        }
         let next = match &self.snippet {
             None => return false,
             Some(snippet) if forward && snippet.current + 1 >= snippet.stops.len() => None,
@@ -438,7 +511,7 @@ impl EditorPane {
             .snippet
             .as_ref()
             .and_then(|snippet| snippet.stops.get(index))
-            .cloned()
+            .map(|stop| stop.range.clone())
         else {
             return;
         };
@@ -454,6 +527,58 @@ impl EditorPane {
         self.rebuild();
     }
 
+    /// Put the next or previous choice of the current stop in the text.
+    ///
+    /// A stop with fewer than two choices is not offering a choice, so the key
+    /// does nothing. The replacement is one edit and every later stop moves with
+    /// it, which keeps the walk on the text the template named.
+    pub fn snippet_choice(&mut self, forward: bool, now: Instant) -> bool {
+        let Some(current) = self.snippet.as_ref().map(|snippet| snippet.current) else {
+            return false;
+        };
+        let Some(stop) = self
+            .snippet
+            .as_ref()
+            .and_then(|snippet| snippet.stops.get(current))
+        else {
+            return false;
+        };
+        if stop.choices.len() < 2 {
+            return false;
+        }
+        let count = stop.choices.len();
+        let selected = if forward {
+            (stop.selected + 1) % count
+        } else {
+            (stop.selected + count - 1) % count
+        };
+        let range = stop.range.clone();
+        let text = stop.choices[selected].clone();
+        let inserted = text.chars().count();
+        self.document.set_selections(Selections::new(
+            vec![Selection::new(range.start, range.end)],
+            0,
+        ));
+        self.anchor = None;
+        let edited = if text.is_empty() {
+            self.document.delete_backward(now)
+        } else {
+            self.document.insert(&text, now)
+        };
+        if !edited {
+            self.select_stop(current);
+            return false;
+        }
+        if let Some(snippet) = self.snippet.as_mut() {
+            snippet.stops[current].selected = selected;
+        }
+        self.adjust_snippet(range.start, range.len(), inserted);
+        self.settle();
+        self.select_stop(current);
+        self.message = format!("choice {}/{count}", selected + 1);
+        true
+    }
+
     /// Shift stops after an insertion, and reshape the stop the insertion covered.
     fn adjust_snippet(&mut self, start: usize, removed: usize, inserted: usize) {
         let Some(snippet) = &mut self.snippet else {
@@ -461,15 +586,15 @@ impl EditorPane {
         };
         let end = start + removed;
         for stop in &mut snippet.stops {
-            if stop.end <= start {
+            if stop.range.end <= start {
                 continue;
             }
-            if stop.start >= end {
-                stop.start = stop.start - removed + inserted;
-                stop.end = stop.end - removed + inserted;
+            if stop.range.start >= end {
+                stop.range.start = stop.range.start - removed + inserted;
+                stop.range.end = stop.range.end - removed + inserted;
             } else {
-                stop.start = start;
-                stop.end = start + inserted;
+                stop.range.start = start;
+                stop.range.end = start + inserted;
             }
         }
     }
@@ -1578,10 +1703,41 @@ mod tests {
 
         pane.type_text("main", Instant::now());
         assert_eq!(pane.document().text(), "fn main() {\n    \n}");
-        assert!(pane.snippet_next(true));
+        assert!(pane.snippet_next(true, Instant::now()));
         assert_eq!(pane.caret_offset(), 16);
-        assert!(pane.snippet_next(true));
+        assert!(pane.snippet_next(true, Instant::now()));
         assert!(!pane.in_snippet());
+    }
+
+    #[test]
+    fn a_choice_stop_cycles_its_options_and_moves_what_follows() {
+        let mut grammars = Grammars::new();
+        let mut pane =
+            EditorPane::from_text("src/main.rs", "", LineChanges::default(), &mut grammars);
+        pane.insert_snippet("${1|let,const|} x = 1; $0", Instant::now());
+        assert_eq!(pane.document().text(), "let x = 1; ");
+        assert_eq!(pane.selection(), Some(0..3));
+
+        assert!(
+            pane.snippet_next(true, Instant::now()),
+            "Tab takes the next choice"
+        );
+        assert_eq!(pane.document().text(), "const x = 1; ");
+        assert_eq!(
+            pane.selection(),
+            Some(0..5),
+            "the longer option is selected"
+        );
+
+        assert!(
+            pane.snippet_next(true, Instant::now()),
+            "the last choice walks on"
+        );
+        assert_eq!(pane.caret_offset(), 13, "the final caret moved with it");
+        assert!(
+            !pane.snippet_choice(true, Instant::now()),
+            "the final caret offers no choice"
+        );
     }
 
     #[test]
@@ -1592,7 +1748,7 @@ mod tests {
         pane.insert_snippet("${1:name} $0", Instant::now());
         pane.type_text("x", Instant::now());
         assert_eq!(pane.document().text(), "x ");
-        pane.snippet_next(true);
+        pane.snippet_next(true, Instant::now());
         assert_eq!(pane.caret_offset(), 2);
     }
 

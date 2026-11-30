@@ -306,11 +306,14 @@ and `y` copies it. `d`/`x` delete it in one undo step, and `Esc` or another `v`
 leaves it. `:` opens a command line. `:w` is the same daemon write as `Ctrl-S`.
 `:q` refuses while the buffer has unsaved text, and `:q!` discards it. `:N` goes to
 a line and `:e path` opens a file. `:snippet <prefix>` inserts the template an
-active pack defines for the file's language. `:snippet` with no prefix opens a
-picker. Type to narrow it, move with Up/Down or Tab, insert with `Enter`, and
-leave with `Esc` without touching the buffer. `Tab` and `Shift-Tab` walk the
-template's stops. Either key indents when no template is being filled. The whole
-insertion is one undo step, and moving the caret ends the walk. A run of Up/Down
+active pack defines for the file's language. A `${1|let,const|}` choice inserts
+`let`, and `Tab`/`Shift-Tab` put the next or previous option in the text before
+they walk on. `:snippet` with no prefix opens a picker. In insert mode,
+`Ctrl-Space` opens the same picker filtered by the word behind the caret.
+Choosing a row replaces that word. Type to narrow it, move with Up/Down or Tab,
+insert with `Enter`, and leave with `Esc` without touching the buffer. `Tab` and `Shift-Tab`
+walk the template's stops. Either key indents when no template is being filled.
+The whole insertion is one undo step, and moving the caret ends the walk. A run of Up/Down
 keeps the column it started from across a short line. Shift-click extends the
 selection from its start.
 

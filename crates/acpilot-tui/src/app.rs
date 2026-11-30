@@ -24,6 +24,7 @@ use crate::lab::{FIELDS, Lab, Pane};
 use crate::layout::{Layout, MAX_FILES, MAX_SIDEBAR, MIN_FILES, MIN_SIDEBAR};
 use crate::theme::Theme;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 /// How long the open buffer has to stop changing before its problems are asked about.
 ///
@@ -224,17 +225,21 @@ pub struct Palette {
 
 /// The snippet picker, while it is up.
 ///
-/// `:snippet` with no prefix asks which template to insert. This is a list, not a
-/// second command. The templates belong to the active packs, and a person need not
-/// remember every prefix one of them declares. The filter matches the prefix and
-/// the description, because a person who does not remember the prefix can search
-/// by the description.
+/// `:snippet` with no prefix and `Ctrl-Space` both ask which template to insert.
+/// This is a list, not a second command. The templates belong to the active packs,
+/// and a person need not remember every prefix one of them declares. The filter
+/// matches the prefix and the description, because a person who does not remember
+/// the prefix can search by the description.
 #[derive(Debug, Clone, Default)]
 pub struct SnippetPicker {
     /// The query that filters it.
     pub query: String,
     /// The index of the marked row, in the filtered list.
     pub selected: usize,
+    /// The word a completion trigger fired on. Choosing a row replaces it, so
+    /// `Ctrl-Space` after `fn` writes the template instead of appending to the
+    /// prefix a person already typed.
+    pub replace: Option<Range<usize>>,
 }
 
 /// The skills a new external-agent session will receive.
@@ -5540,7 +5545,7 @@ impl App {
                 if prefix.is_empty() {
                     self.open_snippets();
                 } else {
-                    self.insert_snippet(prefix);
+                    self.insert_snippet(prefix, None);
                 }
                 None
             }
@@ -5569,6 +5574,36 @@ impl App {
         }
         self.snippet_picker = Some(SnippetPicker::default());
         self.status = format!("snippets · {count} for {language} · type to filter");
+    }
+
+    /// `Ctrl-Space`: the picker, narrowed to the word behind the caret.
+    ///
+    /// This is the completion trigger the list lacked. It behaves like
+    /// `:snippet` with no prefix — the list still filters and `Esc` still writes
+    /// nothing — except that choosing a row replaces the typed word. A caret
+    /// that is not behind a word opens the whole list, the way a completion key
+    /// does when there is nothing to complete.
+    fn complete_snippet(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            self.notice("no file is open · nothing to insert into");
+            return;
+        };
+        let language = self.grammars.language_for_path(editor.path());
+        let count = self.snippets.get(&language).map_or(0, Vec::len);
+        if count == 0 {
+            self.notice(&format!("no snippets for {language}"));
+            return;
+        }
+        let (replace, word) = match editor.word_before_caret() {
+            Some((range, word)) => (Some(range), word),
+            None => (None, String::new()),
+        };
+        self.snippet_picker = Some(SnippetPicker {
+            query: word,
+            selected: 0,
+            replace,
+        });
+        self.status = format!("snippets · {count} for {language} · Enter inserts");
     }
 
     /// The snippets the picker lists, filtered by the query.
@@ -5640,9 +5675,13 @@ impl App {
             }
             KeyCode::Enter => {
                 let chosen = self.snippet_matches().get(selected).cloned();
+                let replace = self
+                    .snippet_picker
+                    .as_ref()
+                    .and_then(|picker| picker.replace.clone());
                 self.snippet_picker = None;
                 if let Some(snippet) = chosen {
-                    self.insert_snippet(&snippet.prefix);
+                    self.insert_snippet(&snippet.prefix, replace);
                 }
             }
             KeyCode::Char(character) if !control => {
@@ -5657,7 +5696,10 @@ impl App {
     }
 
     /// Insert the active pack's template for a prefix into the open buffer.
-    fn insert_snippet(&mut self, prefix: &str) {
+    ///
+    /// `replace` is the word a completion trigger fired on. `:snippet` names a
+    /// prefix and inserts at the caret, so it passes none.
+    fn insert_snippet(&mut self, prefix: &str, replace: Option<Range<usize>>) {
         let Some(editor) = self.editor.as_ref() else {
             self.notice("no file is open · nothing to insert into");
             return;
@@ -5676,7 +5718,12 @@ impl App {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
-        if editor.insert_snippet(&body, std::time::Instant::now()) {
+        let now = std::time::Instant::now();
+        let inserted = match replace {
+            Some(range) => editor.insert_snippet_over(&body, range, now),
+            None => editor.insert_snippet(&body, now),
+        };
+        if inserted {
             self.status = editor.message().to_owned();
         } else {
             self.status = format!("snippet `{prefix}` inserted nothing");
@@ -5731,6 +5778,20 @@ impl App {
     fn editor_key(&mut self, key: KeyEvent) -> Option<Request> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        // A completion trigger asks the app rather than the pane: the picker and
+        // the active packs are the app's. It is answered before the editable pane
+        // is borrowed, because that borrow and a second one are the same editor.
+        // A prompt is a text field, so `Ctrl-Space` inside one is not a trigger.
+        if key.code == KeyCode::Char(' ')
+            && control
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.mode() == Mode::Insert && !editor.is_prompting())
+        {
+            self.complete_snippet();
+            return None;
+        }
         // A save is the pane's rather than the buffer's: the write goes through the
         // daemon, so the key is answered before the document is borrowed. The key is
         // the keymap's like every other verb, so moving it off `Ctrl-S` moves the
@@ -5787,10 +5848,10 @@ impl App {
                 }
                 // A live snippet owns Tab: it walks its stops before it indents.
                 KeyCode::Tab if editor.in_snippet() => {
-                    editor.snippet_next(true);
+                    editor.snippet_next(true, std::time::Instant::now());
                 }
                 KeyCode::BackTab if editor.in_snippet() => {
-                    editor.snippet_next(false);
+                    editor.snippet_next(false, std::time::Instant::now());
                 }
                 // One level is four spaces because nothing in this build reads a
                 // tab width yet; the settings cascade's answer is P4-7's.
@@ -10942,6 +11003,94 @@ mod tests {
             editor.selection(),
             Some(3..7),
             "BackTab returned to the name"
+        );
+    }
+
+    #[test]
+    fn the_completion_trigger_fires_on_the_word_behind_the_caret() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "fn".to_owned(),
+                body: vec![
+                    "fn ${1:name}() {".to_owned(),
+                    "    $0".to_owned(),
+                    "}".to_owned(),
+                ],
+                description: None,
+            }],
+        }]);
+
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('f')));
+        app.handle_key(key(KeyCode::Char('n')));
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+
+        let picker = app
+            .snippet_picker
+            .as_ref()
+            .expect("the trigger opened the list");
+        assert_eq!(picker.query, "fn", "the word behind the caret filters it");
+        assert_eq!(picker.replace, Some(0..2), "and choosing replaces it");
+        assert_eq!(app.snippet_matches().len(), 1);
+
+        app.handle_key(key(KeyCode::Enter));
+        let editor = app.editor.as_ref().expect("a buffer");
+        assert_eq!(
+            editor.document().text(),
+            "fn name() {\n    \n}",
+            "the typed prefix was replaced, not appended to"
+        );
+    }
+
+    #[test]
+    fn tab_walks_a_choices_options_and_then_the_stops() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "let".to_owned(),
+                body: vec!["${1|let,const|} x = 1;".to_owned()],
+                description: None,
+            }],
+        }]);
+        app.ex_command("snippet let");
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "let x = 1;"
+        );
+
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "const x = 1;"
+        );
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "let x = 1;"
+        );
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").caret_offset(),
+            12,
+            "past the last choice, Tab reaches the final caret"
         );
     }
 

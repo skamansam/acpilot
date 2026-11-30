@@ -27,6 +27,32 @@ use crate::ext::{self, Paths};
 use crate::registry;
 use crate::secret;
 
+/// Print one line, and let a reader that closed early be the end of it.
+///
+/// `println!` panics when stdout returns `EPIPE`, so `acpilot ext list | head`
+/// would exit 101 with a panic message. A closed pipe is the shell saying the
+/// page was enough, not a failure of the command. Every line this binary prints
+/// goes through here, so the answer belongs to the CLI rather than to one verb.
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, $($arg)*);
+    }};
+}
+
+/// `out!` with the same answer to a closed reader.
+///
+/// The panel and the rendered reports do not end in a newline of their own, so
+/// they need the other half of the pair.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let mut stdout = std::io::stdout();
+        let _ = write!(stdout, $($arg)*);
+    }};
+}
+
 /// `acpilot` command line.
 #[derive(Debug, Parser)]
 #[command(
@@ -905,8 +931,8 @@ pub fn run(cli: Cli) -> u8 {
     let Cli { profile, command } = cli;
     match command {
         Some(Command::Version) => {
-            println!("acpilot {}", acpilot_core::VERSION);
-            println!("api      {API_PREFIX}");
+            outln!("acpilot {}", acpilot_core::VERSION);
+            outln!("api      {API_PREFIX}");
             exit::SUCCESS
         }
         Some(Command::Update {
@@ -975,7 +1001,7 @@ pub fn run(cli: Cli) -> u8 {
             use clap::CommandFactory;
             let mut command = Cli::command();
             let _ = command.print_help();
-            println!();
+            outln!();
             exit::USAGE
         }
     }
@@ -1002,7 +1028,7 @@ fn run_doctor(
     );
     match doctor::collect(path, profile, &installed, &probe_agent, daemon) {
         Ok(report) => {
-            print!("{}", report.render());
+            out!("{}", report.render());
             if report.ok() {
                 exit::SUCCESS
             } else {
@@ -1090,7 +1116,7 @@ fn run_workspace(command: WorkspaceCommand, profile: Option<&str>) -> u8 {
     };
     match runtime.block_on(running.client.open_workspace(profile, &request)) {
         Ok(opened) => {
-            println!(
+            outln!(
                 "opened {} (profile {})",
                 opened.id,
                 if opened.profile.is_empty() {
@@ -1231,7 +1257,7 @@ fn create_profile(
         eprintln!("acpilot profile new: {error}");
         return exit::FAILURE;
     }
-    println!("created {id} at {}", roots.config.display());
+    outln!("created {id} at {}", roots.config.display());
     exit::SUCCESS
 }
 
@@ -1246,8 +1272,8 @@ fn list_profiles(config: &ConfigArgs) -> u8 {
         }
     };
     if registry.profiles.is_empty() {
-        println!("no profiles in {}", root.display());
-        println!("  acpilot profile new work creates one");
+        outln!("no profiles in {}", root.display());
+        outln!("  acpilot profile new work creates one");
         return exit::SUCCESS;
     }
     for (id, record) in &registry.profiles {
@@ -1260,7 +1286,7 @@ fn list_profiles(config: &ConfigArgs) -> u8 {
             .extends
             .as_ref()
             .map_or_else(String::new, |parent| format!("  extends {parent}"));
-        println!(
+        outln!(
             "{marker} {:<16} {}{extends}",
             id.as_str(),
             record.label_or(id)
@@ -1294,23 +1320,23 @@ fn show_profile(name: &str, config: &ConfigArgs) -> u8 {
         );
         return exit::NOT_FOUND;
     }
-    println!("profile    {id}");
+    outln!("profile    {id}");
     match record {
         Some(record) => {
-            println!("label      {}", record.label_or(&id));
-            println!(
+            outln!("label      {}", record.label_or(&id));
+            outln!(
                 "extends    {}",
                 record.extends.as_ref().map_or("none", ProfileId::as_str)
             );
-            println!(
+            outln!(
                 "created    {}",
                 record.created_at.as_deref().unwrap_or("not recorded")
             );
         }
-        None => println!("registry   no row · the directory exists without one"),
+        None => outln!("registry   no row · the directory exists without one"),
     }
     let active = registry.active_profile.as_ref() == Some(&id);
-    println!("active     {active}");
+    outln!("active     {active}");
     for (label, path) in [
         ("config", &roots.config),
         ("data", &roots.data),
@@ -1319,7 +1345,7 @@ fn show_profile(name: &str, config: &ConfigArgs) -> u8 {
         ("runtime", &roots.runtime),
     ] {
         let state = if path.exists() { "present" } else { "missing" };
-        println!("{label:<10} {} · {state}", path.display());
+        outln!("{label:<10} {} · {state}", path.display());
     }
     exit::SUCCESS
 }
@@ -1349,7 +1375,7 @@ fn use_profile(name: &str, config: &ConfigArgs) -> u8 {
         return exit::NOT_FOUND;
     }
     if registry.active_profile.as_ref() == Some(&id) {
-        println!("{id} is already the active profile");
+        outln!("{id} is already the active profile");
         return exit::SUCCESS;
     }
     registry.active_profile = Some(id.clone());
@@ -1357,7 +1383,7 @@ fn use_profile(name: &str, config: &ConfigArgs) -> u8 {
         eprintln!("acpilot profile use: {error}");
         return exit::FAILURE;
     }
-    println!("active profile is now {id}");
+    outln!("active profile is now {id}");
     exit::SUCCESS
 }
 
@@ -1458,7 +1484,7 @@ fn import_profile(file: &Path, config: &ConfigArgs) -> u8 {
         eprintln!("acpilot profile import: {error}");
         return exit::FAILURE;
     }
-    println!("imported {id} from {} · {written} files", file.display());
+    outln!("imported {id} from {} · {written} files", file.display());
     exit::SUCCESS
 }
 
@@ -1557,7 +1583,7 @@ fn diff_profiles(a: &str, b: &str, config: &ConfigArgs) -> u8 {
                 return exit::FAILURE;
             }
         };
-    println!("{a} -> {b}");
+    outln!("{a} -> {b}");
     let mut keys: Vec<&String> = left_values.keys().chain(right_values.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -1569,16 +1595,16 @@ fn diff_profiles(a: &str, b: &str, config: &ConfigArgs) -> u8 {
             continue;
         }
         differences += 1;
-        println!("  {key}");
+        outln!("  {key}");
         let (value, origin) =
             left.map_or(("not set", "-"), |pair| (pair.0.as_str(), pair.1.as_str()));
-        println!("    {a}: {value}\n       from {origin}");
+        outln!("    {a}: {value}\n       from {origin}");
         let (value, origin) =
             right.map_or(("not set", "-"), |pair| (pair.0.as_str(), pair.1.as_str()));
-        println!("    {b}: {value}\n       from {origin}");
+        outln!("    {b}: {value}\n       from {origin}");
     }
     if differences == 0 {
-        println!("  no effective difference");
+        outln!("  no effective difference");
     }
     exit::SUCCESS
 }
@@ -1644,7 +1670,7 @@ fn run_profile(command: ProfileCommand) -> u8 {
             match output {
                 Some(path) => match export::write(&document, &path, with_secrets) {
                     Ok(()) => {
-                        println!("exported {id} to {}", path.display());
+                        outln!("exported {id} to {}", path.display());
                         exit::SUCCESS
                     }
                     Err(message) => {
@@ -1653,7 +1679,7 @@ fn run_profile(command: ProfileCommand) -> u8 {
                     }
                 },
                 None => {
-                    print!("{document}");
+                    out!("{document}");
                     exit::SUCCESS
                 }
             }
@@ -1709,9 +1735,9 @@ fn run_profile(command: ProfileCommand) -> u8 {
                 }
                 removed += 1;
                 if purge {
-                    println!("removed {}", path.display());
+                    outln!("removed {}", path.display());
                 } else {
-                    println!("moved {} to the trash", path.display());
+                    outln!("moved {} to the trash", path.display());
                 }
             }
             if removed == 0 {
@@ -1779,8 +1805,8 @@ fn run_config(command: ConfigCommand, profile: Option<&str>) -> u8 {
     };
     match cascade.explain(&key) {
         Ok(explanation) => {
-            println!("{} = {}", explanation.key, explanation.render_value());
-            println!("  from {}", explanation.origin);
+            outln!("{} = {}", explanation.key, explanation.render_value());
+            outln!("  from {}", explanation.origin);
             exit::SUCCESS
         }
         Err(error) => {
@@ -1804,7 +1830,7 @@ fn run_agents(command: AgentsCommand, profile: Option<&str>) -> u8 {
             let path = acpilot_agent::promote::path_in(profile.root());
             match acpilot_agent::promote::demote(&path, &id) {
                 Ok(()) => {
-                    println!("removed {id} from {}", path.display());
+                    outln!("removed {id} from {}", path.display());
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -1883,10 +1909,10 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
         match action {
             Action::Pair(grant) => match client.pair_driver(grant).await {
                 Ok(code) => {
-                    println!("code {}", code.code);
-                    println!("expires {}", code.expires_at);
+                    outln!("code {}", code.code);
+                    outln!("expires {}", code.expires_at);
                     if let Some(url) = code.handshake_url {
-                        println!("connect {url}");
+                        outln!("connect {url}");
                     }
                     exit::SUCCESS
                 }
@@ -1899,27 +1925,28 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
                 Ok(bridge) => {
                     if json {
                         match serde_json::to_string_pretty(&bridge) {
-                            Ok(text) => println!("{text}"),
+                            Ok(text) => outln!("{text}"),
                             Err(error) => {
                                 eprintln!("acpilot acp bridge: {error}");
                                 return exit::FAILURE;
                             }
                         }
                     } else if bridge.enabled {
-                        println!("enabled");
+                        outln!("enabled");
                         if let Some(bind) = bridge.bind {
-                            println!("bind {bind}");
+                            outln!("bind {bind}");
                         }
                         if let Some(url) = bridge.public_url {
-                            println!("public {url}");
+                            outln!("public {url}");
                         }
-                        println!("token required {}", bridge.require_token);
-                        println!(
+                        outln!("token required {}", bridge.require_token);
+                        outln!(
                             "drivers {} connected · {} known",
-                            bridge.connected, bridge.known_drivers
+                            bridge.connected,
+                            bridge.known_drivers
                         );
                     } else {
-                        println!("off");
+                        outln!("off");
                     }
                     exit::SUCCESS
                 }
@@ -1932,17 +1959,17 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
                 Ok(drivers) => {
                     if json {
                         match serde_json::to_string_pretty(&drivers) {
-                            Ok(text) => println!("{text}"),
+                            Ok(text) => outln!("{text}"),
                             Err(error) => {
                                 eprintln!("acpilot acp drivers: {error}");
                                 return exit::FAILURE;
                             }
                         }
                     } else if drivers.is_empty() {
-                        println!("no drivers paired");
+                        outln!("no drivers paired");
                     } else {
                         for driver in drivers {
-                            println!(
+                            outln!(
                                 "{}\t{}\t{:?}\t{} sessions · {} turns\t{}",
                                 driver.id,
                                 driver.name,
@@ -1962,7 +1989,7 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
             },
             Action::Revoke(id) => match client.revoke_driver(&id).await {
                 Ok(driver) => {
-                    println!("revoked {}", driver.id);
+                    outln!("revoked {}", driver.id);
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -2126,8 +2153,8 @@ fn run_models(command: ModelsCommand, profile: Option<&str>) -> u8 {
         }
     };
     if targets.is_empty() {
-        println!("no providers declared in {}", path.display());
-        println!("  add a `[[providers]]` table to that file, then ask it here");
+        outln!("no providers declared in {}", path.display());
+        outln!("  add a `[[providers]]` table to that file, then ask it here");
         return exit::SUCCESS;
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -2163,9 +2190,9 @@ fn run_models(command: ModelsCommand, profile: Option<&str>) -> u8 {
         // opinion about what a refused credential means.
         let credential = acpilotd::providers::Credential::resolve(keyring.as_ref(), &request);
         let row = runtime.block_on(acpilotd::providers::probe(&request, credential));
-        println!("{}", render_provider(&row));
+        outln!("{}", render_provider(&row));
         if let Some(detail) = &row.detail {
-            println!("  {detail}");
+            outln!("  {detail}");
         }
         // Written where the daemon reads it, so a restart shows this answer. A
         // verb that asked and then forgot would make every start look unprobed.
@@ -2616,13 +2643,13 @@ fn run_keys(command: KeysCommand, profile: Option<&str>) -> u8 {
                 }
             };
             for layer in &layers {
-                println!("layer {} · {} keys", layer.extension, layer.keys.len());
+                outln!("layer {} · {} keys", layer.extension, layer.keys.len());
             }
-            println!("preset {}", keymap.preset_name());
+            outln!("preset {}", keymap.preset_name());
             for context in acpilot_tui::keymap::Context::ALL {
-                println!("[{}]", context.name());
+                outln!("[{}]", context.name());
                 for (keys, what) in keymap.rows(context) {
-                    println!("  {keys:<18} {what}");
+                    outln!("  {keys:<18} {what}");
                 }
             }
             exit::SUCCESS
@@ -2756,7 +2783,7 @@ fn run_serve(flags: ServeFlags) -> u8 {
             acpilotd::Target::Tcp(addr),
             acpilotd::shutdown(),
             move |bound| {
-                print!(
+                out!(
                     "{}",
                     serve_panel(&bound, &secret, &token_path, started.elapsed())
                 )
@@ -2960,13 +2987,13 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                                 "activated_in": activated,
                             }));
                         } else {
-                            println!("linked {} to {}", stored.label(), stored.path.display());
-                            println!("edits in the checkout apply without adding it again");
+                            outln!("linked {} to {}", stored.label(), stored.path.display());
+                            outln!("edits in the checkout apply without adding it again");
                             match activated {
                                 Some(profile) => {
-                                    println!("activated {} in profile {profile}", stored.id);
+                                    outln!("activated {} in profile {profile}", stored.id);
                                 }
-                                None => println!(
+                                None => outln!(
                                     "approve it for a profile with `acpilot ext activate {} \
                                      --profile <name>`",
                                     stored.id
@@ -3082,7 +3109,7 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                         print_json(&serde_json::json!({ "id": id, "lines": lines }));
                     } else {
                         for line in lines {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                     }
                     exit::SUCCESS
@@ -3110,7 +3137,7 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                         }));
                     } else {
                         for line in lines {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                     }
                     if all_ready {
@@ -3146,10 +3173,10 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "removed": rows
                         }));
                     } else if removed.is_empty() {
-                        println!("nothing to prune");
+                        outln!("nothing to prune");
                     } else {
                         for (id, version) in &removed {
-                            println!(
+                            outln!(
                                 "{} {id}@{version}",
                                 if dry_run { "would remove" } else { "removed" }
                             );
@@ -3179,9 +3206,9 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "changed": changed
                         }));
                     } else if changed {
-                        println!("activated {id} in profile {named}");
+                        outln!("activated {id} in profile {named}");
                     } else {
-                        println!("{id} was already active in profile {named}");
+                        outln!("{id} was already active in profile {named}");
                     }
                     exit::SUCCESS
                 }
@@ -3207,9 +3234,9 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "changed": changed
                         }));
                     } else if changed {
-                        println!("deactivated {id} in profile {named}");
+                        outln!("deactivated {id} in profile {named}");
                     } else {
-                        println!("{id} was not active in profile {named}");
+                        outln!("{id} was not active in profile {named}");
                     }
                     exit::SUCCESS
                 }
@@ -3235,7 +3262,7 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "explanation": text
                         }));
                     } else {
-                        print!("{text}");
+                        out!("{text}");
                     }
                     exit::SUCCESS
                 }
@@ -3276,8 +3303,8 @@ fn run_auth(command: AuthCommand) -> u8 {
             };
             match accounts.create_owner(&name, &password) {
                 Ok(user) => {
-                    println!("created account `{}`", user.name);
-                    println!(
+                    outln!("created account `{}`", user.name);
+                    outln!(
                         "the static daemon token is no longer accepted; log in with `acpilot auth login {}`",
                         user.name
                     );
@@ -3306,7 +3333,7 @@ fn run_auth(command: AuthCommand) -> u8 {
             };
             match accounts.change_password(&name, current, new) {
                 Ok(()) => {
-                    println!("changed the password for `{name}`; existing sessions are revoked");
+                    outln!("changed the password for `{name}`; existing sessions are revoked");
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -3328,9 +3355,9 @@ fn run_auth(command: AuthCommand) -> u8 {
                 .and_then(|user| accounts.issue(&user))
             {
                 Ok(session) => {
-                    println!("Token        {}", session.access_token);
-                    println!("Refresh      {}", session.refresh_token);
-                    println!("Expires in   {}s", session.expires_in);
+                    outln!("Token        {}", session.access_token);
+                    outln!("Refresh      {}", session.refresh_token);
+                    outln!("Expires in   {}s", session.expires_in);
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -3345,7 +3372,7 @@ fn run_auth(command: AuthCommand) -> u8 {
             email,
         } => match acpilotd::oidc::link_local(&provider, &subject, email.as_deref()) {
             Ok(user) => {
-                println!("linked {provider} identity {subject} to `{}`", user.name);
+                outln!("linked {provider} identity {subject} to `{}`", user.name);
                 exit::SUCCESS
             }
             Err(error) => {
@@ -3355,14 +3382,14 @@ fn run_auth(command: AuthCommand) -> u8 {
         },
         AuthCommand::Status => match accounts.status() {
             Ok(status) if status.accounts => {
-                println!(
+                outln!(
                     "{} account(s); bootstrap mode is over and the static token is refused",
                     status.users
                 );
                 exit::SUCCESS
             }
             Ok(_) => {
-                println!("no account yet; the static token is accepted until `acpilot auth init`");
+                outln!("no account yet; the static token is accepted until `acpilot auth init`");
                 exit::SUCCESS
             }
             Err(error) => {
@@ -3379,8 +3406,8 @@ fn run_token(command: TokenCommand) -> u8 {
             let path = acpilot_host::token::path();
             match acpilot_host::token::rotate(&path) {
                 Ok(_) => {
-                    println!("wrote a new token to {}", path.display());
-                    println!(
+                    outln!("wrote a new token to {}", path.display());
+                    outln!(
                         "the running daemon reads it on the next request, so nothing restarts and \
                          every client holding the old token is refused"
                     );
@@ -3467,7 +3494,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             let resolver = KeyringResolver::new(profile);
             match secret::set(&resolver, &reference, &value) {
                 Ok(account) => {
-                    println!("stored {account} in the {} keyring", secret::service());
+                    outln!("stored {account} in the {} keyring", secret::service());
                     exit::SUCCESS
                 }
                 Err(message) => {
@@ -3488,7 +3515,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             match secret::list(&directory, &resolver) {
                 Ok(lines) => {
                     for line in lines {
-                        println!("{line}");
+                        outln!("{line}");
                     }
                     exit::SUCCESS
                 }
@@ -3517,7 +3544,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             let account = resolver.account(&reference);
             match secret::remove(&resolver, &reference) {
                 Ok(true) => {
-                    println!("removed {account} from the {} keyring", secret::service());
+                    outln!("removed {account} from the {} keyring", secret::service());
                     exit::SUCCESS
                 }
                 Ok(false) => {
@@ -3548,7 +3575,7 @@ fn ext_report(result: Result<registry::Report, String>, json: bool) -> u8 {
                 print_json(&report.json);
             } else {
                 for line in &report.lines {
-                    println!("{line}");
+                    outln!("{line}");
                 }
             }
             exit::SUCCESS
@@ -3563,7 +3590,7 @@ fn ext_report(result: Result<registry::Report, String>, json: bool) -> u8 {
 /// Print one JSON document, the shape `--json` promises.
 fn print_json(value: &serde_json::Value) {
     match serde_json::to_string_pretty(value) {
-        Ok(text) => println!("{text}"),
+        Ok(text) => outln!("{text}"),
         Err(error) => eprintln!("error: the answer is not JSON: {error}"),
     }
 }

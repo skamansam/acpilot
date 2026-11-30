@@ -2064,8 +2064,20 @@ v0.1 (D18).
     `the_snippet_picker_lists_the_open_files_templates_and_inserts_one`,
     `esc_closes_the_snippet_picker_without_touching_the_buffer` and
     `a_snippet_update_replaces_the_active_set`; `acpilot keys check` printed the merged table from
-    a clean checkout. **Open:** there is no completion trigger, and no `${1|a,b|}` choices, which
-    stay with the editor phase's completion work.
+    a clean checkout. **Open:** none for this task; the completion trigger and `${1|a,b|}`
+    choices landed later the same day (below).
+  - **Progress (2026-11-30, later):** the two Opens are closed. `Ctrl-Space` in insert mode opens
+    the picker filtered by the word behind the caret and replaces that word with the chosen
+    template; a caret behind no word opens the whole list. `${1|one,two|}` expands to its first
+    option and keeps the rest, and `Tab`/`Shift-Tab` walk the options before they walk on. A
+    choice may hold a literal comma or pipe behind a backslash. Tests:
+    `a_choice_inserts_its_first_option_and_keeps_the_rest`,
+    `a_choice_can_hold_the_characters_that_separate_it`,
+    `an_unterminated_choice_stays_literal`,
+    `a_choice_stop_cycles_its_options_and_moves_what_follows`,
+    `the_completion_trigger_fires_on_the_word_behind_the_caret` and
+    `tab_walks_a_choices_options_and_then_the_stops`. `acpilot keys check | head` no longer panics: the
+    CLI prints through a writer that treats a closed reader as the end of the page.
 
 - [x] **P4.6-10 · API and CLI** (1d) — done: `acpilotd::extensions`, `extension.*` frames on
   `/v1/events`, and `--json` on every `acpilot ext` verb

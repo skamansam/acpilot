@@ -1904,7 +1904,8 @@ v0.1 (D18).
     (an activation changes what a theme resolves to without changing the preferences), and a
     window opened after a save reads the newest theme instead of the launch one.
 
-- [ ] **P4.6-7 · Presets that point at programs** (1d)
+- [x] **P4.6-7 · Presets that point at programs** (1d) — done: agents and language servers
+  merge from an activated pack, and both pin questions name the pack
   - A `language_servers` or `agents` contribution merges into the typed registries; a command it
     introduces is trust-pinned on first run (P7-12) exactly like a hand-written one, and the pin
     UI names the extension so the question is "trust rust-analyzer from acpilot.rust-pack?" rather
@@ -1953,6 +1954,22 @@ v0.1 (D18).
     `go` preset is reachable from a `.go` file, and a pin that no longer matches is refused at
     start rather than only reported (P7-12): references, diagnostics and formatting fall back
     instead of spawning the changed binary. Grammar loading for the editor is still P4.6-8's.
+  - **Result (2026-11-29):** both halves shipped. An activated pack's `agents` presets join
+    `GET /v1/agents`, session start and the bridge's choice of agent, and the row names the pack
+    (`AgentSummary.extension`); an id the profile declares wins the collision. Its
+    `language_servers` presets join the daemon's table before every read, replace the build's row
+    for that language in listing, references, diagnostics and formatting, and give the row back
+    when the pack leaves. The question names the pack in both cases: the TUI marks an unapproved
+    agent `not approved` with its pack and `Enter` opens a card naming agent, pack and command
+    instead of starting a session, and an LSP row reports `untrusted` until
+    `POST /v1/lsp/servers/{language}/trust` records the program's digest, which is keyed by
+    program because one server answers for two languages. Approving starts nothing. Tests, run on
+    2026-11-29: `an_activated_agent_preset_joins_the_roster_and_names_its_extension`,
+    `a_language_server_pin_is_a_question_about_the_program_a_pack_names`, the trust route suite,
+    `a_pin_that_no_longer_matches_refuses_the_program`,
+    `profile_beats_extension_beats_builtin` and
+    `the_pin_question_names_the_pack_the_program_and_the_answer`. **Open:** the editor's grammar
+    loading stays with P4.6-8.
 
 - [ ] **P4.6-8 · Grammars** (2d)
   - Prebuilt tree-sitter `.wasm` + `highlights.scm`/`indents.scm`, loaded lazily on first file of

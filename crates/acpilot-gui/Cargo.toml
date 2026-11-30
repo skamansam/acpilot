@@ -89,3 +89,15 @@ workspace = true
 [package.metadata.dist]
 dist = true
 features = ["gui"]
+# No musl target, and it is not an omission. gpui loads its window stack
+# (`libxkbcommon`, Wayland, X11) at run time. Those libraries are built against
+# glibc, and a static musl binary cannot load them. A musl archive of the window
+# would build and then fail to open on the machine that installed it. The command
+# line and the daemon do not need a window, so they keep both libcs.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]

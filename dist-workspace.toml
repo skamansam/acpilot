@@ -48,7 +48,9 @@ dist = false
 
 # Two libc flavours on Linux, because a musl build is the answer to "it runs on a
 # box older than my glibc" and a gnu build is the answer to "it links the system
-# TLS"; both, so neither is guessed at install time.
+# TLS"; both, so neither is guessed at install time. `acpilot-gui` narrows this
+# list in its own manifest: gpui loads a glibc-built window stack at run time, and a
+# static musl binary cannot load it.
 targets = [
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",

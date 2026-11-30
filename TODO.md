@@ -2092,7 +2092,7 @@ v0.1 (D18).
     editor can be repaired when its daemon is the broken thing. Their `--json` documents are
     built from the same rows the routes serve.
 
-- [ ] **P4.6-11 · Tests** (1d)
+- [x] **P4.6-11 · Tests** (1d)
   - Manifest matrix (missing fields, unknown keys, path traversal, id collision); checksum mismatch
     → `Blocked` and invisible; signature failure; install→activate→use→deactivate→use cycle;
     precedence snapshots; theme contrast; a grammar that fails to parse degrades visibly.
@@ -2101,8 +2101,18 @@ v0.1 (D18).
     names the extension and the manifest version; a tampered extension is refused by name.
   -     Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, the CLI
     verbs, signature failure (P4.6-4), a grammar that fails to load degrading visibly (P4.6-8),
-    snippet insertion and keymap-layer precedence and conflicts (P4.6-9) are covered. The DoD
-    below is what keeps this open.
+    snippet insertion and keymap-layer precedence and conflicts (P4.6-9) are covered.
+  - **Result (2026-11-30):** the DoD is met end to end. A local `acpilot.night-flight-pack`
+    (a `night-flight-syntax` theme that extends the built-in, a `rust-analyzer` preset, and Rust
+    snippets) was linked, activated in `work`, and launched in the real TUI under a temporary
+    `XDG_DATA_HOME`/`XDG_CONFIG_HOME`: the status bar read `theme · Night flight syntax`, the
+    snippet picker offered the pack's `fn` template and inserted it, and changing `theme` to
+    `acpilot.night-flight` recoloured the running client. `acpilot ext why rust-analyzer` named
+    `extension acpilot.night-flight-pack 0.1.0` and the built-in it overrides. A checksummed
+    theme tampered after install was refused by name: `blocked acpilot.tamper@1.0.0: checksum
+    mismatch`. **Open:** the run installed a local checkout (`ext add --from`), not a signed
+    registry release; and the store still resolves from the platform data root rather than
+    `ACPILOT_HOME`, which portable installs and not this ticket should decide.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.

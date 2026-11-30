@@ -169,6 +169,7 @@ pub fn run(
         daemon.to_owned(),
         token.map(str::to_owned),
         files.terminal,
+        files.profile.clone(),
         updates,
     );
     watch_theme(files, changes);
@@ -264,7 +265,11 @@ impl ThemeFiles {
 #[must_use]
 pub fn reload_theme(files: &ThemeFiles) -> Option<Theme> {
     let settings = settings(files)?;
-    theme_for(&settings.preferences, files.terminal)
+    theme_for_profile(
+        files.profile.as_deref(),
+        &settings.preferences,
+        files.terminal,
+    )
 }
 
 /// The theme these preferences ask this client to draw with.
@@ -278,8 +283,22 @@ pub fn theme_for(
     preferences: &acpilot_proto::profile::Preferences,
     terminal: Option<TerminalColours>,
 ) -> Option<Theme> {
-    use acpilot_proto::profile::ThemeSurface;
+    theme_for_profile(None, preferences, terminal)
+}
 
+/// The theme a profile's preferences ask for, including the themes its packs add.
+///
+/// A theme is an extension, so a pack that contributes one contributes it the
+/// same way a built-in does. Resolving only the built-ins would make an
+/// activated theme invisible in this client. The same pack's snippets and keys
+/// would still arrive. A profile that cannot be read falls back to the built-ins
+/// rather than to no theme at all.
+#[must_use]
+pub fn theme_for_profile(
+    profile: Option<&std::path::Path>,
+    preferences: &acpilot_proto::profile::Preferences,
+    terminal: Option<TerminalColours>,
+) -> Option<Theme> {
     if preferences.theme_follow_terminal {
         // No theme is named: the pair the terminal reported is solved into one.
         // A terminal that never answered leaves the theme already on screen. A
@@ -288,11 +307,42 @@ pub fn theme_for(
         let resolved = acpilot_extensions::follow::solve(colours.background, colours.foreground)?;
         return Some(Theme::from_resolved(&resolved));
     }
-    let extensions = acpilot_extensions::builtin::load_all().ok()?;
-    let resolved = acpilot_extensions::ThemeRegistry::new(&extensions)
+    let mut extensions = acpilot_extensions::builtin::load_all().ok()?;
+    extensions.extend(activated_extensions(profile));
+    theme_from_layers(preferences, terminal, &extensions)
+}
+
+/// [`theme_for_profile`] over a list the caller already resolved.
+///
+/// Split out so the merge is testable without a store. The built-ins alone and
+/// the built-ins with an activated pack are two different answers to one id.
+fn theme_from_layers(
+    preferences: &acpilot_proto::profile::Preferences,
+    terminal: Option<TerminalColours>,
+    extensions: &[acpilot_extensions::LoadedExtension],
+) -> Option<Theme> {
+    use acpilot_proto::profile::ThemeSurface;
+
+    if preferences.theme_follow_terminal {
+        let colours = terminal?;
+        let resolved = acpilot_extensions::follow::solve(colours.background, colours.foreground)?;
+        return Some(Theme::from_resolved(&resolved));
+    }
+    let resolved = acpilot_extensions::ThemeRegistry::new(extensions)
         .complete(preferences.theme_for(ThemeSurface::Tui))
         .ok()?;
     Some(Theme::from_resolved(&resolved))
+}
+
+/// The extensions one profile activates, as the theme resolver reads them.
+///
+/// The same activation file and store the grammars, snippets and keymaps come
+/// from. Any failure counts as none: a pack that cannot be read is a pack that
+/// contributes nothing, and the built-in themes still draw.
+fn activated_extensions(
+    profile: Option<&std::path::Path>,
+) -> Vec<acpilot_extensions::LoadedExtension> {
+    profile.map_or_else(Vec::new, acpilot_extensions::active_extensions)
 }
 
 /// The settings a launch resolved, when they load.
@@ -829,6 +879,44 @@ mod tests {
             reload_theme(&files).expect("a theme").name(),
             "Night flight",
             "the project's terminal theme, over the user's shared one"
+        );
+    }
+
+    #[test]
+    fn a_packs_theme_resolves_where_the_built_ins_do_not_know_it() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        write(
+            directory.path(),
+            "extension.toml",
+            "schema_version = 1\nid = \"acpilot.test-pack\"\nname = \"Test pack\"\n\
+             version = \"0.1.0\"\npublisher = \"acpilot\"\ndescription = \"A pack with a theme.\"\n\n\
+             [[contributes]]\nkind = \"theme\"\npath = \"theme.toml\"\n",
+        );
+        write(
+            directory.path(),
+            "theme.toml",
+            "schema_version = 1\nid = \"acpilot.test-syntax\"\nname = \"Test syntax\"\n\
+             appearance = \"dark\"\nextends = \"acpilot.night-flight\"\n\n\
+             [ui]\naccent = \"#ffd98a\"\n",
+        );
+        let pack = acpilot_extensions::load_dir(directory.path()).expect("the pack loads");
+        let mut preferences = acpilot_profile::settings::Settings::load(None, None)
+            .expect("the shipped defaults")
+            .preferences;
+        preferences.theme_tui = Some("acpilot.test-syntax".to_owned());
+
+        let builtins = acpilot_extensions::builtin::load_all().expect("the built-ins load");
+        assert!(
+            theme_from_layers(&preferences, None, &builtins).is_none(),
+            "a pack theme is not a built-in"
+        );
+        let mut with_pack = builtins;
+        with_pack.push(pack);
+        assert_eq!(
+            theme_from_layers(&preferences, None, &with_pack)
+                .expect("the activated theme resolves")
+                .name(),
+            "Test syntax"
         );
     }
 

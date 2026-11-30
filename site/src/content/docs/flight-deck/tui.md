@@ -35,7 +35,8 @@ the source behind it. The desktop app and the page draw the same rows, because
 The colours are not this crate's. Every pane, card and status label is drawn from
 the theme tokens the desktop app and the browser read. The tokens resolve from
 `theme_tui` (over `theme`) in the project's settings. A theme is an extension, so one pack
-recolours all three surfaces at once. A project can choose a different one
+recolours all three surfaces at once. Activating the pack is enough for the client to find
+its theme. The id in the settings is the only choice left. A project can choose a different one
 without changing anything global. Saving the settings file is the recolour. The
 client watches the user's and the project's `config.toml`, and the status bar
 names the theme it switched to. Editing `theme_tui` in one window is therefore

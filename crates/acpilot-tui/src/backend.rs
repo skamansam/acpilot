@@ -1,13 +1,13 @@
 //! The half of the TUI that talks to the daemon.
 //!
 //! The UI thread never awaits. A worker thread owns a small Tokio runtime, makes
-//! the calls, and turns them into [`Update`]s; the UI turns key presses into
+//! the calls, and turns them into [`Update`]s. The UI turns key presses into
 //! [`Request`]s. That split is what keeps a slow daemon from freezing the
 //! drawing loop, and it is the same shape a GUI or web client would use, because
 //! all of them are clients of the same API.
 //!
 //! Nothing here decides policy. A prompt goes to the daemon because the daemon
-//! runs the turn; a permission answer goes to the daemon because the broker owns
+//! runs the turn. A permission answer goes to the daemon because the broker owns
 //! the pending list and the audit row. The TUI is a view with a keyboard.
 
 use std::time::Duration;
@@ -27,7 +27,7 @@ use crate::keymap::Keymap;
 
 /// How long the session list waits before asking again.
 ///
-/// Status is not on the event stream — a turn ending changes a summary, not the
+/// Status is not on the event stream. A turn ending changes a summary, not the
 /// transcript — so a poll is how a finished turn stops looking busy. One second
 /// is faster than a person reads the status line, and the request is tiny.
 const POLL: Duration = Duration::from_secs(1);
@@ -38,15 +38,15 @@ const RECONNECT: Duration = Duration::from_secs(2);
 /// How long the stats bar waits before asking again.
 ///
 /// Slower than the session poll on purpose: a context window and a balance move
-/// over a turn, not over a keystroke, and a row that arrives already knowing how
+/// over a turn, not over a keystroke. A row that arrives already knowing how
 /// old it is (`updated_at`) needs no faster clock to be honest.
 const STATS_POLL: Duration = Duration::from_secs(15);
 
 /// What the UI asks for.
 ///
 /// `PartialEq` and not `Eq`: a save carries a recipe, and a recipe carries `f32`
-/// sampling knobs. An equality that had to lie about those to be total would be
-/// worse than one that says a value can be "not equal" but never equivalent.
+/// sampling knobs. An equality that had to lie about those would be worse than
+/// one that says a value can be "not equal" but never equivalent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// Re-read sessions, agents and pending permissions.
@@ -85,11 +85,11 @@ pub enum Request {
     },
     /// List a directory of the workspace, by workspace-relative path.
     ///
-    /// Empty is the root. The tree asks for a directory when it is opened rather
-    /// than reading the whole workspace, because a walk of a large repository is a
-    /// request whose cost is the repository's.
+    /// Empty is the root. The tree asks for a directory when it is opened, rather
+    /// than reading the whole workspace. A walk of a large repository is a request
+    /// whose cost is the repository's.
     ListDir {
-        /// The directory, relative to the workspace root; empty is the root.
+        /// The directory, relative to the workspace root. Empty is the root.
         path: String,
         /// Whether to return the rows an ignore rule hides, marked as hidden.
         include_ignored: bool,
@@ -99,7 +99,7 @@ pub enum Request {
     /// Walk the workspace for the `@path` the composer is typing.
     ///
     /// The same walk as [`Request::SearchFiles`], under a different name: one asks
-    /// for a list a person reads and the other for a popup beside the caret, and an
+    /// for a list a person reads and the other for a popup beside the caret. An
     /// answer that landed in whichever pane asked last would be a completion in the
     /// file tree.
     CompleteFiles(String),
@@ -139,14 +139,14 @@ pub enum Request {
         /// The session whose agent writes it.
         session_id: String,
     },
-    /// Commit the staged index with a message the person confirmed.
+    /// Commit the staged index with a message the person approved.
     Commit {
         /// The whole message, subject and body.
         message: String,
     },
     /// Find the code uses of an identifier, for the references panel.
     ///
-    /// The name *and* the caret: the name is what a parse-tree search needs, and the
+    /// The name *and* the caret: the name is what a parse-tree search needs. The
     /// file and character offset are what a language server needs to resolve that name
     /// to a symbol. The pane sends both, and the daemon uses whichever it can.
     References {
@@ -156,15 +156,15 @@ pub enum Request {
         path: String,
         /// The caret's offset in that file, counted in characters.
         offset: usize,
-        /// The buffer as the pane holds it, because an edit that has not been saved is
-        /// still the text the list is about: a use typed a moment ago is missing from
-        /// the file on disk, and a use deleted a moment ago is still in it.
+        /// The buffer as the pane holds it. An edit that has not been saved is still
+        /// the text the list is about. A use typed a moment ago is missing from the
+        /// file on disk. A use removed a moment ago is still in it.
         text: String,
     },
     /// What the daemon's language server says is wrong with a buffer.
     ///
     /// The text travels for the same reason it does with references: an edit that has
-    /// not been saved is the file the person is reading, and problems about the saved
+    /// not been saved is the file the person is reading. Problems about the saved
     /// version are problems about a line that has moved.
     Diagnostics {
         /// The file, workspace-relative.
@@ -174,14 +174,14 @@ pub enum Request {
     },
     /// Read what the daemon's language servers are doing.
     ///
-    /// A request rather than a local answer: the servers are the daemon's processes,
-    /// and a window that reported its own guess would be a second opinion about which
+    /// A request rather than a local answer. The servers are the daemon's processes.
+    /// A window that reported its own guess would be a second opinion about which
     /// servers exist.
     LspStatus,
     /// Record that a language server's program is the one a person approved.
     ///
     /// The language, not the program: the row the question is about is keyed by
-    /// language, and the daemon resolves the program so a client cannot name a path
+    /// language. The daemon resolves the program so a client cannot name a path
     /// the row does not have.
     TrustLanguageServer {
         /// The LSP language id of the row.
@@ -217,8 +217,8 @@ pub enum Request {
     OpenFile(String),
     /// Write a buffer back, with the token the read came with.
     ///
-    /// The text and the token travel together because they are one write: a save
-    /// without the token would be a save that could overwrite a change nobody saw.
+    /// The text and the token travel together because they are one write. A save
+    /// without the token could overwrite a change nobody saw.
     SaveFile {
         /// The file, relative to the workspace root.
         path: String,
@@ -236,19 +236,19 @@ pub enum Request {
     },
     /// Start a shell for the open session and attach to it.
     ///
-    /// `workspace` is where the shell runs, and it is the session's: a remote
+    /// `workspace` is where the shell runs. It is the session's: a remote
     /// workspace's terminal runs on that workspace's host through its helper, which
-    /// is the machine the files are on. The daemon decides that from the id, so this
+    /// is the machine the files are on. The daemon decides that from the id. This
     /// window does not have to know which hosts are remote.
     NewTerminal {
-        /// Workspace id from the session; absent for the daemon's own workspace.
+        /// Workspace id from the session. Absent for the daemon's own workspace.
         workspace: Option<String>,
         /// The size to start it at, before the pane's first resize.
         size: TerminalSize,
     },
     /// Bytes for the attached terminal, as if typed.
     TerminalWrite(Vec<u8>),
-    /// The pane changed shape; tell the program.
+    /// The pane changed shape. Tell the program.
     TerminalResize(TerminalSize),
     /// Leave the terminal. The program keeps running — a pane is a view.
     CloseTerminal,
@@ -290,7 +290,7 @@ pub enum Update {
     LabRuns(Vec<acpilot_proto::model::RunSummary>),
     /// One run's record.
     LabRecord(Box<acpilot_proto::model::RunRecordView>),
-    /// A run started; deltas follow.
+    /// A run started. Deltas follow.
     LabRunStarted {
         /// The run the frames belong to.
         run_id: String,
@@ -309,14 +309,14 @@ pub enum Update {
     Skills(Vec<acpilot_proto::skills::SkillSummary>),
     /// The language servers, when one of them is waiting for an answer.
     ///
-    /// A list rather than the usual status line, because a row whose program nobody
-    /// approved is a question and a sentence cannot be answered with a key.
+    /// A list rather than the usual status line. A row whose program nobody
+    /// approved is a question, and a key cannot answer a sentence.
     LspServers(Vec<acpilot_proto::lsp::LspServerSummary>),
     /// The workspace root the daemon serves, for the tree's title.
     Workspace(String),
     /// One directory, as the daemon listed it.
     Listing {
-        /// The workspace-relative path that was listed; empty is the root.
+        /// The workspace-relative path that was listed. Empty is the root.
         path: String,
         /// Its entries, already sorted by the daemon.
         entries: Vec<acpilot_proto::file::FileEntry>,
@@ -324,8 +324,8 @@ pub enum Update {
     /// A workspace search's answer.
     ///
     /// The query comes back with the rows because a person types faster than a walk
-    /// finishes: an answer to the query before this one is an answer to a question
-    /// nobody is asking any more, and the app can only tell by the words.
+    /// finishes. An answer to the query before this one answers a question nobody is
+    /// asking any more. The app can only tell by the words.
     Found {
         /// The query that was asked.
         query: String,
@@ -383,16 +383,16 @@ pub enum Update {
     /// Problems a language server pushed about a file without being asked.
     ///
     /// Different from [`Update::Diagnostics`] because it is not an answer: a server
-    /// that finishes an index speaks again on its own, and a pane that only knew about
+    /// that finishes an index speaks again on its own. A pane that only knew about
     /// the problems it had asked for would keep a stale gutter until somebody typed.
-    /// The app applies it to the open buffer when the path matches and leaves the
+    /// The app applies it to the open buffer when the path matches. It leaves the
     /// question state alone, because the two are about different versions of the text.
     DiagnosticsPushed(acpilot_proto::file::DiagnosticsNotice),
     /// A question about a buffer was asked and nothing answered it.
     ///
     /// Not the same as [`Update::Diagnostics`] naming no server: a server that said
     /// nothing is an answer, and this is the client never getting one. It exists so a
-    /// question stops reading as still in flight — a client that never hears back has
+    /// question stops reading as still in flight. A client that never hears back has
     /// to be told that it will not, or the status line would say `checking` for ever.
     DiagnosticsUnanswered {
         /// The file the question was about.
@@ -426,7 +426,7 @@ pub enum Update {
     /// A save the formatter rewrote before writing.
     ///
     /// The text travels because the buffer the person sees is the one that was
-    /// written: marking the old buffer saved would show unsaved changes that are
+    /// written. Marking the old buffer saved would show unsaved changes that are
     /// already on disk.
     FormattedSaved {
         /// The path the daemon answered with.
@@ -442,7 +442,7 @@ pub enum Update {
     Stats(Vec<IntegrationStats>),
     /// The session list.
     Sessions(Vec<SessionSummary>),
-    /// A session was opened; its transcript starts empty.
+    /// A session was opened. Its transcript starts empty.
     Opened {
         /// Session id.
         id: String,
@@ -473,7 +473,7 @@ pub enum Update {
     /// The daemon's preferences, resolved into the theme to draw with.
     ///
     /// Separate from [`Update::Theme`], which is a settings file this client can
-    /// read itself: the daemon's answer is the authoritative one, so the first of
+    /// read itself: the daemon's answer is the authoritative one. The first of
     /// these takes over from the file watcher rather than racing it.
     DaemonTheme(crate::Theme),
     /// The daemon's preferences, for the panes that are not a theme.
@@ -490,7 +490,7 @@ pub enum Update {
     /// The profile's active packs changed, and this is their whole grammar set.
     ///
     /// A list rather than one grammar: a deactivated pack has to remove what it
-    /// contributed, so the client replaces the set instead of adding to it.
+    /// contributed. The client replaces the set instead of adding to it.
     Grammars(Vec<acpilot_extensions::GrammarAsset>),
     /// The profile's active packs changed, and this is their whole snippet set.
     ///
@@ -510,9 +510,9 @@ pub enum Update {
     Status(String),
     /// The settings named a different theme, and it resolved.
     ///
-    /// Not from the daemon: the watcher in [`crate::watch_theme`] sends this, and
-    /// it arrives through the same channel as everything else so a theme change is
-    /// one more thing the loop applies rather than a second path into the state.
+    /// Not from the daemon. The watcher in [`crate::watch_theme`] sends this. It
+    /// arrives through the same channel as everything else, so a theme change is one
+    /// more thing the loop applies. It is not a second path into the state.
     Theme(crate::theme::Theme),
 }
 
@@ -534,6 +534,7 @@ pub fn spawn(
     daemon: String,
     token: Option<String>,
     terminal: Option<crate::TerminalColours>,
+    profile: Option<std::path::PathBuf>,
     updates: UnboundedSender<Update>,
 ) -> Worker {
     let (requests, receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -550,9 +551,9 @@ pub fn spawn(
                         None => Client::new(daemon),
                     };
                     // The attach needs the token too, and the client keeps it
-                    // private: the worker is the one that resolves it, so it is
+                    // private: the worker is the one that resolves it. It is
                     // passed along rather than looked up again.
-                    runtime.block_on(run(client, token, terminal, receiver, updates))
+                    runtime.block_on(run(client, token, terminal, profile, receiver, updates))
                 }
                 Err(error) => {
                     let _ = updates.send(Update::Status(format!(
@@ -604,6 +605,7 @@ async fn run(
     client: Client,
     token: Option<String>,
     terminal: Option<crate::TerminalColours>,
+    profile: Option<std::path::PathBuf>,
     mut requests: UnboundedReceiver<Request>,
     updates: UnboundedSender<Update>,
 ) {
@@ -626,16 +628,16 @@ async fn run(
     refresh(&client, false, &updates).await;
 
     // The profile-wide stream is what raises a permission card without the user
-    // pressing anything, and what says the settings changed when this client
+    // pressing anything. What says the settings changed when this client
     // cannot see the daemon's disk itself. It runs for the life of the TUI.
     {
         let client = client.clone();
         let updates = updates.clone();
-        tokio::spawn(async move { follow_permissions(client, terminal, updates).await });
+        tokio::spawn(async move { follow_permissions(client, terminal, profile, updates).await });
     }
 
     let mut open: Option<(String, tokio::task::JoinHandle<()>)> = None;
-    // One attach at a time, like the pane. The task owns the socket; this is how
+    // One attach at a time, like the pane. The task owns the socket. This is how
     // the loop types into it and how it is stopped.
     let mut terminal: Option<TerminalLink> = None;
     let mut poll = tokio::time::interval(POLL);
@@ -648,7 +650,7 @@ async fn run(
             _ = poll.tick() => {
                 match client.sessions().await {
                     Ok(sessions) => { let _ = updates.send(Update::Sessions(sessions)); }
-                    // A daemon that went away is reported once per poll; the
+                    // A daemon that went away is reported once per poll. The
                     // status line is a line, not a log.
                     Err(error) => { let _ = updates.send(Update::Status(describe(&error))); }
                 }
@@ -669,9 +671,9 @@ async fn run(
                     }
                     return;
                 }
-                // Which terminal is the app's question, not the worker's: it is
-                // the app that has the list on screen and the picker in front of
-                // it. A dead terminal still has a screen worth looking at, so a
+                // Which terminal is the app's question, not the worker's. The app
+                // has the list on screen and the picker in front of it. A dead
+                // terminal still has a screen worth looking at. A
                 // closed one attaches the same way.
                 Some(Request::OpenTerminal { id }) => {
                     if let Some(link) = terminal.take() {
@@ -880,7 +882,7 @@ async fn run(
                 }
                 Some(Request::LabSave(recipe)) => {
                     // Every editable field travels: the lab's draft is the whole
-                    // recipe it drew, and a patch of one field would be a save that
+                    // recipe it drew. A patch of one field would be a save that
                     // silently dropped the others.
                     let patch = acpilot_proto::model::RecipePatch {
                         label: Some(recipe.label.clone()),
@@ -909,7 +911,7 @@ async fn run(
                 }) => {
                     // Its own task: a generation is seconds, and the worker's loop
                     // must keep delivering polls, keys and the terminal while it
-                    // runs. The run cannot be cancelled yet; closing the lab leaves
+                    // runs. The run cannot be cancelled yet. Closing the lab leaves
                     // it streaming into a lab nobody draws.
                     let client = client.clone();
                     let updates = updates.clone();
@@ -1086,7 +1088,7 @@ async fn run(
                 Some(Request::LspStatus) => match client.lsp_servers().await {
                     Ok(servers) => {
                         // A row nobody approved is the one answer that is not a status
-                        // line: it has to be answered, so the list travels and the UI
+                        // line: it has to be answered. The list travels and the UI
                         // asks. Everything else is the glance this command is for.
                         if servers
                             .iter()
@@ -1191,7 +1193,7 @@ async fn run(
                 }
                 Some(Request::New { agent, skills }) => {
                     let request = CreateSessionRequest {
-                        // The daemon serves one workspace; an empty id means it.
+                        // The daemon serves one workspace. An empty id means it.
                         workspace_id: String::new(),
                         agent_id: agent,
                         title: None,
@@ -1269,7 +1271,7 @@ async fn run(
 /// The sentence a recorded pin leaves on the status line.
 ///
 /// It names the pack when one contributed the agent, because that is the thing a
-/// person just decided about, and it says what to do next rather than claiming a
+/// person just decided about. It says what to do next rather than claiming a
 /// session started: approving a binary is not starting one.
 fn approved(agent: &AgentSummary) -> String {
     match &agent.extension {
@@ -1284,7 +1286,7 @@ fn approved(agent: &AgentSummary) -> String {
 /// The sentence approving a language server leaves on the status line.
 ///
 /// It names the pack and the program, because that pair is what a person just decided
-/// about, and it does not claim the server is running: approving a command is not
+/// about. It does not claim the server is running: approving a command is not
 /// starting one.
 fn approved_server(server: &acpilot_proto::lsp::LspServerSummary) -> String {
     let language = server
@@ -1377,13 +1379,13 @@ async fn refresh_sessions(client: &Client, updates: &UnboundedSender<Update>) {
 /// ones.
 ///
 /// Sent as soon as a session opens as well as on every poll: an agent's shell is
-/// exactly what a person presses `Ctrl-T` for, and a list that arrives a second
+/// exactly what a person presses `Ctrl-T` for. A list that arrives a second
 /// later is a pane that says the session has none.
 ///
-/// One request rather than two, because `GET /v1/terminals` with no filter is the
-/// only listing that can name both: the session's panes and the ones an agent
+/// One request rather than two. `GET /v1/terminals` with no filter is the only
+/// listing that can name both. It names the session's panes and the ones an agent
 /// opened whose session this daemon could not map. A pane with no session cannot
-/// be listed under one, so filtering the answer here is the only way it is ever
+/// be listed under one. Filtering the answer here is the only way it is ever
 /// found.
 async fn refresh_terminals(client: &Client, session: &str, updates: &UnboundedSender<Update>) {
     match client.terminals(None).await {
@@ -1398,9 +1400,9 @@ async fn refresh_terminals(client: &Client, session: &str, updates: &UnboundedSe
 
 /// The panes of `session`, plus the panes no session owns.
 ///
-/// Another session's shell is left out: it is already listed where it belongs,
-/// and offering it here would be a pane a person could type into without ever
-/// having opened the conversation it belongs to.
+/// Another session's shell is left out. It is already listed where it belongs.
+/// Offering it here would be a pane a person could type into without ever having
+/// opened the conversation it belongs to.
 fn listed(session: &str, terminals: Vec<TerminalSummary>) -> Vec<TerminalSummary> {
     terminals
         .into_iter()
@@ -1416,8 +1418,8 @@ fn listed(session: &str, terminals: Vec<TerminalSummary>) -> Vec<TerminalSummary
 /// Read the integrations the stats bar draws.
 ///
 /// A daemon that answers with no rows is a daemon with no roster, which the bar
-/// says; a request that fails leaves the last rows on screen rather than blanking a
-/// bar a person is reading — the status line already reports the failure.
+/// says. A request that fails leaves the last rows on screen rather than blanking a
+/// bar a person is reading. The status line already reports the failure.
 async fn refresh_stats(client: &Client, updates: &UnboundedSender<Update>) {
     match client.stats().await {
         Ok(stats) => {
@@ -1456,7 +1458,7 @@ async fn follow_session(client: Client, id: String, updates: UnboundedSender<Upd
                 }
                 Ok(SessionStream::Heartbeat { seq }) => after = after.max(seq),
                 Ok(SessionStream::Resync { latest_seq }) => {
-                    // The stream cannot replay what it dropped; asking again
+                    // The stream cannot replay what it dropped. Asking again
                     // from where it now is is the only honest recovery.
                     after = latest_seq;
                     break;
@@ -1485,10 +1487,10 @@ async fn follow_session(client: Client, id: String, updates: UnboundedSender<Upd
 
 /// Hold one terminal attach: type into it, resize it, and forward its screen.
 ///
-/// A task rather than a branch of the worker's loop because the socket is one
-/// more source of frames and the worker is already selecting over three; giving
-/// the attach its own loop is what keeps a quiet terminal from delaying a
-/// keystroke or a poll.
+/// A task rather than a branch of the worker's loop. The socket is one more source
+/// of frames, and the worker is already selecting over three. Giving the attach
+/// its own loop is what keeps a quiet terminal from delaying a keystroke or a
+/// poll.
 async fn follow_terminal(
     endpoint: String,
     token: Option<String>,
@@ -1537,7 +1539,7 @@ async fn follow_terminal(
                 }
                 Ok(Some(TerminalEvent::Exit { code })) => {
                     // The daemon closes after this, so the exit is the last thing
-                    // said; the close below is just the socket agreeing.
+                    // said. The close below is just the socket agreeing.
                     let _ = updates.send(Update::TerminalExited { code });
                 }
                 Ok(None) => break,
@@ -1555,6 +1557,7 @@ async fn follow_terminal(
 async fn follow_permissions(
     client: Client,
     terminal: Option<crate::TerminalColours>,
+    profile: Option<std::path::PathBuf>,
     updates: UnboundedSender<Update>,
 ) {
     loop {
@@ -1569,14 +1572,14 @@ async fn follow_permissions(
                         request.title.to_lowercase()
                     )));
                 }
-                // The stream opens with the current preferences, so a terminal
+                // The stream opens with the current preferences. A terminal
                 // that shares no filesystem with its daemon still starts with the
-                // theme the daemon would draw with, and a save arrives as the next
+                // theme the daemon would draw with. A save arrives as the next
                 // one. A theme this build cannot resolve is said out loud rather
                 // than ignored: it is a preference, and somebody chose it.
                 Ok(ProfileStream::Preferences(preferences)) => {
                     let _ = updates.send(Update::Preferences(preferences.clone()));
-                    match crate::theme_for(&preferences, terminal) {
+                    match crate::theme_for_profile(profile.as_deref(), &preferences, terminal) {
                         Some(theme) => {
                             let _ = updates.send(Update::DaemonTheme(theme));
                         }
@@ -1596,8 +1599,8 @@ async fn follow_permissions(
                     let _ = updates.send(Update::DiagnosticsPushed(notice));
                 }
                 // Somebody answered a question this terminal may be showing. The
-                // pending list is state, so the answer is to refetch it rather than
-                // to guess which dialog was open: a second window resolving a
+                // pending list is state. The answer is to refetch it rather than
+                // to guess which dialog was open. A second window resolving a
                 // request must not leave this one blocking a turn nobody is in.
                 Ok(ProfileStream::Resolved { request_id, .. }) => {
                     let _ = updates.send(Update::Status(format!(
@@ -1617,7 +1620,7 @@ async fn follow_permissions(
                     break;
                 }
             }
-            // The announcement says a request exists; the pending list is the
+            // The announcement says a request exists. The pending list is the
             // state. Refetching keeps the modal and the list from disagreeing.
             let _ = refresh_permissions(&client, &updates).await;
         }
@@ -1628,9 +1631,9 @@ async fn follow_permissions(
 /// Start the design pass's worker: the seeded world instead of a daemon.
 ///
 /// It speaks the same [`Update`] channel the real worker does, so the UI cannot
-/// tell the difference — which is the point of the exercise. What changes is who
+/// tell the difference. Which is the point of the exercise. What changes is who
 /// answers: the fixture replays a stored transcript when a session opens, replies
-/// to a prompt from a script, and hands a terminal attach a screen it kept.
+/// to a prompt from a script. Hands a terminal attach a screen it kept.
 /// Everything a pane draws is still the pane's own code.
 pub fn spawn_demo(demo: acpilot_demo::Demo, updates: UnboundedSender<Update>) -> Worker {
     let (requests, receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -1655,8 +1658,8 @@ pub fn spawn_demo(demo: acpilot_demo::Demo, updates: UnboundedSender<Update>) ->
 
 /// How long the seeded transcript takes between events.
 ///
-/// Slow enough to see a chunk arrive and fast enough that a design review does
-/// not wait: the point is that the panes work while events stream, not that the
+/// Slow enough to see a chunk arrive, and fast enough that a design review does
+/// not wait. The point is that the panes work while events stream, not that the
 /// fixture is quick.
 const REPLAY: Duration = Duration::from_millis(45);
 
@@ -1690,8 +1693,8 @@ async fn run_demo(
                     "design pass · no workspace to walk for {query}"
                 )));
             }
-            // The fixture is the design pass's own buffer, and it is not a file: a
-            // save has nowhere to go, and the status line says which world the window
+            // The fixture is the design pass's own buffer. It is not a file: a
+            // save has nowhere to go. The status line says which world the window
             // is in rather than pretending a write happened.
             Request::SaveFile { path, .. } => {
                 let _ = updates.send(Update::Status(format!(
@@ -1715,7 +1718,7 @@ async fn run_demo(
             }
             Request::GenerateCommit { session_id } => {
                 // The design pass has a scripted answer so the composer can be
-                // reviewed in its generated state; no model ran.
+                // reviewed in its generated state. No model ran.
                 let _ = updates.send(Update::CommitDraft(acpilot_proto::git::CommitDraft {
                     message: "feat(tui): ✨ draw the source-control pane\n\nThe changed files and the selected diff are read from the daemon; the composer edits a message before anything is committed.".to_owned(),
                     subject: "feat(tui): ✨ draw the source-control pane".to_owned(),
@@ -1770,10 +1773,10 @@ async fn run_demo(
                 let _ = updates.send(Update::References { name, hits });
             }
             Request::Diagnostics { path, .. } => {
-                // No daemon, no server: the design pass says which world it is in rather
-                // than drawing a clean file, which is a check nobody ran. It is an
-                // unanswered question rather than a plain status, so the frame stops
-                // saying `checking` the way it would after a real answer.
+                // No daemon, no server. The design pass says which world it is in,
+                // rather than drawing a clean file. That clean file would be a check
+                // nobody ran. It is an unanswered question rather than a plain status,
+                // so the frame stops saying `checking` the way it would after a real answer.
                 let _ = updates.send(Update::DiagnosticsUnanswered {
                     path,
                     message: "no language server · the design pass reads its own text".to_owned(),
@@ -1915,7 +1918,7 @@ async fn run_demo(
             }
             Request::Refresh { .. } => announce(&demo, &updates),
             // A keystroke into the fixture's shell is not answered: the screen it
-            // shows is the one it kept, and pretending to run it would be the one
+            // shows is the one it kept. Pretending to run it would be the one
             // thing a design pass must not do.
             Request::TerminalWrite(_) | Request::TerminalResize(_) => {}
             Request::New { .. } | Request::Delete(_) | Request::Cancel => {
@@ -1946,9 +1949,9 @@ fn announce(demo: &acpilot_demo::Demo, updates: &UnboundedSender<Update>) {
 
 /// The language servers as one status line.
 ///
-/// A line rather than a pane because the question is asked to check something — is
+/// A line rather than a pane because the question is asked to check something. Is
 /// the server running, and is it fast — and a pane would be opened, read and closed
-/// for one glance. A language this build has no server for is not a row, which is
+/// for one glance. A language this build has no server for is not a row. That is
 /// worth knowing when a references list turned out to be the parse tree's answer.
 fn language_servers_line(servers: &[acpilot_proto::lsp::LspServerSummary]) -> String {
     use acpilot_proto::lsp::{LspServerStatus, PositionEncoding};

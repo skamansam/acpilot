@@ -25,6 +25,40 @@ use crate::store::{ActiveSet, Store, StoredExtension};
 /// Name of the activation file inside a profile directory.
 pub const ACTIVATION_FILE: &str = "extensions.toml";
 
+/// The extensions one profile activates, loaded from the default store.
+///
+/// The client's own resolution of a theme, a grammar or a snippet reads this
+/// list. A store or activation file that cannot be read counts as none: the
+/// built-ins still load. A client says nothing it cannot prove about a pack
+/// it could not read. Errors are the caller's to report where a failure matters.
+#[must_use]
+pub fn active_extensions(profile: &Path) -> Vec<crate::loader::LoadedExtension> {
+    match Store::open_default() {
+        Ok(store) => active_extensions_in(profile, &store),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// [`active_extensions`], against a store the caller names.
+///
+/// The tests and any caller that resolved a store already use this one. A failure
+/// to read the activation file or the store counts as none, for the same reason
+/// the wrapper does.
+#[must_use]
+pub fn active_extensions_in(profile: &Path, store: &Store) -> Vec<crate::loader::LoadedExtension> {
+    let activation = match Activation::load(&profile.join(ACTIVATION_FILE)) {
+        Ok(activation) => activation,
+        Err(_) => return Vec::new(),
+    };
+    if activation.active.is_empty() {
+        return Vec::new();
+    }
+    match store.resolve_active(&activation.active) {
+        Ok(active) => active.extensions,
+        Err(_) => Vec::new(),
+    }
+}
+
 /// A profile's activation list, exactly as written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

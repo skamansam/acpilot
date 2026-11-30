@@ -56,6 +56,7 @@ acpilot ext verify --all | prune [--dry-run]
 acpilot [--profile <name|dir>] <command>
 acpilot ext activate|deactivate <id>
 acpilot ext why <preset>
+acpilot keys check [--profile <name|dir>]
 acpilot secret set|list|rm
 acpilot token rotate
 acpilot config explain <key> [PATH]
@@ -274,6 +275,14 @@ language server rust-analyzer
   languages   rust
   from        built-in acpilot.language-servers 1.0.0   (wins)
 
+$ acpilot keys check
+layer acpilot.vim-keys · 2 keys
+preset vim
+[app]
+  ctrl-p             commands
+  ?                  these keys
+  ...
+
 $ acpilot version
 acpilot 0.1.0
 api      /v1
@@ -286,3 +295,8 @@ Usage: acpilot [COMMAND]
 $ echo $?
 2
 ```
+
+`acpilot keys check` builds the table `acpilot tui` would use. It reads the
+profile's `keymap.toml` under the layers its activated packs contribute. A key
+bound to two verbs in one context is refused, and the message names both verbs
+and the pack. That is why the command and the screen cannot disagree.

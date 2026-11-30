@@ -100,6 +100,19 @@ jobs:
         include:
           - os: ubuntu-latest
             triple: x86_64-unknown-linux-gnu
+          # The two musl targets build on the runner whose architecture they name:
+          # a musl binary links Rust's bundled libc, and the C dependencies are
+          # compiled for the runner's own architecture. A cross musl build needs a
+          # second toolchain to do that, and a native runner needs none.
+          - os: ubuntu-latest
+            triple: x86_64-unknown-linux-musl
+          # The arm runners are what make the two aarch64 targets native. They are
+          # free for a public repository, and a cross build of the daemon's C
+          # dependencies is a toolchain to maintain for nothing.
+          - os: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-musl
           # `macos-latest`, not `macos-14`. The pinned label asks this account for the
           # `macos-14-arm64-us-default` configuration, which it does not have, so the job
           # stops before a runner starts
@@ -108,6 +121,11 @@ jobs:
           # in `triple`. It is also the label CI runs on.
           - os: macos-latest
             triple: aarch64-apple-darwin
+          # Intel macOS is a cross build on the arm runner. The macOS SDK carries
+          # both architectures, and clang's `-arch` is what the `cc` crate passes
+          # for a C dependency. The run needs the target and nothing else.
+          - os: macos-latest
+            triple: x86_64-apple-darwin
           - os: windows-latest
             triple: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
@@ -126,6 +144,43 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev \
             libfreetype-dev libfontconfig1-dev pkg-config clang
+
+      # A runner has its own triple installed and nothing else. dist builds with
+      # `cargo build --target`, so the target is the whole requirement: a musl binary
+      # links Rust's bundled libc, and Intel macOS links the SDK's other slice. The
+      # window's package is not in the musl targets for a reason its own manifest
+      # records.
+      - name: The target's toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add "${{ matrix.triple }}"
+
+      # Rust ships the musl libc, but not a C compiler for the C dependencies:
+      # `aws-lc-sys`, which `russh` brings, compiles C and looks for the target's
+      # own `-musl-gcc`. Without it the build stops with "failed to find tool
+      # x86_64-linux-musl-gcc" and dist reports the archive as never built.
+      - name: The musl toolchain the C dependencies need
+        if: contains(matrix.triple, '-musl')
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+          musl-gcc --version | head -1
+
+      # dist runs `cargo build` for the target, and rustc's musl target defaults to
+      # the system `cc`. `musl-gcc` is the driver that links the musl libc.
+      - name: Link the musl target with musl's compiler
+        if: contains(matrix.triple, '-musl')
+        run: |
+          set -euo pipefail
+          target="${{ matrix.triple }}"
+          upper=${target^^}
+          upper=${upper//-/_}
+          {
+            echo "CARGO_TARGET_${upper}_LINKER=musl-gcc"
+            echo "CC_${target//-/_}=musl-gcc"
+          } >> "$GITHUB_ENV"
 
       - name: The libc pin gpui 0.2.2 needs
         if: runner.os == 'Linux'
@@ -152,13 +207,22 @@ jobs:
       # not the workspace root. The relative form resolved to
       # `crates/acpilotd/target/…`, which no build writes. Every Linux release
       # therefore failed in `build.rs` with "could not be read".
+      # The helper is the architecture of the runner, not of the archive: an arm
+      # daemon drops an arm helper into a remote host. musl for every Linux job, gnu
+      # and musl alike, because the host's libc is not ours to assume.
       - name: Build the helper the daemon carries
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          rustup target add x86_64-unknown-linux-musl
-          cargo build --release --locked -p acpilotd-helper --target x86_64-unknown-linux-musl
-          echo "ACPILOT_HELPER_BIN=$GITHUB_WORKSPACE/target/x86_64-unknown-linux-musl/release/acpilotd-helper" >> "$GITHUB_ENV"
+          case "${{ matrix.triple }}" in
+            x86_64-*) arch=x86_64 ;;
+            aarch64-*) arch=aarch64 ;;
+            *) echo "no helper for ${{ matrix.triple }}"; exit 1 ;;
+          esac
+          helper_target="$arch-unknown-linux-musl"
+          rustup target add "$helper_target"
+          cargo build --release --locked -p acpilotd-helper --target "$helper_target"
+          echo "ACPILOT_HELPER_BIN=$GITHUB_WORKSPACE/target/$helper_target/release/acpilotd-helper" >> "$GITHUB_ENV"
 
       # The version is pinned in `dist-workspace.toml` and read back here, so a
       # release and a local `cargo xtask dist` are the same tool's output. The task

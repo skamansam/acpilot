@@ -2870,10 +2870,23 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     for one target could carry another's digest, and the global build could check a
     rebuilt archive against the digest from before the rebuild. The checksum guard now compares the verified count with the
     archives the job was given, not with the target list, so a planned target that no
-    runner builds does not fail the release. **Open:** the installers still name the
-    four targets no job builds (`aarch64`/`x86_64` musl, linux `aarch64`, Intel macOS),
-    and those downloads are 404s; either those four jobs exist or `targets` shrinks to
-    the three that ship.
+    runner builds does not fail the release.
+  - **The four missing targets, 2026-11-29:** the matrix now builds all seven. The two
+    aarch64 Linux jobs run on `ubuntu-24.04-arm`, so they are native rather than a
+    cross build of the daemon's C dependencies; the two musl jobs add `musl-tools`,
+    because Rust ships the musl libc but `aws-lc-sys` still needs the target's C
+    compiler; and Intel macOS is a cross build on the arm runner, with the SDK's other
+    slice and `rustup target add` as the whole requirement. The daemon's helper is now
+    built for the runner's architecture instead of always x86_64, so an arm daemon
+    stops carrying a helper it cannot run. `acpilot-gui` declares five targets in its
+    own manifest: gpui loads a glibc-built window stack at run time, and a static musl
+    binary cannot load it, so a musl archive of the window would install and then fail
+    to open. **Open:** the release has not run with the new matrix yet, because the
+    workflow only runs on a push to main; the first release after this change is its
+    test. The local check that did run: a real `cargo xtask dist` for
+    `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` in the same
+    `target/distrib`, then a global build whose installer named both with digests
+    that matched the archives on disk.
   - **Decided 2026-11-17 (ADR 0011):** cargo-dist's shape wins. A release is one archive per program — `acpilot-cli`, `acpilotd`, `acpilot-gui` — that the installers put in the same bin directory, where `acpilot` finds the daemon it spawns by sibling lookup (ADR 0004 §5: `PATH` is deliberately not searched). `release.yml` now runs `cargo xtask dist --artifacts local` per target and `--artifacts global` once, so there is no second shape and nothing is packaged by hand.
   - **Checked 2026-11-17:** `release.yml` installs the generated formulae with real
     Homebrew on a macOS runner, and `publish` waits for that job. It fails the release

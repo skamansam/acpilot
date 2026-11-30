@@ -1971,7 +1971,7 @@ v0.1 (D18).
     `the_pin_question_names_the_pack_the_program_and_the_answer`. **Open:** the editor's grammar
     loading stays with P4.6-8.
 
-- [ ] **P4.6-8 · Grammars** (2d)
+- [x] **P4.6-8 · Grammars** (2d)
   - Prebuilt tree-sitter `.wasm` + `highlights.scm`/`indents.scm`, loaded lazily on first file of
     that language, with a parse-time budget and a visible "grammar missing" fallback rather than
     plain text and no explanation.
@@ -1999,6 +1999,26 @@ v0.1 (D18).
     restart. A committed `simple` wasm fixture now drives `Grammar::from_wasm` through a parse and
     a highlight query, so the compile path has an end-to-end test. **Open:** the fixture is a
     minimal grammar, not a real language pack, and a changed store still needs a restart.
+  - **Result (2026-11-29):** the task's three promises hold and were re-verified. A pack's
+    `grammars` directory is read into a `GrammarAsset` (manifest, `grammar.wasm`, required
+    `highlights.scm`, optional `indents.scm`); `Grammar::from_wasm` compiles it on the first file of
+    that language through a `WasmStore`, and `Grammars` caches the compiled grammar and a miss, so a
+    directory of the same unknown suffix is not retried per file. A 50 ms budget is checked after
+    the parse and an over-budget tree is discarded. The editor resolves a path through the
+    registry, falls back to the built-in suffix table, says `grammar missing` when a wasm grammar
+    will not load and `no grammar` when no grammar exists for the suffix — the fallback is visible
+    in the language badge. The TUI registers the profile's grammars at launch and a second watcher
+    replaces the extension set when the activation list is saved, so activating or dropping a pack
+    re-resolves the open file without a restart. Tests, run on 2026-11-29:
+    `a_wasm_grammar_parses_and_paints` (the committed `simple` fixture through a parse and a
+    highlight query), `grammar_contributions_are_read`,
+    `a_grammar_update_replaces_the_extension_set_and_the_open_file` (a bad wasm module says
+    `grammar missing`; dropping the pack says `no grammar`) and
+    `a_file_with_no_grammar_says_so_in_the_badge`. That is the `grammar that fails to parse
+    degrades visibly` case P4.6-11 was waiting on. **Open:** `indents.scm` is read and carried but
+    no indent engine consumes it yet, the `simple` fixture is minimal rather than a real language
+    pack, a changed store (as opposed to a changed activation list) still needs a restart, and the
+    50 ms budget has no test because the fixture cannot exceed it.
 
 - [ ] **P4.6-9 · Snippets and keymap layers** (0.5d)
   - Snippets in the editor's existing JSON format; keymap layers applied above the built-in one
@@ -2049,8 +2069,9 @@ v0.1 (D18).
   - **DoD:** `acpilot ext add acpilot.night-flight-pack`, activate it in `work`, and both themes
     plus the Rust preset appear in the TUI with no config edit; `acpilot ext why rust-analyzer`
     names the extension and the manifest version; a tampered extension is refused by name.
-  - Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, and the CLI
-    verbs are covered; signature failure arrives with task P4.6-4, grammar degradation with task P4.6-8.
+  -     Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, the CLI
+    verbs, signature failure (P4.6-4) and a grammar that fails to load degrading visibly (P4.6-8)
+    are covered. The DoD below is what keeps this open.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.

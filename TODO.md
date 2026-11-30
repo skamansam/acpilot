@@ -2020,7 +2020,7 @@ v0.1 (D18).
     pack, a changed store (as opposed to a changed activation list) still needs a restart, and the
     50 ms budget has no test because the fixture cannot exceed it.
 
-- [ ] **P4.6-9 · Snippets and keymap layers** (0.5d)
+- [x] **P4.6-9 · Snippets and keymap layers** (0.5d)
   - Snippets in the editor's existing JSON format; keymap layers applied above the built-in one
     and below the user's own `keymap.toml`, with conflicts reported by `acpilot keys check`.
   - **Progress (2026-11-19):** keymap layers are read and applied. A `keymap` contribution is
@@ -2048,6 +2048,24 @@ v0.1 (D18).
     The rows are read from the active set on every key and frame, so a live reload narrows the
     list rather than leaving a stale one. A language with no templates says so instead of showing
     an empty card. **Open:** there is no completion trigger, and no `${1|a,b|}` choices.
+  - **Result (2026-11-30):** both halves shipped and were re-verified. A pack's `[keys]` layer
+    parses with no `preset`, applies above the built-in table and below the profile's
+    `keymap.toml`, and is re-read when that file or the activation list is saved. Each layer is
+    checked as it lands, so a key taken twice is refused with both verbs and the pack named.
+    `acpilot keys check` builds the same table and refuses the same conflict, so the command and
+    the screen cannot disagree. Snippet sets load from per-language JSON, `:snippet <prefix>`
+    inserts one, and `:snippet` with no prefix opens a filtering picker. `Tab`/`Shift-Tab` walk
+    the stops, a body is one undo step, and a live activation save replaces the set. The formats
+    are documented on the manifest page and the command on the CLI page. Tests, run on
+    2026-11-30: `a_pack_layer_sits_under_the_users_file`,
+    `a_pack_that_takes_a_key_names_both_verbs_and_itself`,
+    `a_snippet_selects_its_default_and_walks_its_stops`,
+    `a_colon_snippet_command_inserts_the_active_packs_template`,
+    `the_snippet_picker_lists_the_open_files_templates_and_inserts_one`,
+    `esc_closes_the_snippet_picker_without_touching_the_buffer` and
+    `a_snippet_update_replaces_the_active_set`; `acpilot keys check` printed the merged table from
+    a clean checkout. **Open:** there is no completion trigger, and no `${1|a,b|}` choices, which
+    stay with the editor phase's completion work.
 
 - [x] **P4.6-10 · API and CLI** (1d) — done: `acpilotd::extensions`, `extension.*` frames on
   `/v1/events`, and `--json` on every `acpilot ext` verb
@@ -2070,8 +2088,9 @@ v0.1 (D18).
     plus the Rust preset appear in the TUI with no config edit; `acpilot ext why rust-analyzer`
     names the extension and the manifest version; a tampered extension is refused by name.
   -     Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, the CLI
-    verbs, signature failure (P4.6-4) and a grammar that fails to load degrading visibly (P4.6-8)
-    are covered. The DoD below is what keeps this open.
+    verbs, signature failure (P4.6-4), a grammar that fails to load degrading visibly (P4.6-8),
+    snippet insertion and keymap-layer precedence and conflicts (P4.6-9) are covered. The DoD
+    below is what keeps this open.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.

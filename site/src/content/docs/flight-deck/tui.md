@@ -305,8 +305,14 @@ The buffer has Vim's visual mode as well. `v` starts a run, the motions extend i
 and `y` copies it. `d`/`x` delete it in one undo step, and `Esc` or another `v`
 leaves it. `:` opens a command line. `:w` is the same daemon write as `Ctrl-S`.
 `:q` refuses while the buffer has unsaved text, and `:q!` discards it. `:N` goes to
-a line and `:e path` opens a file. A run of Up/Down keeps the column it started
-from across a short line. Shift-click extends the selection from its start.
+a line and `:e path` opens a file. `:snippet <prefix>` inserts the template an
+active pack defines for the file's language. `:snippet` with no prefix opens a
+picker. Type to narrow it, move with Up/Down or Tab, insert with `Enter`, and
+leave with `Esc` without touching the buffer. `Tab` and `Shift-Tab` walk the
+template's stops. Either key indents when no template is being filled. The whole
+insertion is one undo step, and moving the caret ends the walk. A run of Up/Down
+keeps the column it started from across a short line. Shift-click extends the
+selection from its start.
 
 The keys are a file, not a build. `keymap.toml` beside `config.toml` chooses
 `preset = "vim"` (the table above) or `"vscode"`. The VSCode preset moves with the
@@ -321,6 +327,12 @@ verbs in one context. A swap of two keys is legal, because the table is checked 
 whole file has been applied. A file that does not load leaves the client on the
 preset and says so rather than starting on no keys at all. `?` lists the bindings
 in force, so the panel cannot promise a chord the client has stopped answering.
+An activated extension can ship a keymap layer. The layer sits above the preset
+and below your `keymap.toml`, so your file still has the last word. A layer that
+takes a key already in use is refused, and the message names both verbs and the
+pack. `acpilot keys check` prints the merged table and applies the same check.
+The command and the screen cannot disagree. A save of the activation list
+applies a pack's keys without a restart.
 Insert mode is not in the file. Every printable key there is text, which is what
 being a text field means.
 

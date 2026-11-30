@@ -263,11 +263,7 @@ async fn health(State(state): State<AppState>) -> Json<Health> {
         api: acpilot_proto::API_PREFIX,
         workspace: state.workspace().map(|workspace| workspace.id.clone()),
         profile: state.profile_name().map(str::to_owned),
-        // Asked of the binary that is running, not of `PATH`: a second copy on this
-        // machine is a different installation and says so for itself.
-        install: std::env::current_exe()
-            .ok()
-            .and_then(|exe| acpilot_host::install::install_of(&exe)),
+        install: state.install.clone(),
     })
 }
 
@@ -345,6 +341,15 @@ pub struct AppState {
     /// segment, and a page that guessed the name would be addressing a profile
     /// nobody started.
     profile: Option<String>,
+    /// How this daemon's own binary was installed, captured when the state was built.
+    ///
+    /// `GET /v1/health` reports it so a client whose version differs can name who is
+    /// allowed to reconcile it. It is a startup fact: the installation cannot change
+    /// under a running process, and health should not stat the filesystem to answer.
+    /// `AppState::new()` leaves it `None`, so a test or an embedded state describes no
+    /// machine installation rather than whatever happens to be installed on the box
+    /// running the test.
+    install: Option<acpilot_host::install::Install>,
     /// The profile directory, when this daemon was started with one.
     ///
     /// Kept apart from the name because a name is an address and a directory is
@@ -531,6 +536,7 @@ impl Default for AppState {
             workspace: None,
             profile: None,
             profile_root: None,
+            install: None,
             index: None,
             hosts: Arc::new(hosts::Hosts::default()),
             providers: Arc::default(),
@@ -561,6 +567,13 @@ impl AppState {
     /// No profile loaded: the agent list is empty and nothing is pending.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Report how this daemon's binary was installed in `GET /v1/health`.
+    #[must_use]
+    pub fn with_install(mut self, install: Option<acpilot_host::install::Install>) -> Self {
+        self.install = install;
+        self
     }
 
     /// Serve this profile's name in `GET /v1/health`.
@@ -1553,6 +1566,7 @@ pub fn state_for_profile(
             .map(|name| Arc::new(KeyringResolver::new(name))),
     )?;
     let state = AppState::new()
+        .with_install(running_install())
         .with_profile_name(name)
         .with_profile_root(Some(directory.to_path_buf()))
         .with_host_identities(identities)
@@ -1572,6 +1586,16 @@ pub fn state_for_profile(
     })
 }
 
+/// How the binary that is running was installed, from ADR 0010's markers.
+///
+/// Asked of `current_exe`, not of `PATH`: a second copy on this machine is a
+/// different installation and says so for itself.
+fn running_install() -> Option<acpilot_host::install::Install> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| acpilot_host::install::install_of(&exe))
+}
+
 /// The state the daemon binary builds from its two flags.
 ///
 /// One function rather than two lines in `main` because the flags are a promise:
@@ -1584,7 +1608,9 @@ pub fn state_for(
 ) -> Result<AppState, StateError> {
     match profile {
         Some(directory) => state_for_profile(directory, workspace),
-        None => Ok(AppState::new().with_workspace(workspace_at(workspace)?)),
+        None => Ok(AppState::new()
+            .with_install(running_install())
+            .with_workspace(workspace_at(workspace)?)),
     }
 }
 

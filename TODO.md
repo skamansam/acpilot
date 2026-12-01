@@ -2176,8 +2176,18 @@ v0.1 (D18).
     `a_folder_without_a_package_json_is_refused`, and
     `an_imported_vs_code_theme_reaches_the_tui`, which imports the folder, names the theme in a
     profile's `config.toml`, launches the real TUI on a pty, and finds the imported accent on
-    screen while the built-in accent is absent. **Open:** every code-bearing extension, which
-    stays future work under ADR 0003.
+    screen while the built-in accent is absent.
+    **Progress (2026-12-01, `uiTheme` hint):** a package's `uiTheme` is an appearance hint for
+    each theme it contributes. The file's own `type` still wins, because the theme is saying it
+    about itself, and a disagreement is printed as a warning rather than picked silently. With
+    no `type`, `vs-dark`, `hc` and `hc-black` mean dark and `vs` and `hc-light` mean light; a
+    value the importer does not know leaves the background to decide. Tests:
+    `a_package_ui_theme_decides_when_the_file_is_silent`,
+    `the_files_type_wins_over_the_packages_ui_theme`,
+    `a_ui_theme_that_names_no_appearance_leaves_the_background_to_decide`,
+    `a_package_names_the_themes_it_contributes`, and the CLI's
+    `a_folder_theme_takes_its_appearance_from_the_package_ui_theme`. **Open:** every code-bearing
+    extension, which stays future work under ADR 0003.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

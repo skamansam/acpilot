@@ -19,7 +19,7 @@ use acpilot_extensions::error::ExtensionError;
 use acpilot_extensions::manifest::validate_segment;
 use acpilot_extensions::store::{Store, StoreStatus, StoredExtension};
 use acpilot_extensions::theme_import::{
-    ImportedTheme, from_tmtheme, from_vscode, vscode_theme_entries,
+    ImportedTheme, from_tmtheme, from_vscode, from_vscode_with_hint, vscode_theme_entries,
 };
 
 /// Where the store and profiles live for one command.
@@ -262,6 +262,9 @@ fn import_theme_file(
 /// under `<id>.<label>`, because one extension id cannot name two themes. A
 /// label becomes a lowercase id segment, and a collision is refused before
 /// anything is written.
+///
+/// Each file is converted with the `uiTheme` the package names for it, so a
+/// theme that omits its own `type` still lands on the right built-in.
 fn import_theme_folder(
     paths: &Paths,
     from: &Path,
@@ -299,7 +302,7 @@ fn import_theme_folder(
             path: theme_path.display().to_string(),
             source,
         })?;
-        let theme = from_vscode(&theme_id, version, &text)?;
+        let theme = from_vscode_with_hint(&theme_id, version, &text, entry.ui_theme.as_deref())?;
         let installed = install_theme(paths, &theme)?;
         lines.extend(describe(&installed, &theme));
         themes.push(theme);

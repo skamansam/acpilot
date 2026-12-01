@@ -11,7 +11,9 @@ use acpilot_extensions::builtin;
 use acpilot_extensions::loader::load_dir;
 use acpilot_extensions::manifest::Manifest;
 use acpilot_extensions::theme::{SyntaxToken, Theme, UiToken};
-use acpilot_extensions::theme_import::{from_tmtheme, from_vscode, vscode_theme_entries};
+use acpilot_extensions::theme_import::{
+    from_tmtheme, from_vscode, from_vscode_with_hint, vscode_theme_entries,
+};
 use acpilot_extensions::{Registry, ThemeAppearance};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -355,6 +357,63 @@ fn a_vs_code_theme_without_a_type_reads_its_background() {
 }
 
 #[test]
+fn a_package_ui_theme_decides_when_the_file_is_silent() {
+    let text = r##"{
+        "name": "Hangar Day",
+        "colors": { "editor.background": "#0b0f14", "editor.foreground": "#e6edf3" }
+    }"##;
+    let imported =
+        from_vscode_with_hint("acpilot.hangar-day", "1.0.0", text, Some("vs")).expect("imports");
+
+    assert_eq!(
+        imported.appearance,
+        ThemeAppearance::Light,
+        "the package says light, so the dark background does not decide"
+    );
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert_eq!(parsed.extends.as_deref(), Some("acpilot.paper"));
+}
+
+#[test]
+fn the_files_type_wins_over_the_packages_ui_theme() {
+    let text = r##"{
+        "type": "dark",
+        "colors": { "editor.background": "#0b0f14" }
+    }"##;
+    let imported =
+        from_vscode_with_hint("acpilot.hangar", "1.0.0", text, Some("vs")).expect("imports");
+
+    assert_eq!(imported.appearance, ThemeAppearance::Dark);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("uiTheme") && warning.contains("dark")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn a_ui_theme_that_names_no_appearance_leaves_the_background_to_decide() {
+    let text = r##"{
+        "colors": { "editor.background": "#fbf7ef" }
+    }"##;
+    let imported = from_vscode_with_hint("acpilot.hangar-day", "1.0.0", text, Some("solarized"))
+        .expect("imports");
+
+    assert_eq!(imported.appearance, ThemeAppearance::Light);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("`uiTheme` is \"solarized\"")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
 fn a_vs_code_theme_naming_a_file_for_token_colors_inherits_syntax() {
     let text = r##"{
         "type": "dark",
@@ -415,6 +474,8 @@ fn a_package_names_the_themes_it_contributes() {
         "the leading ./ is normalized away"
     );
     assert_eq!(entries[1].label, "Hangar Day");
+    assert_eq!(entries[0].ui_theme.as_deref(), Some("vs-dark"));
+    assert_eq!(entries[1].ui_theme.as_deref(), Some("vs"));
 }
 
 #[test]

@@ -14,6 +14,8 @@
 //! A VS Code theme is JSON instead: a `colors` table that names interface
 //! surfaces by VS Code's own keys, a `tokenColors` list of the same
 //! `{ scope, settings }` rules, and a `type` that says what its author meant.
+//! A theme inside a package may also be labelled by the package's `uiTheme`,
+//! which is used when the file itself is silent.
 //! The syntax half reuses the TextMate mapping, so both imports end in the same
 //! validation and inherit from the built-in theme with the same appearance.
 
@@ -128,6 +130,23 @@ pub fn from_tmtheme(id: &str, version: &str, text: &str) -> Result<ImportedTheme
 /// still a light theme, and reading the background would move it into the wrong
 /// built-in.
 pub fn from_vscode(id: &str, version: &str, text: &str) -> Result<ImportedTheme, ExtensionError> {
+    from_vscode_with_hint(id, version, text, None)
+}
+
+/// Convert a VS Code JSON theme that a package labelled with `uiTheme`.
+///
+/// `uiTheme` is the `vs-dark`, `vs`, `hc` or `hc-light` a `package.json` names
+/// for a theme it contributes. It is a hint, not an override: the file's own
+/// `type` wins when both are present, because the theme is saying it about
+/// itself. A package naming one appearance over a file naming the other comes
+/// back as a warning, because one of the two is wrong. The importer cannot tell
+/// which. When neither exists, the background's luminance decides.
+pub fn from_vscode_with_hint(
+    id: &str,
+    version: &str,
+    text: &str,
+    hint: Option<&str>,
+) -> Result<ImportedTheme, ExtensionError> {
     validate_namespaced_id("theme id", id)?;
     let refuse = |message: String| ExtensionError::Import {
         path: "vs code theme".to_owned(),
@@ -178,17 +197,12 @@ pub fn from_vscode(id: &str, version: &str, text: &str) -> Result<ImportedTheme,
         ));
     }
 
-    let appearance = match root.get("type").and_then(Json::as_str) {
-        Some("dark") | Some("hc") => ThemeAppearance::Dark,
-        Some("light") | Some("hc-light") => ThemeAppearance::Light,
-        Some(other) => {
-            warnings.push(format!(
-                "`type` is {other:?}, which is neither dark nor light; the background decides"
-            ));
-            appearance_from_background(&ui)
-        }
-        None => appearance_from_background(&ui),
-    };
+    let appearance = appearance_of(
+        root.get("type").and_then(Json::as_str),
+        hint,
+        &ui,
+        &mut warnings,
+    );
 
     finish(Conversion {
         id: id.to_owned(),
@@ -210,6 +224,8 @@ pub struct VscodeThemeEntry {
     pub label: String,
     /// `path` relative to the package root, normalized of a leading `./`.
     pub path: String,
+    /// `uiTheme` from the package, when it names one.
+    pub ui_theme: Option<String>,
 }
 
 /// The themes a VS Code extension's `package.json` contributes.
@@ -259,6 +275,12 @@ pub fn vscode_theme_entries(package_json: &str) -> Result<Vec<VscodeThemeEntry>,
         entries.push(VscodeThemeEntry {
             label,
             path: path.to_owned(),
+            ui_theme: entry
+                .get("uiTheme")
+                .and_then(Json::as_str)
+                .map(str::trim)
+                .filter(|ui_theme| !ui_theme.is_empty())
+                .map(str::to_owned),
         });
     }
     Ok(entries)
@@ -381,6 +403,79 @@ fn finish(conversion: Conversion) -> Result<ImportedTheme, ExtensionError> {
         appearance,
         warnings,
     })
+}
+
+/// Dark or light, from what the theme says about itself, then from its package,
+/// then from the background it paints.
+///
+/// The order matters. A `type` is the theme's own statement, so a package's
+/// `uiTheme` cannot contradict it. When it does, the importer names both in a
+/// warning rather than prefer one silently. A `uiTheme` is the next best
+/// evidence, because the author chose it for this file. The background is the
+/// last resort, and it is the only answer for a file with no background at all.
+fn appearance_of(
+    declared: Option<&str>,
+    hint: Option<&str>,
+    ui: &BTreeMap<UiToken, Color>,
+    warnings: &mut Vec<String>,
+) -> ThemeAppearance {
+    let declared = match declared {
+        Some("dark") | Some("hc") => Some(ThemeAppearance::Dark),
+        Some("light") | Some("hc-light") => Some(ThemeAppearance::Light),
+        Some(other) => {
+            warnings.push(format!(
+                "`type` is {other:?}, which is neither dark nor light; the package and the \
+                 background decide"
+            ));
+            None
+        }
+        None => None,
+    };
+    let hinted = hint.and_then(ui_theme_appearance);
+    if declared.is_none()
+        && let (Some(hint), None) = (hint, hinted)
+    {
+        warnings.push(format!(
+            "`uiTheme` is {hint:?}, which names neither a light nor a dark theme; the \
+             background decides"
+        ));
+    }
+
+    match (declared, hinted) {
+        (Some(declared), Some(hinted)) => {
+            if declared != hinted {
+                warnings.push(format!(
+                    "`type` says {} and the package's `uiTheme` says {}; the theme file decides",
+                    appearance_name(declared),
+                    appearance_name(hinted)
+                ));
+            }
+            declared
+        }
+        (Some(declared), None) => declared,
+        (None, Some(hinted)) => hinted,
+        (None, None) => appearance_from_background(ui),
+    }
+}
+
+/// Dark or light, from a VS Code `uiTheme` value.
+///
+/// The four values VS Code defines, plus `hc-black`, which packages write for
+/// the dark high-contrast theme often enough to accept.
+fn ui_theme_appearance(ui_theme: &str) -> Option<ThemeAppearance> {
+    match ui_theme {
+        "vs-dark" | "hc" | "hc-black" => Some(ThemeAppearance::Dark),
+        "vs" | "hc-light" => Some(ThemeAppearance::Light),
+        _ => None,
+    }
+}
+
+/// The word a warning uses for an appearance.
+fn appearance_name(appearance: ThemeAppearance) -> &'static str {
+    match appearance {
+        ThemeAppearance::Dark => "dark",
+        ThemeAppearance::Light => "light",
+    }
 }
 
 /// Dark or light, from the background the file sets.

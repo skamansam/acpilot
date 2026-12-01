@@ -93,6 +93,6 @@ acpilot ext import-theme --from Night-Owl-color-theme.json --id you.night-owl
 acpilot ext import-theme --from ./night-owl-theme --id you.night-owl
 ```
 
-The command reads the format from the document itself, so one verb takes either file. A folder is read through its `package.json`: `contributes.themes` names each JSON file. A package with one theme keeps the id the command was given. A package with several installs them under `<id>.<label>` each. A path that leaves the folder is refused before a file is opened.
+The command reads the format from the document itself, so one verb takes either file. A folder is read through its `package.json`: `contributes.themes` names each JSON file. A package with one theme keeps the id the command was given. A package with several installs them under `<id>.<label>` each. A path that leaves the folder is refused before a file is opened. When a theme file does not name its own `type`, the package's `uiTheme` (`vs`, `vs-dark`, `hc`, `hc-light`) decides whether it inherits from the light or the dark built-in.
 
 Importing an entire Zed or VS Code **extension** is future work: a code extension carries WASM or node, while a theme file is data. When it happens, the review and the checksum stay the same. The parser is what changes.

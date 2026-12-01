@@ -133,6 +133,12 @@ reads `editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
 string or an array of them. Its `type` decides light or dark. The reader accepts
 comments and trailing commas, because VS Code writes both.
 
+A theme read from a folder also has a `uiTheme` to go on. When the file has no
+`type` of its own, the package's `vs-dark`, `vs`, `hc` or `hc-light` decides which
+built-in the theme inherits from. The file's `type` wins when both are present,
+and a disagreement is printed as a warning. A `uiTheme` this importer does not
+know leaves the background to decide.
+
 Everything the file does not define is inherited from the built-in with the same
 appearance, so a minimal theme still works.
 

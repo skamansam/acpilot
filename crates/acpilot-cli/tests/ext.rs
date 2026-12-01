@@ -698,8 +698,8 @@ const THEME_PACKAGE: &str = r##"{
   "name": "hangar-themes",
   "contributes": {
     "themes": [
-      { "label": "Hangar Night", "path": "./themes/night.json" },
-      { "label": "Hangar Day", "path": "./themes/day.json" },
+      { "label": "Hangar Night", "uiTheme": "vs-dark", "path": "./themes/night.json" },
+      { "label": "Hangar Day", "uiTheme": "vs", "path": "./themes/day.json" },
     ],
   },
 }"##;
@@ -807,6 +807,50 @@ fn a_folder_with_one_theme_keeps_the_id_it_was_given() {
         text(&imported)
     );
     assert!(store.path().join("user.hangar/1.0.0/theme.toml").is_file());
+}
+
+#[test]
+fn a_folder_theme_takes_its_appearance_from_the_package_ui_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "package.json",
+        r#"{"contributes": {"themes": [
+            {"label": "Hangar Day", "uiTheme": "vs", "path": "day.json"}
+        ]}}"#,
+    );
+    // No `type`: only the package says this is a light theme, and it paints a
+    // dark background, so the background alone would file it under night-flight.
+    source.write(
+        "day.json",
+        r##"{
+            "name": "Hangar Day",
+            "colors": { "editor.background": "#0b0f14", "editor.foreground": "#e6edf3" }
+        }"##,
+    );
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-day",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed user.hangar-day@1.0.0 as a light theme"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-day/1.0.0/theme.toml")).unwrap();
+    assert!(theme.contains("extends = \"acpilot.paper\""), "{theme}");
 }
 
 #[test]

@@ -1,4 +1,7 @@
-//! TextMate import: what maps, what is inherited, and what the importer refuses.
+//! Theme import: what maps, what is inherited, and what the importer refuses.
+//!
+//! A TextMate plist and a VS Code JSON theme differ only in where their colours
+//! are written, so the same expectations hold for both.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +11,7 @@ use acpilot_extensions::builtin;
 use acpilot_extensions::loader::load_dir;
 use acpilot_extensions::manifest::Manifest;
 use acpilot_extensions::theme::{SyntaxToken, Theme, UiToken};
-use acpilot_extensions::theme_import::from_tmtheme;
+use acpilot_extensions::theme_import::{from_tmtheme, from_vscode};
 use acpilot_extensions::{Registry, ThemeAppearance};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -230,6 +233,153 @@ fn a_built_in_id_is_refused() {
 fn a_bare_id_is_refused() {
     let error = from_tmtheme("hangar", "1.0.0", &theme(RULES)).expect_err("must be namespaced");
     assert!(error.to_string().contains("publisher.name"), "{error}");
+}
+
+const VSCODE: &str = r##"{
+  // VS Code accepts comments, and its themes use them.
+  "$schema": "vscode://schemas/color-theme",
+  "name": "Hangar Night",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#0b0f14",
+    "editor.foreground": "#e6edf3",
+    "editorLineNumber.foreground": "#7d8590",
+    "sideBar.background": "#121a24",
+    "focusBorder": "#ffcc66",
+    "activityBarBadge.background": "#4fc1ff",
+    "editorGroup.border": "#1f2937",
+    "terminal.ansiGreen": "#3fb950",
+    "terminal.ansiYellow": "#d29922",
+    "terminal.ansiRed": "#f85149",
+    "editorWidget.background": "#161b22",
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#8b949e" } },
+    { "scope": ["keyword", "storage"], "settings": { "foreground": "#ff7b72" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#d2a8ff" } },
+  ],
+}
+"##;
+
+#[test]
+fn a_vs_code_theme_maps_its_colours_and_scopes() {
+    let imported = from_vscode("acpilot.hangar-night", "1.0.0", VSCODE).expect("imports");
+
+    assert_eq!(imported.name, "Hangar Night");
+    assert_eq!(imported.appearance, ThemeAppearance::Dark);
+    assert!(
+        imported.manifest_toml.contains("VS Code theme"),
+        "{}",
+        imported.manifest_toml
+    );
+
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert_eq!(parsed.extends.as_deref(), Some("acpilot.night-flight"));
+    assert_eq!(parsed.ui.get(&UiToken::Bg).unwrap().to_string(), "#0b0f14");
+    assert_eq!(
+        parsed.ui.get(&UiToken::BgPanel).unwrap().to_string(),
+        "#121a24"
+    );
+    assert_eq!(
+        parsed.ui.get(&UiToken::Accent).unwrap().to_string(),
+        "#ffcc66"
+    );
+    assert_eq!(
+        parsed.ui.get(&UiToken::AccentHigh).unwrap().to_string(),
+        "#4fc1ff"
+    );
+    assert_eq!(
+        parsed.ui.get(&UiToken::Border).unwrap().to_string(),
+        "#1f2937"
+    );
+    assert_eq!(
+        parsed.ui.get(&UiToken::Danger).unwrap().to_string(),
+        "#f85149"
+    );
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Comment)
+            .unwrap()
+            .to_string(),
+        "#8b949e"
+    );
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Keyword)
+            .unwrap()
+            .to_string(),
+        "#ff7b72",
+        "an array scope fills every token it names"
+    );
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Function)
+            .unwrap()
+            .to_string(),
+        "#d2a8ff"
+    );
+}
+
+#[test]
+fn a_vs_code_light_theme_is_light_because_it_says_so() {
+    let text = VSCODE
+        .replace(r#""type": "dark""#, r#""type": "light""#)
+        .replace("#0b0f14", "#0c0c0c");
+    let imported = from_vscode("acpilot.hangar-day", "1.0.0", &text).expect("imports");
+
+    assert_eq!(imported.appearance, ThemeAppearance::Light);
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert_eq!(parsed.extends.as_deref(), Some("acpilot.paper"));
+}
+
+#[test]
+fn a_vs_code_theme_without_a_type_reads_its_background() {
+    let text = r##"{
+        "name": "Hangar Day",
+        "colors": { "editor.background": "#fbf7ef", "editor.foreground": "#1a2333" }
+    }"##;
+    let imported = from_vscode("acpilot.hangar-day", "1.0.0", text).expect("imports");
+
+    assert_eq!(imported.appearance, ThemeAppearance::Light);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("no `tokenColors`")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn a_vs_code_theme_naming_a_file_for_token_colors_inherits_syntax() {
+    let text = r##"{
+        "type": "dark",
+        "colors": { "editor.background": "#0b0f14" },
+        "tokenColors": "./base-color-theme.json"
+    }"##;
+    let imported = from_vscode("acpilot.hangar", "1.0.0", text).expect("imports");
+
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("does not follow")),
+        "{:?}",
+        imported.warnings
+    );
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert!(parsed.syntax.is_empty());
+}
+
+#[test]
+fn a_vs_code_document_that_names_no_known_colour_is_refused() {
+    let error = from_vscode("acpilot.hangar", "1.0.0", r#"{ "name": "Nothing" }"#)
+        .expect_err("no colours to import");
+    assert!(error.to_string().contains("neither"), "{error}");
 }
 
 #[test]

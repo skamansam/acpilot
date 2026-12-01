@@ -797,9 +797,9 @@ pub enum ExtCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
-    /// Import a TextMate `.tmTheme` as a theme extension and install it.
+    /// Import a TextMate `.tmTheme` or a VS Code JSON theme and install it.
     ImportTheme {
-        /// Path to a `.tmTheme` file.
+        /// Path to a `.tmTheme` plist or a VS Code JSON theme.
         #[arg(long, value_name = "FILE")]
         from: PathBuf,
         /// Namespaced theme id to import it as, for example `acpilot.hangar`.

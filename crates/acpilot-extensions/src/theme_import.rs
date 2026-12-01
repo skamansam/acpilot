@@ -10,11 +10,18 @@
 //! The parser is deliberately small: `dict`, `array`, `string`, `integer`,
 //! `real`, `true`, `false`. No DTDs, no external entities — the file is read as
 //! text and nothing in it is fetched or executed.
+//!
+//! A VS Code theme is JSON instead: a `colors` table that names interface
+//! surfaces by VS Code's own keys, a `tokenColors` list of the same
+//! `{ scope, settings }` rules, and a `type` that says what its author meant.
+//! The syntax half reuses the TextMate mapping, so both imports end in the same
+//! validation and inherit from the built-in theme with the same appearance.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use acpilot_proto::extension::ThemeAppearance;
+use serde_json::Value as Json;
 
 use crate::builtin;
 use crate::contrast::{AA_NORMAL_TEXT, audit};
@@ -33,7 +40,7 @@ pub struct ImportedTheme {
     pub id: String,
     /// Display name taken from the source, or the id.
     pub name: String,
-    /// Dark or light, derived from the source background.
+    /// Dark or light, from the source when it says, else from its background.
     pub appearance: ThemeAppearance,
     /// Things worth saying out loud: ignored colours, below-AA pairs.
     pub warnings: Vec<String>,
@@ -88,28 +95,160 @@ pub fn from_tmtheme(id: &str, version: &str, text: &str) -> Result<ImportedTheme
             None | Some("") => {
                 apply_globals(settings, &mut ui, &mut warnings);
             }
-            Some(scopes) => apply_scope(scopes, settings, &mut syntax, &mut warnings),
+            Some(scopes) => apply_scope(
+                scopes,
+                settings.get("foreground").and_then(Value::as_str),
+                &mut syntax,
+                &mut warnings,
+            ),
         }
     }
 
-    let appearance = match ui.get(&UiToken::Bg) {
-        Some(background) if background.relative_luminance() > 0.5 => ThemeAppearance::Light,
-        _ => ThemeAppearance::Dark,
+    let appearance = appearance_from_background(&ui);
+    finish(Conversion {
+        id: id.to_owned(),
+        version: version.to_owned(),
+        name,
+        appearance,
+        ui,
+        syntax,
+        warnings,
+        source: "TextMate",
+        path: "tmTheme",
+    })
+}
+
+/// Convert a VS Code JSON theme into an installable theme extension.
+///
+/// The `colors` table is interface tokens under VS Code's names, and `type` is
+/// the author's own statement of dark or light. Both are carried across rather
+/// than guessed. A theme that says `"type": "light"` over one dark panel is
+/// still a light theme, and reading the background would move it into the wrong
+/// built-in.
+pub fn from_vscode(id: &str, version: &str, text: &str) -> Result<ImportedTheme, ExtensionError> {
+    validate_namespaced_id("theme id", id)?;
+    let refuse = |message: String| ExtensionError::Import {
+        path: "vs code theme".to_owned(),
+        message,
     };
+
+    let root = parse_vscode(text).map_err(refuse)?;
+    let mut warnings = Vec::new();
+    let name = root
+        .get("name")
+        .and_then(Json::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(id)
+        .to_owned();
+
+    let mut ui: BTreeMap<UiToken, Color> = BTreeMap::new();
+    let mut syntax: BTreeMap<SyntaxToken, Color> = BTreeMap::new();
+
+    if let Some(colors) = root.get("colors") {
+        let colors = colors
+            .as_object()
+            .ok_or_else(|| refuse("`colors` is not an object".to_owned()))?;
+        apply_vscode_colors(colors, &mut ui, &mut warnings);
+    }
+
+    match root.get("tokenColors") {
+        None => warnings
+            .push("no `tokenColors`: syntax colours are inherited from the base theme".to_owned()),
+        Some(Json::String(file)) => warnings.push(format!(
+            "`tokenColors` names {file:?}, which this importer does not follow; syntax colours are \
+             inherited from the base theme"
+        )),
+        Some(Json::Array(rules)) => {
+            for (index, rule) in rules.iter().enumerate() {
+                apply_vscode_rule(index, rule, &mut syntax, &mut warnings);
+            }
+        }
+        Some(_) => {
+            return Err(refuse(
+                "`tokenColors` is neither an array of rules nor a file name".to_owned(),
+            ));
+        }
+    }
+
+    if ui.is_empty() && syntax.is_empty() {
+        return Err(refuse(
+            "neither `colors` nor `tokenColors` names a colour this importer knows".to_owned(),
+        ));
+    }
+
+    let appearance = match root.get("type").and_then(Json::as_str) {
+        Some("dark") | Some("hc") => ThemeAppearance::Dark,
+        Some("light") | Some("hc-light") => ThemeAppearance::Light,
+        Some(other) => {
+            warnings.push(format!(
+                "`type` is {other:?}, which is neither dark nor light; the background decides"
+            ));
+            appearance_from_background(&ui)
+        }
+        None => appearance_from_background(&ui),
+    };
+
+    finish(Conversion {
+        id: id.to_owned(),
+        version: version.to_owned(),
+        name,
+        appearance,
+        ui,
+        syntax,
+        warnings,
+        source: "VS Code",
+        path: "vs code theme",
+    })
+}
+
+/// What an importer hands to the shared validation and manifest step.
+struct Conversion {
+    id: String,
+    version: String,
+    name: String,
+    appearance: ThemeAppearance,
+    ui: BTreeMap<UiToken, Color>,
+    syntax: BTreeMap<SyntaxToken, Color>,
+    warnings: Vec<String>,
+    /// The editor the file came from, as the manifest's description names it.
+    source: &'static str,
+    /// What errors call the format that was read.
+    path: &'static str,
+}
+
+/// Inherit from the built-in theme of the same appearance, then write the two
+/// files.
+///
+/// Every importer ends here, so a rule that holds for one format holds for all.
+/// The id may not shadow a built-in, and a pair below AA comes back as a warning
+/// instead of a refusal.
+fn finish(conversion: Conversion) -> Result<ImportedTheme, ExtensionError> {
+    let Conversion {
+        id,
+        version,
+        name,
+        appearance,
+        ui,
+        syntax,
+        mut warnings,
+        source,
+        path,
+    } = conversion;
+
     let base = match appearance {
         ThemeAppearance::Dark => "acpilot.night-flight",
         ThemeAppearance::Light => "acpilot.paper",
     };
     if id == base {
         return Err(ExtensionError::Import {
-            path: "tmTheme".to_owned(),
+            path: path.to_owned(),
             message: format!("{id} is a built-in theme id; import it under your own publisher"),
         });
     }
 
     let theme = Theme {
         schema_version: SCHEMA_VERSION,
-        id: id.to_owned(),
+        id: id.clone(),
         name: name.clone(),
         appearance,
         extends: Some(base.to_owned()),
@@ -125,11 +264,11 @@ pub fn from_tmtheme(id: &str, version: &str, text: &str) -> Result<ImportedTheme
     let manifest = Manifest {
         schema: None,
         schema_version: SCHEMA_VERSION,
-        id: id.to_owned(),
+        id: id.clone(),
         name: name.clone(),
-        version: version.to_owned(),
+        version,
         publisher: publisher.to_owned(),
-        description: format!("Imported from a TextMate theme ({name})."),
+        description: format!("Imported from a {source} theme ({name})."),
         homepage: None,
         min_acpilot: None,
         contributes: vec![Contribution {
@@ -153,11 +292,216 @@ pub fn from_tmtheme(id: &str, version: &str, text: &str) -> Result<ImportedTheme
     Ok(ImportedTheme {
         manifest_toml,
         theme_toml,
-        id: id.to_owned(),
+        id,
         name,
         appearance,
         warnings,
     })
+}
+
+/// Dark or light, from the background the file sets.
+///
+/// A file that sets no background inherits the dark built-in, which is the only
+/// answer available without a colour to look at.
+fn appearance_from_background(ui: &BTreeMap<UiToken, Color>) -> ThemeAppearance {
+    match ui.get(&UiToken::Bg) {
+        Some(background) if background.relative_luminance() > 0.5 => ThemeAppearance::Light,
+        _ => ThemeAppearance::Dark,
+    }
+}
+
+/// Which interface token a VS Code colour key fills.
+///
+/// Theme authors set these keys on purpose: the editor's own two colours, the
+/// line numbers, the sidebar, the focus ring and the activity badge. The panel
+/// border comes next, and then the three terminal colours that a status line
+/// reads.
+const VSCODE_COLORS: [(&str, UiToken); 10] = [
+    ("editor.background", UiToken::Bg),
+    ("editor.foreground", UiToken::Text),
+    ("editorLineNumber.foreground", UiToken::TextMuted),
+    ("sideBar.background", UiToken::BgPanel),
+    ("focusBorder", UiToken::Accent),
+    ("activityBarBadge.background", UiToken::AccentHigh),
+    ("editorGroup.border", UiToken::Border),
+    ("terminal.ansiGreen", UiToken::Success),
+    ("terminal.ansiYellow", UiToken::Warning),
+    ("terminal.ansiRed", UiToken::Danger),
+];
+
+fn apply_vscode_colors(
+    colors: &serde_json::Map<String, Json>,
+    ui: &mut BTreeMap<UiToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    for (key, token) in VSCODE_COLORS {
+        let Some(raw) = colors.get(key) else {
+            continue;
+        };
+        let Some(raw) = raw.as_str() else {
+            warnings.push(format!("{token}: {key} is not a colour string; ignored"));
+            continue;
+        };
+        match color(raw) {
+            Ok((color, alpha)) => {
+                ui.insert(token, color);
+                if alpha {
+                    warnings.push(format!("{token}: colour {raw:?} has alpha; RGB used"));
+                }
+            }
+            Err(message) => warnings.push(format!("{token}: {message}")),
+        }
+    }
+}
+
+/// One rule from a theme's `tokenColors` list.
+///
+/// The scope may be one string, a comma-separated string, or an array of either
+/// — VS Code itself treats the three the same way. A rule with no scope sets the
+/// editor's default text colour, which `colors` already carries.
+fn apply_vscode_rule(
+    index: usize,
+    rule: &Json,
+    syntax: &mut BTreeMap<SyntaxToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    let Some(rule) = rule.as_object() else {
+        warnings.push(format!("tokenColors[{index}] is not an object; ignored"));
+        return;
+    };
+    let Some(settings) = rule.get("settings").and_then(Json::as_object) else {
+        warnings.push(format!("tokenColors[{index}] has no settings; ignored"));
+        return;
+    };
+
+    let scopes = match rule.get("scope") {
+        None => String::new(),
+        Some(Json::String(scope)) => scope.clone(),
+        Some(Json::Array(items)) => {
+            let mut named = Vec::new();
+            for item in items {
+                match item.as_str() {
+                    Some(scope) => named.push(scope),
+                    None => warnings.push(format!(
+                        "tokenColors[{index}] has a scope that is not a string; ignored"
+                    )),
+                }
+            }
+            named.join(",")
+        }
+        Some(_) => {
+            warnings.push(format!(
+                "tokenColors[{index}] has a scope that is neither a string nor an array; ignored"
+            ));
+            return;
+        }
+    };
+
+    if scopes.trim().is_empty() {
+        return;
+    }
+    apply_scope(
+        &scopes,
+        settings.get("foreground").and_then(Json::as_str),
+        syntax,
+        warnings,
+    );
+}
+
+/// Read a VS Code theme as JSON.
+///
+/// VS Code accepts comments and trailing commas, and real themes contain both,
+/// so refusing them would refuse files the editor itself opens. Nothing else is
+/// relaxed: unknown keys are ignored, and a syntax error is still an error.
+fn parse_vscode(text: &str) -> Result<serde_json::Map<String, Json>, String> {
+    let stripped = strip_trailing_commas(&strip_jsonc_comments(text));
+    let document: Json = serde_json::from_str(&stripped)
+        .map_err(|error| format!("this is not a JSON theme: {error}"))?;
+    match document {
+        Json::Object(root) => Ok(root),
+        _ => Err("the document root is not an object".to_owned()),
+    }
+}
+
+/// Drop `//` and `/* */` comments, leaving string contents alone.
+fn strip_jsonc_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while let Some(character) = chars.next() {
+        if in_string {
+            out.push(character);
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match character {
+            '"' => {
+                in_string = true;
+                out.push(character);
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                while chars.peek().is_some_and(|next| *next != '\n') {
+                    chars.next();
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut previous = ' ';
+                for next in chars.by_ref() {
+                    if previous == '*' && next == '/' {
+                        break;
+                    }
+                    previous = next;
+                }
+            }
+            _ => out.push(character),
+        }
+    }
+    out
+}
+
+/// Drop a comma that sits before a closing brace or bracket, leaving strings
+/// alone.
+fn strip_trailing_commas(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (at, character) in characters.iter().copied().enumerate() {
+        if in_string {
+            out.push(character);
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if character == '"' {
+            in_string = true;
+        } else if character == ',' {
+            let closes = characters[at + 1..]
+                .iter()
+                .find(|next| !next.is_whitespace())
+                .is_some_and(|next| matches!(next, '}' | ']'));
+            if closes {
+                continue;
+            }
+        }
+        out.push(character);
+    }
+    out
 }
 
 fn apply_globals(
@@ -190,11 +534,11 @@ fn apply_globals(
 
 fn apply_scope(
     scopes: &str,
-    settings: &BTreeMap<String, Value>,
+    foreground: Option<&str>,
     syntax: &mut BTreeMap<SyntaxToken, Color>,
     warnings: &mut Vec<String>,
 ) {
-    let Some(raw) = settings.get("foreground").and_then(Value::as_str) else {
+    let Some(raw) = foreground else {
         return;
     };
     let color = match color(raw) {
@@ -660,5 +1004,29 @@ mod tests {
             Some(SyntaxToken::Operator)
         );
         assert_eq!(token_for_scope("meta.block"), None);
+    }
+
+    #[test]
+    fn a_vs_code_document_is_read_through_comments_and_trailing_commas() {
+        let root = parse_vscode(
+            r##"{
+                // a comment with a "quote" in it
+                "name": "Hangar // Night",
+                "colors": { "editor.background": "#0b0f14", },
+                "tokenColors": [ /* a block comment */ ],
+            }"##,
+        )
+        .expect("JSONC parses");
+        assert_eq!(
+            root.get("name").and_then(Json::as_str),
+            Some("Hangar // Night")
+        );
+        assert!(root.contains_key("colors"));
+    }
+
+    #[test]
+    fn a_document_that_is_not_an_object_is_refused() {
+        assert!(parse_vscode("[1, 2, 3]").is_err());
+        assert!(parse_vscode("not json").is_err());
     }
 }

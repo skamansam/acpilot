@@ -100,24 +100,39 @@ a claim a reader should be able to look at. The black terminal gets a dark theme
 with a panel you can see. The cream one gets a light theme with the same window
 and the same hue families. Neither was chosen by hand.
 
-## Importing a TextMate theme
+## Importing a theme from another editor
 
 ```bash
 acpilot ext import-theme --from ~/Downloads/Dracula.tmTheme --id you.dracula \
   --activate work
+acpilot ext import-theme --from ~/Downloads/Night-Owl-color-theme.json --id you.night-owl
 ```
 
-The importer reads the plist (dict, array, string, number, no external entities).
-It maps the global background, foreground, caret, gutter and line highlight onto
-the interface tokens. It maps scope rules onto the syntax tokens. Everything the
-file does not define is inherited from the built-in with the same appearance, so
-a minimal theme still works.
+The command reads the format from the document, not from the file's name. A `<`
+opens a TextMate plist and a `{` a VS Code JSON theme.
+
+The TextMate reader handles the plist types (dict, array, string, number, and no
+external entities). It maps the global background, foreground, caret, gutter and
+line highlight onto the interface tokens. It maps scope rules onto the syntax
+tokens.
+
+A VS Code theme names its colours in the editor's own vocabulary. The importer
+reads `editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
+`sideBar.background`, `focusBorder`, `activityBarBadge.background`,
+`editorGroup.border` and the three `terminal.ansi*` status colours. Its
+`tokenColors` rules use the same scopes as TextMate, and a scope may be one
+string or an array of them. Its `type` decides light or dark. The reader accepts
+comments and trailing commas, because VS Code writes both.
+
+Everything the file does not define is inherited from the built-in with the same
+appearance, so a minimal theme still works.
 
 It is honest about the edges. Eight-digit colours lose their alpha, and the
-importer says so. Unknown scopes are ignored. Any pair below WCAG AA is printed as
-a warning with both tokens and the ratio. The result is an ordinary extension:
-stored, checksummed, and blockable like any other. That is why the id must be
-namespaced, and why `acpilot.night-flight` itself cannot be replaced.
+importer says so. Unknown scopes are ignored. A `tokenColors` that names another
+file comes back as a warning and is not followed. Any pair below WCAG AA is
+printed as a warning with both tokens and the ratio. The result is an ordinary
+extension: stored, checksummed, and blockable like any other. That is why the id
+must be namespaced, and why `acpilot.night-flight` itself cannot be replaced.
 
 ## Switching, without a restart
 

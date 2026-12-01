@@ -18,7 +18,7 @@ use acpilot_extensions::activation::{
 use acpilot_extensions::error::ExtensionError;
 use acpilot_extensions::manifest::validate_segment;
 use acpilot_extensions::store::{Store, StoreStatus, StoredExtension};
-use acpilot_extensions::theme_import::from_tmtheme;
+use acpilot_extensions::theme_import::{from_tmtheme, from_vscode};
 
 /// Where the store and profiles live for one command.
 #[derive(Debug, Clone)]
@@ -164,11 +164,13 @@ pub fn why(paths: &Paths, profile: &str, id: &str) -> Result<String, ExtensionEr
     Ok(out)
 }
 
-/// Convert a `.tmTheme` file into a theme extension and install it.
+/// Convert a theme from another editor into a theme extension and install it.
 ///
-/// The files are written to a temporary directory and installed through the
-/// same path as any other extension. An imported theme is checksummed and can
-/// be blocked like anything else.
+/// The format is read from the document rather than from the file's name: a
+/// `<` opens a TextMate plist and a `{` a VS Code JSON theme. The files go to a
+/// temporary directory and are installed through the same path as any other
+/// extension. An imported theme is checksummed and can be blocked like anything
+/// else.
 pub fn import_theme(
     paths: &Paths,
     from: &Path,
@@ -180,7 +182,21 @@ pub fn import_theme(
         path: from.display().to_string(),
         source,
     })?;
-    let imported = from_tmtheme(id, version, &text)?;
+    let imported = match text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .chars()
+        .next()
+    {
+        Some('<') => from_tmtheme(id, version, &text)?,
+        Some('{') => from_vscode(id, version, &text)?,
+        _ => {
+            return Err(ExtensionError::Import {
+                path: from.display().to_string(),
+                message: "expected a TextMate `.tmTheme` plist or a VS Code JSON theme".to_owned(),
+            });
+        }
+    };
 
     let staging = StagingSource::create()?;
     staging.write("extension.toml", &imported.manifest_toml)?;

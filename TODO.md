@@ -2147,6 +2147,24 @@ v0.1 (D18).
     format sniff in `ext import-theme`. It needs no runtime and no network. A directory install
     (a `package.json` naming `contributes.themes`) is a second step, and code-bearing VS Code
     extensions stay future work.
+  - **Progress (2026-12-01):** VS Code JSON themes import. `from_vscode` reads the `colors` table
+    into ten interface tokens and passes `tokenColors` through the TextMate scope map, with a
+    scope allowed to be a string or an array. The theme's `type` decides light or dark before the
+    background's luminance is consulted, because a theme that calls itself light and paints one
+    dark panel is still a light theme. `acpilot ext import-theme` picks the reader from the
+    document's first character, so one command takes either format. The reader accepts comments
+    and trailing commas because VS Code writes both, and a `tokenColors` that names another file
+    comes back as a warning rather than an empty syntax map with no explanation. Tests:
+    `a_vs_code_theme_maps_its_colours_and_scopes`,
+    `a_vs_code_light_theme_is_light_because_it_says_so`,
+    `a_vs_code_theme_without_a_type_reads_its_background`,
+    `a_vs_code_theme_naming_a_file_for_token_colors_inherits_syntax`,
+    `a_vs_code_document_that_names_no_known_colour_is_refused`,
+    `a_vs_code_document_is_read_through_comments_and_trailing_commas`, and the CLI's
+    `import_theme_reads_a_vs_code_json_theme` and
+    `import_theme_refuses_a_file_that_is_neither_format`. **Open:** a directory install (a
+    `package.json` naming `contributes.themes`), and every code-bearing extension, which stays
+    future work under ADR 0003.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

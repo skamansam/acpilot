@@ -85,10 +85,11 @@ A registry service needs hosting, a moderation interface, an account system, and
 
 ## Other editors' extensions
 
-TextMate `.tmTheme` files can already be converted:
+TextMate `.tmTheme` files and VS Code JSON themes can already be converted:
 
 ```bash
 acpilot ext import-theme --from Dracula.tmTheme --id you.dracula
+acpilot ext import-theme --from Night-Owl-color-theme.json --id you.night-owl
 ```
 
-Importing an entire Zed or VS Code extension is future work: their formats carry code (WASM, node), while this format is data. When it happens, the review and the checksum stay the same. The parser is what changes.
+The command reads the format from the document itself, so one verb takes either. Importing an entire Zed or VS Code **extension** is future work: a code extension carries WASM or node, while a theme file is data. When it happens, the review and the checksum stay the same. The parser is what changes.

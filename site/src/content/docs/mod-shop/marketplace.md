@@ -28,7 +28,9 @@ review is a list of strangers' code with a "trusted" badge drawn on it.
 
 ## Installing from a listing
 
-Until the signed index lands, `ext add` takes a directory, not a URL:
+`acpilot ext add <id>` installs the newest version the signed index lists.
+`acpilot ext add --from <dir>` installs a directory instead, for a pack that is
+not listed yet:
 
 ```bash
 git clone https://github.com/you/acpilot-pack /tmp/acpilot-pack
@@ -40,16 +42,17 @@ same check either way.
 
 ## Other editors
 
-- **TextMate themes** already import. `acpilot ext import-theme --from
-  Dracula.tmTheme --id you.dracula` converts the plist, inherits everything it
-  does not define from the built-in theme with the same appearance, and reports
-  any pair below WCAG AA.
-- **VS Code and Zed extensions are future work.** Zed's marketplace serves
+- **TextMate and VS Code themes** already import. `acpilot ext import-theme
+  --from Dracula.tmTheme --id you.dracula` converts a plist, and `--from
+  Night-Owl-color-theme.json` converts a VS Code JSON theme. Both inherit
+  everything they do not define from the built-in theme with the same
+  appearance, and report any pair below WCAG AA.
+- **Zed and VS Code extensions are future work.** Zed's marketplace serves
   extensions and runs code extensions as WASM with a host API. VS Code's are
-  node. This format is data. The import would have to translate the declarative
-  parts or grow a runtime. That is the decision ADR 0003 recorded rather than
-  half-building. The curated list makes a translation layer reviewable when it
-  happens.
+  node. A theme file is data, which is why it imports today. A code extension
+  would need its declarative parts translated or a runtime grown. That is the
+  decision ADR 0003 recorded rather than half-building. The curated list makes a
+  translation layer reviewable when it happens.
 
 <Aside type="note" title="Why not a marketplace service">
 A registry is hosting, moderation, accounts, and a compromise plan. A repository

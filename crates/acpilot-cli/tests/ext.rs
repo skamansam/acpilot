@@ -615,3 +615,80 @@ fn import_theme_installs_a_converted_theme_with_warnings() {
     assert!(verified.status.success(), "{}", text(&verified));
     assert!(text(&verified).contains("ok      acpilot.hangar@1.0.0"));
 }
+
+const VSCODE_THEME: &str = r##"{
+  // VS Code themes are JSON with comments and trailing commas.
+  "name": "Hangar JSON",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fbf7ef",
+    "editor.foreground": "#1a2333",
+    "editorLineNumber.foreground": "#6b6357",
+    "terminal.ansiRed": "#b42318",
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#6b6357" } },
+    { "scope": ["keyword", "storage"], "settings": { "foreground": "#9a3412" } },
+  ],
+}
+"##;
+
+#[test]
+fn import_theme_reads_a_vs_code_json_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", VSCODE_THEME);
+    let store_arg = store.path().to_str().unwrap();
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "acpilot.hangar-json",
+        "--store",
+        store_arg,
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed acpilot.hangar-json@1.0.0 as a light theme"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme =
+        fs::read_to_string(store.path().join("acpilot.hangar-json/1.0.0/theme.toml")).unwrap();
+    assert!(theme.contains("extends = \"acpilot.paper\""), "{theme}");
+    assert!(theme.contains("appearance = \"light\""), "{theme}");
+}
+
+#[test]
+fn import_theme_refuses_a_file_that_is_neither_format() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("notes.txt", "no theme here\n");
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("notes.txt").to_str().unwrap(),
+        "--id",
+        "acpilot.notes",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    let refused_text = text(&refused);
+    assert!(refused_text.contains("TextMate"), "{refused_text}");
+    assert!(refused_text.contains("VS Code"), "{refused_text}");
+}

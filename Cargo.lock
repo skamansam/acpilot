@@ -120,8 +120,8 @@ version = "0.1.0"
 dependencies = [
  "acpilot-agent",
  "acpilot-palette",
+ "acpilot-profile",
  "acpilot-proto",
- "directories",
  "ed25519-dalek",
  "flate2",
  "jsonschema",

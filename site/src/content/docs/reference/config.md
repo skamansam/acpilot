@@ -25,6 +25,10 @@ flowchart TD
 | macOS | `~/Library/Application Support/acpilot` | same | `$TMPDIR/acpilot/acpilot.sock` when `XDG_RUNTIME_DIR` is unset |
 | Windows | `%APPDATA%\acpilot` | `%LOCALAPPDATA%\acpilot` | loopback `127.0.0.1:7777` today. `\\.\pipe\acpilot-$USER` is P10-5 |
 
+`ACPILOT_HOME` replaces both roots with one directory, and every file moves with it:
+profiles, the extension store under `extensions/`, and the daemon's state. A portable
+install therefore keeps the packs it installs inside the directory it owns.
+
 The runtime directory holds the socket, the spawn lock and the daemon's log. It is
 `0700` because the socket is `0600`. The filesystem, not a token, keeps another
 local user off the API. `acpilotd --addr <host:port>` binds TCP instead. That is

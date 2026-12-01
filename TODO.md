@@ -2110,9 +2110,12 @@ v0.1 (D18).
     `acpilot.night-flight` recoloured the running client. `acpilot ext why rust-analyzer` named
     `extension acpilot.night-flight-pack 0.1.0` and the built-in it overrides. A checksummed
     theme tampered after install was refused by name: `blocked acpilot.tamper@1.0.0: checksum
-    mismatch`. **Open:** the run installed a local checkout (`ext add --from`), not a signed
-    registry release; and the store still resolves from the platform data root rather than
-    `ACPILOT_HOME`, which portable installs and not this ticket should decide.
+    mismatch`. **Progress (2026-11-30):** the store follows `ACPILOT_HOME` with the rest of
+    Acpilot's state. `Store::default_root` and `activation::config_root` ask `acpilot-profile`,
+    the one crate that reads the variable, so a portable install keeps `extensions/` and
+    `profiles/` in one directory; `the_default_roots_follow_acpilot_home` proves it through the
+    CLI with only the variable set. **Open:** the run installed a local checkout
+    (`ext add --from`), not a signed registry release.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.

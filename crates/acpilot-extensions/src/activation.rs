@@ -328,12 +328,12 @@ impl ProfileExtensions {
     }
 }
 
-/// The platform default config root: `<config dir>/acpilot`.
+/// The platform default config root: `<config dir>/acpilot`, moved by `ACPILOT_HOME`.
+///
+/// The root is asked from `acpilot-profile` rather than resolved here, so a
+/// portable install's activation files sit beside the packs they name.
 pub fn config_root() -> Result<PathBuf, ExtensionError> {
-    let base = directories::BaseDirs::new().ok_or_else(|| ExtensionError::NotFound {
-        what: "a config directory to put profiles in".to_owned(),
-    })?;
-    Ok(base.config_dir().join("acpilot"))
+    Ok(acpilot_profile::config_dir())
 }
 
 /// Root of every profile directory in the default config root.

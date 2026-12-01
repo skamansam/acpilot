@@ -7,19 +7,24 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-# The reader of `agents.toml`, not a second copy of it: an extension's agent
-# contribution and the profile's own file are parsed by the same code, so a file
+# The reader of `agents.toml`, not a second copy of it. An extension's agent
+# contribution and the profile's own file are parsed by the same code. A file
 # cannot be one thing to the daemon and another to `acpilot ext why`.
 acpilot-agent = { workspace = true }
 acpilot-proto = { workspace = true }
-# The tokens, the contrast gate and the solver, as a leaf crate: the terminal, the
-# window, the browser and the site's WebAssembly showcase all read one definition
-# of `Color` and one answer to "what does the terminal's own palette become?"
+# The tokens, the contrast gate and the solver, as a leaf crate. The terminal,
+# the window, the browser and the site's WebAssembly showcase all read one
+# definition of `Color`. They read one answer to "what does the terminal's own
+# palette become?"
 acpilot-palette = { workspace = true }
-directories = { workspace = true }
+# Where the store and the profiles go is `acpilot-profile`'s question. That
+# crate reads `ACPILOT_HOME` and calls `directories`. A store that resolved its
+# own root stayed on the platform data root while every other file moved. That
+# put a portable install's packs outside the directory it owns.
+acpilot-profile = { workspace = true }
 # A registry download is signed by an ed25519 key compiled into the binary. The
-# signature is what says the maintainer wrote the listing; a checksum alone only
-# says the index and the archive agree with each other.
+# signature says the maintainer wrote the listing. A checksum alone says only
+# that the index and the archive agree with each other.
 ed25519-dalek = { workspace = true }
 # Extension archives arrive as a gzip tarball or a zip, and the format is read
 # from the bytes rather than this build's platform.
@@ -36,8 +41,8 @@ thiserror = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
-# Validation against the published schema is a test, not a runtime cost, and
-# nothing here resolves a remote reference: the default features pull TLS and an
+# Validation against the published schema is a test, not a runtime cost.
+# Nothing here resolves a remote reference. The default features pull TLS and an
 # HTTP client for `$ref`s this schema does not have.
 jsonschema = { workspace = true, default-features = false }
 # A store install from an archive is exercised against a real temporary tree and

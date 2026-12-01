@@ -54,6 +54,19 @@ fn text(output: &Output) -> String {
     )
 }
 
+/// Run the CLI with one directory as the whole of Acpilot's state.
+///
+/// No `--store` and no `--config`: the point is what the default roots resolve
+/// to when only `ACPILOT_HOME` names them.
+fn acpilot_under(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(args)
+        .env("ACPILOT_HOME", home)
+        .env_remove("ACPILOT_PROFILE")
+        .output()
+        .expect("run acpilot")
+}
+
 fn install_server_pack(dir: &TempDir, version: &str, server: &str, command: &str) {
     dir.write(
         "extension.toml",
@@ -187,6 +200,54 @@ fn add_verify_activate_why_deactivate_round_trip() {
     assert!(restored.status.success(), "{}", text(&restored));
     assert!(!text(&restored).contains("extension acpilot.pack"));
     assert!(text(&restored).contains("built-in acpilot.language-servers 1.0.0"));
+}
+
+#[test]
+fn the_default_roots_follow_acpilot_home() {
+    let home = TempDir::new();
+    let source = TempDir::new();
+    install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+
+    let added = acpilot_under(
+        home.path(),
+        &["ext", "add", "--from", source.path().to_str().unwrap()],
+    );
+    assert!(added.status.success(), "{}", text(&added));
+    let record = home.path().join("extensions/acpilot.pack/1.0.0.sha256");
+    assert!(
+        record.is_file(),
+        "the store did not follow ACPILOT_HOME: {}",
+        text(&added)
+    );
+    let linked = fs::read_to_string(&record).expect("link record");
+    assert!(
+        linked.contains(source.path().to_str().unwrap()),
+        "the link names the checkout: {linked}"
+    );
+
+    let activated = acpilot_under(
+        home.path(),
+        &["ext", "activate", "acpilot.pack", "--profile", "work"],
+    );
+    assert!(activated.status.success(), "{}", text(&activated));
+    assert!(
+        home.path().join("profiles/work/extensions.toml").is_file(),
+        "the profile did not follow ACPILOT_HOME: {}",
+        text(&activated)
+    );
+
+    // Reading resolves the same roots. The preset comes from the pack only if the
+    // store and the activation file were both found under the one variable.
+    let why = acpilot_under(
+        home.path(),
+        &["ext", "why", "rust-analyzer", "--profile", "work"],
+    );
+    assert!(why.status.success(), "{}", text(&why));
+    assert!(
+        text(&why).contains("extension acpilot.pack 1.0.0"),
+        "{}",
+        text(&why)
+    );
 }
 
 #[test]

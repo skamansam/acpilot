@@ -106,10 +106,19 @@ and the same hue families. Neither was chosen by hand.
 acpilot ext import-theme --from ~/Downloads/Dracula.tmTheme --id you.dracula \
   --activate work
 acpilot ext import-theme --from ~/Downloads/Night-Owl-color-theme.json --id you.night-owl
+acpilot ext import-theme --from ~/code/Night-Owl --id you.night-owl --activate work
 ```
 
 The command reads the format from the document, not from the file's name. A `<`
 opens a TextMate plist and a `{` a VS Code JSON theme.
+
+A VS Code theme folder installs through the `package.json` it carries. Its
+`contributes.themes` names one or more JSON files. A package with one theme keeps
+the id the command was given. A package with several installs each under
+`<id>.<label>`, because one extension id cannot name two themes. The label becomes
+a lowercase id segment, so "Hangar Night" under `you.hangar` is
+`you.hangar.hangar-night`. A path that leaves the folder is refused before a file
+is opened. Two themes with the same label are refused before anything is written.
 
 The TextMate reader handles the plist types (dict, array, string, number, and no
 external entities). It maps the global background, foreground, caret, gutter and

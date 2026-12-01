@@ -692,3 +692,146 @@ fn import_theme_refuses_a_file_that_is_neither_format() {
     assert!(refused_text.contains("TextMate"), "{refused_text}");
     assert!(refused_text.contains("VS Code"), "{refused_text}");
 }
+
+const THEME_PACKAGE: &str = r##"{
+  // VS Code writes comments and trailing commas in its own package files.
+  "name": "hangar-themes",
+  "contributes": {
+    "themes": [
+      { "label": "Hangar Night", "path": "./themes/night.json" },
+      { "label": "Hangar Day", "path": "./themes/day.json" },
+    ],
+  },
+}"##;
+
+const PACKAGE_NIGHT: &str = r##"{
+  "name": "Hangar Night",
+  "type": "dark",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" }
+}"##;
+
+const PACKAGE_DAY: &str = r##"{
+  "name": "Hangar Day",
+  "type": "light",
+  "colors": { "editor.background": "#fbf7ef", "focusBorder": "#9a3412" }
+}"##;
+
+#[test]
+fn import_theme_installs_every_theme_a_folder_contributes() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", THEME_PACKAGE);
+    source.write("themes/night.json", PACKAGE_NIGHT);
+    source.write("themes/day.json", PACKAGE_DAY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar-night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.hangar-day@1.0.0 as a light theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated user.hangar.hangar-night, user.hangar.hangar-day in profile work"),
+        "{out}"
+    );
+
+    for (id, base) in [
+        ("user.hangar.hangar-night", "acpilot.night-flight"),
+        ("user.hangar.hangar-day", "acpilot.paper"),
+    ] {
+        let theme = fs::read_to_string(store.path().join(id).join("1.0.0/theme.toml")).unwrap();
+        assert!(
+            theme.contains(&format!("extends = \"{base}\"")),
+            "{id}: {theme}"
+        );
+    }
+
+    let activation = fs::read_to_string(config.path().join("profiles/work/extensions.toml"))
+        .expect("both themes were activated");
+    assert!(
+        activation.contains("user.hangar.hangar-night"),
+        "{activation}"
+    );
+    assert!(
+        activation.contains("user.hangar.hangar-day"),
+        "{activation}"
+    );
+}
+
+#[test]
+fn a_folder_with_one_theme_keeps_the_id_it_was_given() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "package.json",
+        r#"{"contributes": {"themes": [{"label": "Hangar", "path": "hangar.json"}]}}"#,
+    );
+    source.write("hangar.json", PACKAGE_NIGHT);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed user.hangar@1.0.0 as a dark theme"),
+        "{}",
+        text(&imported)
+    );
+    assert!(store.path().join("user.hangar/1.0.0/theme.toml").is_file());
+}
+
+#[test]
+fn a_folder_without_a_package_json_is_refused() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", PACKAGE_NIGHT);
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("package.json"),
+        "{}",
+        text(&refused)
+    );
+}

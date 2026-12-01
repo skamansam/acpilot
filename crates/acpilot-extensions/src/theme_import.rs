@@ -26,7 +26,9 @@ use serde_json::Value as Json;
 use crate::builtin;
 use crate::contrast::{AA_NORMAL_TEXT, audit};
 use crate::error::ExtensionError;
-use crate::manifest::{Contribution, Manifest, SCHEMA_VERSION, validate_namespaced_id};
+use crate::manifest::{
+    Contribution, Manifest, SCHEMA_VERSION, validate_contribution_path, validate_namespaced_id,
+};
 use crate::theme::{Color, SyntaxToken, Theme, UiToken};
 
 /// A theme converted from another editor, with the two files it needs.
@@ -199,6 +201,88 @@ pub fn from_vscode(id: &str, version: &str, text: &str) -> Result<ImportedTheme,
         source: "VS Code",
         path: "vs code theme",
     })
+}
+
+/// One theme a VS Code extension's `package.json` contributes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VscodeThemeEntry {
+    /// `label` from the package, or the file's stem when it has none.
+    pub label: String,
+    /// `path` relative to the package root, normalized of a leading `./`.
+    pub path: String,
+}
+
+/// The themes a VS Code extension's `package.json` contributes.
+///
+/// A theme folder is a package, not a theme. `contributes.themes` names one or
+/// more JSON files, and each is imported beside the others. Every path is
+/// validated here, before a file is opened, so a package cannot name
+/// `../../id_rsa` and have it read.
+pub fn vscode_theme_entries(package_json: &str) -> Result<Vec<VscodeThemeEntry>, ExtensionError> {
+    let refuse = |message: String| ExtensionError::Import {
+        path: "package.json".to_owned(),
+        message,
+    };
+
+    let root = parse_jsonc(package_json).map_err(refuse)?;
+    let themes = root
+        .get("contributes")
+        .and_then(|contributes| contributes.get("themes"))
+        .ok_or_else(|| {
+            refuse("no `contributes.themes`: this package contributes no theme".to_owned())
+        })?;
+    let themes = themes
+        .as_array()
+        .ok_or_else(|| refuse("`contributes.themes` is not an array".to_owned()))?;
+    if themes.is_empty() {
+        return Err(refuse("`contributes.themes` is empty".to_owned()));
+    }
+
+    let mut entries = Vec::with_capacity(themes.len());
+    for (index, entry) in themes.iter().enumerate() {
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| refuse(format!("contributes.themes[{index}] is not an object")))?;
+        let path = entry
+            .get("path")
+            .and_then(Json::as_str)
+            .ok_or_else(|| refuse(format!("contributes.themes[{index}] has no `path`")))?;
+        let path = package_path(path);
+        validate_contribution_path(path)?;
+        let label = entry
+            .get("label")
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| file_stem(path));
+        entries.push(VscodeThemeEntry {
+            label,
+            path: path.to_owned(),
+        });
+    }
+    Ok(entries)
+}
+
+/// A package path without the `./` a real package writes in front of it.
+///
+/// The manifest rule refuses `.` segments. A VS Code package writes `./themes/`
+/// by habit, and refusing that would refuse the file format's own examples.
+fn package_path(path: &str) -> &str {
+    let mut path = path;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+    }
+    path
+}
+
+/// A file's name without its directories or its extension.
+fn file_stem(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".json")
+        .or_else(|| name.rsplit_once('.').map(|(stem, _)| stem))
+        .unwrap_or(name)
+        .to_owned()
 }
 
 /// What an importer hands to the shared validation and manifest step.
@@ -414,9 +498,17 @@ fn apply_vscode_rule(
 /// so refusing them would refuse files the editor itself opens. Nothing else is
 /// relaxed: unknown keys are ignored, and a syntax error is still an error.
 fn parse_vscode(text: &str) -> Result<serde_json::Map<String, Json>, String> {
+    parse_jsonc(text)
+}
+
+/// Read a JSON-with-comments document into an object.
+///
+/// A theme and a `package.json` are read by the same rule, because both are
+/// edited in an editor that writes comments.
+fn parse_jsonc(text: &str) -> Result<serde_json::Map<String, Json>, String> {
     let stripped = strip_trailing_commas(&strip_jsonc_comments(text));
-    let document: Json = serde_json::from_str(&stripped)
-        .map_err(|error| format!("this is not a JSON theme: {error}"))?;
+    let document: Json =
+        serde_json::from_str(&stripped).map_err(|error| format!("this is not JSON: {error}"))?;
     match document {
         Json::Object(root) => Ok(root),
         _ => Err("the document root is not an object".to_owned()),

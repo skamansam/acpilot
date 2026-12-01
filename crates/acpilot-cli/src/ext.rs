@@ -18,7 +18,9 @@ use acpilot_extensions::activation::{
 use acpilot_extensions::error::ExtensionError;
 use acpilot_extensions::manifest::validate_segment;
 use acpilot_extensions::store::{Store, StoreStatus, StoredExtension};
-use acpilot_extensions::theme_import::{from_tmtheme, from_vscode};
+use acpilot_extensions::theme_import::{
+    ImportedTheme, from_tmtheme, from_vscode, vscode_theme_entries,
+};
 
 /// Where the store and profiles live for one command.
 #[derive(Debug, Clone)]
@@ -164,20 +166,72 @@ pub fn why(paths: &Paths, profile: &str, id: &str) -> Result<String, ExtensionEr
     Ok(out)
 }
 
+/// What one import installed, for a terminal and for `--json`.
+#[derive(Debug, Clone)]
+pub struct ImportReport {
+    /// Every theme id installed, in install order.
+    pub ids: Vec<String>,
+    /// Lines a terminal prints.
+    pub lines: Vec<String>,
+}
+
 /// Convert a theme from another editor into a theme extension and install it.
 ///
-/// The format is read from the document rather than from the file's name: a
-/// `<` opens a TextMate plist and a `{` a VS Code JSON theme. The files go to a
-/// temporary directory and are installed through the same path as any other
-/// extension. An imported theme is checksummed and can be blocked like anything
-/// else.
+/// The path may be one theme file or a VS Code theme folder. A file is read by
+/// its own format, not by its name: a `<` opens a TextMate plist and a `{` a VS
+/// Code JSON theme. A folder is read through the `package.json` it carries,
+/// whose `contributes.themes` names one or more JSON files to import.
+///
+/// The files go to a temporary directory and are installed through the same
+/// path as any other extension. An imported theme is checksummed and can be
+/// blocked like anything else.
 pub fn import_theme(
     paths: &Paths,
     from: &Path,
     id: &str,
     version: &str,
     activate: Option<&str>,
-) -> Result<Vec<String>, ExtensionError> {
+) -> Result<ImportReport, ExtensionError> {
+    let (themes, mut lines) = if from.is_dir() {
+        import_theme_folder(paths, from, id, version)?
+    } else {
+        import_theme_file(paths, from, id, version)?
+    };
+    let ids: Vec<String> = themes.iter().map(|theme| theme.id.clone()).collect();
+
+    match activate {
+        Some(profile) => {
+            validate_segment("profile", profile)?;
+            let mut extensions = ProfileExtensions::open(paths.store(), paths.profile(profile)?)?;
+            for theme_id in &ids {
+                extensions.activate(theme_id)?;
+            }
+            lines.push(if ids.len() == 1 {
+                format!("activated {} in profile {profile}", ids[0])
+            } else {
+                format!("activated {} in profile {profile}", ids.join(", "))
+            });
+        }
+        None if ids.len() == 1 => lines.push(format!(
+            "approve it with `acpilot ext activate {} --profile <name>`",
+            ids[0]
+        )),
+        None => lines.push(format!(
+            "approve each with `acpilot ext activate <id> --profile <name>`; ids: {}",
+            ids.join(", ")
+        )),
+    }
+
+    Ok(ImportReport { ids, lines })
+}
+
+/// One theme file, read by the format its own text declares.
+fn import_theme_file(
+    paths: &Paths,
+    from: &Path,
+    id: &str,
+    version: &str,
+) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
     let text = fs::read_to_string(from).map_err(|source| ExtensionError::Io {
         path: from.display().to_string(),
         source,
@@ -197,14 +251,75 @@ pub fn import_theme(
             });
         }
     };
+    let installed = install_theme(paths, &imported)?;
+    let lines = describe(&installed, &imported);
+    Ok((vec![imported], lines))
+}
 
+/// A VS Code theme folder, read through the `package.json` it carries.
+///
+/// One theme keeps the id the caller gave. Several themes are each installed
+/// under `<id>.<label>`, because one extension id cannot name two themes. A
+/// label becomes a lowercase id segment, and a collision is refused before
+/// anything is written.
+fn import_theme_folder(
+    paths: &Paths,
+    from: &Path,
+    id: &str,
+    version: &str,
+) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
+    let package = from.join("package.json");
+    let text = fs::read_to_string(&package).map_err(|source| ExtensionError::Io {
+        path: package.display().to_string(),
+        source,
+    })?;
+    let entries = vscode_theme_entries(&text)?;
+    let single = entries.len() == 1;
+
+    let mut seen = BTreeSet::new();
+    let mut themes = Vec::new();
+    let mut lines = Vec::new();
+    for entry in &entries {
+        let theme_id = if single {
+            id.to_owned()
+        } else {
+            format!("{id}.{}", id_segment(&entry.label))
+        };
+        if !seen.insert(theme_id.clone()) {
+            return Err(ExtensionError::Import {
+                path: package.display().to_string(),
+                message: format!(
+                    "two themes in this package both want the id {theme_id}; give them different labels"
+                ),
+            });
+        }
+
+        let theme_path = from.join(&entry.path);
+        let text = fs::read_to_string(&theme_path).map_err(|source| ExtensionError::Io {
+            path: theme_path.display().to_string(),
+            source,
+        })?;
+        let theme = from_vscode(&theme_id, version, &text)?;
+        let installed = install_theme(paths, &theme)?;
+        lines.extend(describe(&installed, &theme));
+        themes.push(theme);
+    }
+    Ok((themes, lines))
+}
+
+/// Write one converted theme into the store.
+fn install_theme(paths: &Paths, theme: &ImportedTheme) -> Result<StoredExtension, ExtensionError> {
     let staging = StagingSource::create()?;
-    staging.write("extension.toml", &imported.manifest_toml)?;
-    staging.write("theme.toml", &imported.theme_toml)?;
+    staging.write("extension.toml", &theme.manifest_toml)?;
+    staging.write("theme.toml", &theme.theme_toml)?;
     let installed = paths.store().install_from_dir(staging.path())?;
     drop(staging);
+    Ok(installed)
+}
 
-    let appearance = match imported.appearance {
+/// What a terminal says about one installed theme.
+fn describe(installed: &StoredExtension, theme: &ImportedTheme) -> Vec<String> {
+    let appearance = match theme.appearance {
         ThemeAppearance::Dark => "dark",
         ThemeAppearance::Light => "light",
     };
@@ -214,25 +329,38 @@ pub fn import_theme(
         installed.path.display()
     )];
     lines.extend(
-        imported
+        theme
             .warnings
             .iter()
             .map(|warning| format!("warning: {warning}")),
     );
+    lines
+}
 
-    match activate {
-        Some(profile) => {
-            validate_segment("profile", profile)?;
-            let mut extensions = ProfileExtensions::open(paths.store(), paths.profile(profile)?)?;
-            extensions.activate(&imported.id)?;
-            lines.push(format!("activated {} in profile {profile}", imported.id));
+/// One id segment from a theme label: lowercase letters, digits, `-`.
+fn id_segment(label: &str) -> String {
+    let mut segment = String::new();
+    let mut dash = false;
+    for character in label.chars() {
+        if character.is_ascii_alphanumeric() {
+            segment.push(character.to_ascii_lowercase());
+            dash = false;
+        } else if !dash && !segment.is_empty() {
+            segment.push('-');
+            dash = true;
         }
-        None => lines.push(format!(
-            "approve it with `acpilot ext activate {} --profile <name>`",
-            imported.id
-        )),
+        if segment.len() >= 40 {
+            break;
+        }
     }
-    Ok(lines)
+    while segment.ends_with('-') {
+        segment.pop();
+    }
+    if segment.is_empty() {
+        "theme".to_owned()
+    } else {
+        segment
+    }
 }
 
 /// A throwaway directory for files that are about to be installed.

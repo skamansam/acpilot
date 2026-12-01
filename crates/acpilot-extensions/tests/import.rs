@@ -11,7 +11,7 @@ use acpilot_extensions::builtin;
 use acpilot_extensions::loader::load_dir;
 use acpilot_extensions::manifest::Manifest;
 use acpilot_extensions::theme::{SyntaxToken, Theme, UiToken};
-use acpilot_extensions::theme_import::{from_tmtheme, from_vscode};
+use acpilot_extensions::theme_import::{from_tmtheme, from_vscode, vscode_theme_entries};
 use acpilot_extensions::{Registry, ThemeAppearance};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -391,4 +391,54 @@ fn a_document_that_is_not_a_theme_is_refused() {
     let error = from_tmtheme("acpilot.hangar", "1.0.0", "<plist><dict><key>a</key>")
         .expect_err("truncated");
     assert!(error.to_string().contains("ended"), "{error}");
+}
+
+const PACKAGE: &str = r##"{
+  // A real VS Code package writes comments and trailing commas.
+  "name": "hangar-themes",
+  "contributes": {
+    "themes": [
+      { "label": "Hangar Night", "uiTheme": "vs-dark", "path": "./themes/hangar-night.json" },
+      { "label": "Hangar Day", "uiTheme": "vs", "path": "./themes/hangar-day.json" },
+    ],
+  },
+}"##;
+
+#[test]
+fn a_package_names_the_themes_it_contributes() {
+    let entries = vscode_theme_entries(PACKAGE).expect("the package is read");
+
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].label, "Hangar Night");
+    assert_eq!(
+        entries[0].path, "themes/hangar-night.json",
+        "the leading ./ is normalized away"
+    );
+    assert_eq!(entries[1].label, "Hangar Day");
+}
+
+#[test]
+fn a_theme_without_a_label_takes_its_file_name() {
+    let entries = vscode_theme_entries(
+        r#"{"contributes": {"themes": [{"path": "themes/quiet-night.json"}]}}"#,
+    )
+    .expect("the package is read");
+
+    assert_eq!(entries[0].label, "quiet-night");
+}
+
+#[test]
+fn a_package_path_that_leaves_the_folder_is_refused() {
+    let error =
+        vscode_theme_entries(r#"{"contributes": {"themes": [{"path": "../outside.json"}]}}"#)
+            .expect_err("a path outside the package is refused");
+
+    assert!(error.to_string().contains("escape"), "{error}");
+}
+
+#[test]
+fn a_package_with_no_themes_is_refused() {
+    let error = vscode_theme_entries(r#"{"contributes": {}}"#).expect_err("no themes");
+
+    assert!(error.to_string().contains("contributes.themes"), "{error}");
 }

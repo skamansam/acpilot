@@ -799,8 +799,8 @@ pub enum ExtCommand {
     },
     /// Import a TextMate `.tmTheme` or a VS Code JSON theme and install it.
     ImportTheme {
-        /// Path to a `.tmTheme` plist or a VS Code JSON theme.
-        #[arg(long, value_name = "FILE")]
+        /// Path to a `.tmTheme` plist, a VS Code JSON theme, or a VS Code theme folder.
+        #[arg(long, value_name = "PATH")]
         from: PathBuf,
         /// Namespaced theme id to import it as, for example `acpilot.hangar`.
         #[arg(long)]
@@ -3113,11 +3113,13 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                 Err(error) => return fail(&error),
             };
             match ext::import_theme(&paths, &from, &id, &version, activate.as_deref()) {
-                Ok(lines) => {
+                Ok(report) => {
                     if json {
-                        print_json(&serde_json::json!({ "id": id, "lines": lines }));
+                        print_json(
+                            &serde_json::json!({ "ids": report.ids, "lines": report.lines }),
+                        );
                     } else {
-                        for line in lines {
+                        for line in report.lines {
                             outln!("{line}");
                         }
                     }

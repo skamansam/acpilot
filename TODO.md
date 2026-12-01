@@ -2162,9 +2162,22 @@ v0.1 (D18).
     `a_vs_code_document_that_names_no_known_colour_is_refused`,
     `a_vs_code_document_is_read_through_comments_and_trailing_commas`, and the CLI's
     `import_theme_reads_a_vs_code_json_theme` and
-    `import_theme_refuses_a_file_that_is_neither_format`. **Open:** a directory install (a
-    `package.json` naming `contributes.themes`), and every code-bearing extension, which stays
-    future work under ADR 0003.
+    `import_theme_refuses_a_file_that_is_neither_format`.
+  - **Progress (2026-12-01, folder install):** a VS Code theme folder installs through the
+    `package.json` it carries. `vscode_theme_entries` reads `contributes.themes`, drops the
+    leading `./` a real package writes, and refuses a path that leaves the folder before a file
+    is opened. One theme keeps the id the command was given. Several install under
+    `<id>.<label>`, with the label reduced to a lowercase id segment and a collision refused
+    before anything is written. Tests: `a_package_names_the_themes_it_contributes`,
+    `a_theme_without_a_label_takes_its_file_name`,
+    `a_package_path_that_leaves_the_folder_is_refused`, `a_package_with_no_themes_is_refused`,
+    the CLI's `import_theme_installs_every_theme_a_folder_contributes`,
+    `a_folder_with_one_theme_keeps_the_id_it_was_given` and
+    `a_folder_without_a_package_json_is_refused`, and
+    `an_imported_vs_code_theme_reaches_the_tui`, which imports the folder, names the theme in a
+    profile's `config.toml`, launches the real TUI on a pty, and finds the imported accent on
+    screen while the built-in accent is absent. **Open:** every code-bearing extension, which
+    stays future work under ADR 0003.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

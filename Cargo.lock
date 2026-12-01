@@ -68,6 +68,7 @@ dependencies = [
  "flate2",
  "futures",
  "insta",
+ "portable-pty",
  "reqwest",
  "serde",
  "serde_json",

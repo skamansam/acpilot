@@ -2114,8 +2114,19 @@ v0.1 (D18).
     Acpilot's state. `Store::default_root` and `activation::config_root` ask `acpilot-profile`,
     the one crate that reads the variable, so a portable install keeps `extensions/` and
     `profiles/` in one directory; `the_default_roots_follow_acpilot_home` proves it through the
-    CLI with only the variable set. **Open:** the run installed a local checkout
-    (`ext add --from`), not a signed registry release.
+    CLI with only the variable set. **Progress (2026-12-01):** the DoD runs through the signed
+    index now, not a checkout. `the_dod_pack_installs_from_a_signed_index_into_the_default_roots`
+    serves the archive over HTTP, signs an index with a throwaway key the config trusts, and
+    installs `acpilot.night-flight-pack` with `--activate work` under one `ACPILOT_HOME`. It then
+    reads `ext why rust-analyzer` back as `extension acpilot.night-flight-pack 0.1.0`, finds the
+    pack's theme in `ext themes`, and tampers with the installed theme to prove
+    `blocked acpilot.night-flight-pack@0.1.0: checksum mismatch`. No `--from` and no `--store`:
+    the default roots are the ones a portable install uses.
+    `the_tui_writes_nothing_outside_its_portable_directory` launches the real TUI on a pty with
+    `ACPILOT_HOME` set and `HOME`/`XDG_*` pointed at a second tree. The launch writes the default
+    profile and its session store under `ACPILOT_HOME`, and the second tree holds exactly what the
+    test created. **Open:** a signed registry release still needs the maintainer's key. The test
+    signs a private registry the way `cargo xtask ext-index` signs the shipped one.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.
@@ -2126,6 +2137,16 @@ v0.1 (D18).
     work: importing a code-bearing extension means either translating its declarative parts or
     growing a runtime, which is the decision in ADR 0003. Start with VS Code themes, which are
     data, and keep the curated list reviewed by pull request.
+  - **Checked 2026-12-01:** VS Code JSON themes are the right start. A theme file's `tokenColors`
+    has the same `{scope, settings: {foreground}}` shape that `from_tmtheme` already maps, so the
+    syntax half is `apply_scope` unchanged. What is new is a `colors` table resolved into
+    `UiToken` (`editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
+    `sideBar.background`, `focusBorder`, `terminal.ansiGreen`, `ansiYellow`, `ansiRed`), an
+    appearance taken from the file's `type` rather than from the background's luminance, and a
+    `scope` that may be an array. The work is one `from_vscode` beside the plist parser plus a
+    format sniff in `ext import-theme`. It needs no runtime and no network. A directory install
+    (a `package.json` naming `contributes.themes`) is a second step, and code-bearing VS Code
+    extensions stay future work.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

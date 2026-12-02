@@ -13,7 +13,7 @@ Commands:
   remove        Remove every installed version of an extension
   list          List installed extensions, and whether the store would load each one
   show          Show what the index offers for one extension beside what is installed
-  import-theme  Import a TextMate `.tmTheme` or a VS Code JSON theme and install it
+  import-theme  Import a theme from another editor and install it
   verify        Rehash every installed version and report any that are blocked
   prune         Remove versions no profile activates
   activate      Approve an installed extension for one profile

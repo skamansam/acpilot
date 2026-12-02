@@ -12,8 +12,9 @@ use acpilot_extensions::loader::load_dir;
 use acpilot_extensions::manifest::Manifest;
 use acpilot_extensions::theme::{SyntaxToken, Theme, UiToken};
 use acpilot_extensions::theme_import::{
-    VscodeSources, from_tmtheme, from_vscode, from_vscode_with_hint, from_vscode_with_sources,
-    token_colors_reference, vscode_theme_entries,
+    ThemeFormat, VscodeSources, from_tmtheme, from_vscode, from_vscode_with_hint,
+    from_vscode_with_sources, from_zed, syntax_reference, theme_format, token_colors_reference,
+    vscode_theme_entries,
 };
 use acpilot_extensions::{Registry, ThemeAppearance};
 
@@ -183,7 +184,7 @@ fn later_scope_rules_win() {
 fn short_and_alpha_colours_are_understood() {
     let body = r#"
     <dict><key>scope</key><string>string</string><key>settings</key><dict><key>foreground</key><string>#ABC</string></dict></dict>
-    <dict><key>scope</key><string>keyword</string><key>settings</key><dict><key>foreground</key><string>#ff7b72ff</string></dict></dict>
+    <dict><key>scope</key><string>keyword</string><key>settings</key><dict><key>foreground</key><string>#ff7b7280</string></dict></dict>
 "#;
     let imported = from_tmtheme("acpilot.hangar", "1.0.0", &theme(body)).expect("imports");
     let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
@@ -547,6 +548,244 @@ fn a_syntax_reference_comes_back_without_its_leading_dot() {
             .expect("the theme is read")
             .is_none(),
         "an inline list names no file"
+    );
+}
+
+const NESTED_SYNTAX: &str = r##"{
+  // A syntax file that names the file that holds its rules.
+  "tokenColors": "./deeper/syntax.json",
+}"##;
+
+#[test]
+fn a_syntax_reference_comes_from_any_document_that_names_one() {
+    assert_eq!(
+        syntax_reference(NESTED_SYNTAX).as_deref(),
+        Some("deeper/syntax.json"),
+        "a named path loses its leading ./"
+    );
+    assert_eq!(
+        syntax_reference(NAMED_SYNTAX),
+        None,
+        "a file that holds the rules names nothing"
+    );
+    assert_eq!(
+        syntax_reference(&theme(RULES)),
+        None,
+        "a TextMate theme holds its rules"
+    );
+}
+
+#[test]
+fn a_document_is_read_as_the_format_it_is() {
+    assert_eq!(
+        theme_format(&theme(RULES)).expect("text is not JSON"),
+        Some(ThemeFormat::TextMate)
+    );
+    assert_eq!(
+        theme_format(VSCODE).expect("VS Code is JSON"),
+        Some(ThemeFormat::VsCode)
+    );
+    assert_eq!(
+        theme_format(ZED).expect("Zed is JSON"),
+        Some(ThemeFormat::Zed)
+    );
+    assert_eq!(
+        theme_format("no theme here\n").expect("a note opens nothing"),
+        None,
+        "a note is not a theme"
+    );
+    assert!(
+        theme_format("{\n  broken").is_err(),
+        "a document that opens as JSON and does not parse keeps its error"
+    );
+}
+
+const ZED: &str = r##"{
+  "$schema": "zed.dev/schema/themes/v0.2.0.json",
+  "name": "Hangar",
+  "author": "A test",
+  "themes": [
+    {
+      "name": "Hangar Night",
+      "appearance": "dark",
+      "style": {
+        "background": "#0b0f14ff",
+        "text": "#e6edf3ff",
+        "text.muted": "#7d8590ff",
+        "panel.background": "#121a24ff",
+        "border": "#1f2937ff",
+        "accent": "#ffcc66ff",
+        "text.accent": "#4fc1ffff",
+        "success": "#3fb950ff",
+        "warning": "#d29922ff",
+        "error": "#f85149ff",
+        "syntax": {
+          "comment": { "color": "#8b949eff", "font_style": "italic" },
+          "keyword": { "color": "#ff7b72ff" },
+          "string": { "color": "#a5d6ff" },
+          "punctuation.bracket": { "color": "#97a5b8ff" },
+          "unknown.thing": { "color": "#ffffff" },
+        },
+      },
+    },
+    {
+      "name": "Hangar Day",
+      "appearance": "light",
+      "style": {
+        "background": "#fbf7ef",
+        "text": "#1a2333",
+        "syntax": { "comment": { "color": "#6b6357" } },
+      },
+    },
+  ],
+}"##;
+
+#[test]
+fn a_zed_family_imports_one_theme_per_variant() {
+    let imported = from_zed("acpilot.hangar", "1.0.0", ZED).expect("the family imports");
+
+    assert_eq!(imported.len(), 2, "a family is two themes");
+    assert_eq!(imported[0].id, "acpilot.hangar.hangar-night");
+    assert_eq!(imported[0].name, "Hangar Night");
+    assert_eq!(imported[0].appearance, ThemeAppearance::Dark);
+    assert!(imported[0].manifest_toml.contains("Zed theme"));
+    assert_eq!(imported[1].id, "acpilot.hangar.hangar-day");
+    assert_eq!(imported[1].appearance, ThemeAppearance::Light);
+    assert!(
+        !imported[0]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("alpha")),
+        "a #rrggbbaa colour with an opaque alpha loses nothing: {:?}",
+        imported[0].warnings
+    );
+
+    let dark = Theme::parse("theme.toml", &imported[0].theme_toml).expect("valid");
+    assert_eq!(dark.extends.as_deref(), Some("acpilot.night-flight"));
+    assert_eq!(dark.ui.get(&UiToken::Bg).unwrap().to_string(), "#0b0f14");
+    assert_eq!(
+        dark.ui.get(&UiToken::TextMuted).unwrap().to_string(),
+        "#7d8590"
+    );
+    assert_eq!(
+        dark.ui.get(&UiToken::BgPanel).unwrap().to_string(),
+        "#121a24"
+    );
+    assert_eq!(
+        dark.ui.get(&UiToken::Accent).unwrap().to_string(),
+        "#ffcc66"
+    );
+    assert_eq!(
+        dark.ui.get(&UiToken::AccentHigh).unwrap().to_string(),
+        "#4fc1ff"
+    );
+    assert_eq!(
+        dark.ui.get(&UiToken::Danger).unwrap().to_string(),
+        "#f85149"
+    );
+    assert_eq!(
+        dark.syntax.get(&SyntaxToken::Comment).unwrap().to_string(),
+        "#8b949e"
+    );
+    assert_eq!(
+        dark.syntax.get(&SyntaxToken::Keyword).unwrap().to_string(),
+        "#ff7b72"
+    );
+    assert_eq!(
+        dark.syntax
+            .get(&SyntaxToken::Punctuation)
+            .unwrap()
+            .to_string(),
+        "#97a5b8",
+        "a name under punctuation fills the punctuation token"
+    );
+    assert!(
+        !dark.syntax.contains_key(&SyntaxToken::Type),
+        "a name the importer does not know is not guessed at"
+    );
+
+    let light = Theme::parse("theme.toml", &imported[1].theme_toml).expect("valid");
+    assert_eq!(light.extends.as_deref(), Some("acpilot.paper"));
+}
+
+#[test]
+fn a_zed_theme_with_one_variant_keeps_the_id_it_was_given() {
+    let single = r##"{
+        "name": "Hangar",
+        "themes": [
+            { "name": "Hangar", "appearance": "dark", "style": { "background": "#0b0f14" } }
+        ]
+    }"##;
+
+    let imported = from_zed("acpilot.hangar", "1.0.0", single).expect("imports");
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0].id, "acpilot.hangar");
+    assert_eq!(imported[0].name, "Hangar");
+}
+
+#[test]
+fn a_zed_variant_without_an_appearance_reads_its_background() {
+    let text = r##"{
+        "name": "Hangar",
+        "themes": [
+            { "name": "Hangar", "style": { "background": "#fbf7ef", "text": "#1a2333" } }
+        ]
+    }"##;
+    let imported = from_zed("acpilot.hangar", "1.0.0", text).expect("imports");
+
+    assert_eq!(imported[0].appearance, ThemeAppearance::Light);
+    let parsed = Theme::parse("theme.toml", &imported[0].theme_toml).expect("valid");
+    assert_eq!(parsed.extends.as_deref(), Some("acpilot.paper"));
+}
+
+#[test]
+fn a_zed_appearance_that_names_neither_half_is_reported() {
+    let text = r##"{
+        "name": "Hangar",
+        "themes": [
+            { "name": "Hangar", "appearance": "solarized", "style": { "background": "#0b0f14" } }
+        ]
+    }"##;
+    let imported = from_zed("acpilot.hangar", "1.0.0", text).expect("imports");
+
+    assert_eq!(imported[0].appearance, ThemeAppearance::Dark);
+    assert!(
+        imported[0]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("`appearance` is \"solarized\"")),
+        "{:?}",
+        imported[0].warnings
+    );
+}
+
+#[test]
+fn a_zed_document_with_no_themes_is_refused() {
+    let error = from_zed(
+        "acpilot.hangar",
+        "1.0.0",
+        r#"{ "name": "Hangar", "author": "A test" }"#,
+    )
+    .expect_err("no themes");
+
+    assert!(error.to_string().contains("themes"), "{error}");
+}
+
+#[test]
+fn two_zed_variants_with_one_name_are_refused() {
+    let text = r##"{
+        "name": "Hangar",
+        "themes": [
+            { "name": "Hangar", "appearance": "dark", "style": { "background": "#0b0f14" } },
+            { "name": "Hangar", "appearance": "light", "style": { "background": "#fbf7ef" } }
+        ]
+    }"##;
+    let error =
+        from_zed("acpilot.hangar", "1.0.0", text).expect_err("one id cannot name two variants");
+
+    assert!(
+        error.to_string().contains("both want the id") && error.to_string().contains("hangar"),
+        "{error}"
     );
 }
 

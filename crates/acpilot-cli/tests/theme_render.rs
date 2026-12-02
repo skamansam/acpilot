@@ -2,11 +2,12 @@
 
 //! An imported theme reaches the screen.
 //!
-//! Installing a theme proves the files are well formed. This test proves the TUI
-//! reads them: it imports a VS Code folder, names the theme in a profile's
-//! `config.toml`, launches the real client on a pty, and looks for the theme's
-//! accent in the bytes the terminal was sent. The built-in accent is checked
-//! absent, so a launch that quietly fell back cannot pass.
+//! Installing a theme proves the files are well formed. These tests prove the
+//! TUI reads them: each imports a theme, names it in a profile's `config.toml`,
+//! launches the real client on a pty, and looks for the theme's colour in the
+//! bytes the terminal was sent. A built-in colour is checked absent, so a
+//! launch that quietly fell back cannot pass. One theme's syntax lives in a
+//! file it names, and the file is opened to put that colour on screen.
 //!
 //! Unix only, for the same reason `portable.rs` is. A pty is how this test fakes
 //! a terminal, and Windows has no `openpty` this workspace can reach.
@@ -29,6 +30,10 @@ const WATCHDOG: Duration = Duration::from_secs(20);
 const ACCENT: &str = "38;2;0;255;136";
 /// The built-in night-flight accent, which the imported theme must replace.
 const BUILT_IN_ACCENT: &str = "38;2;247;198;92";
+/// A keyword colour that comes from the syntax file the theme names.
+const KEYWORD: &str = "38;2;0;255;136";
+/// The imported theme's border colour, which proves its interface table drew.
+const IMPORTED_BORDER: &str = "38;2;255;0;102";
 
 const PACKAGE: &str = r##"{
   "name": "hangar-themes",
@@ -90,7 +95,7 @@ fn an_imported_vs_code_theme_reaches_the_tui() {
     )
     .expect("config");
 
-    let seen = launch(&home, &workspace);
+    let seen = launch(&home, &workspace, None, "Acpilot");
     let screen = String::from_utf8_lossy(&seen);
     assert!(
         screen.contains(ACCENT),
@@ -107,8 +112,85 @@ fn an_imported_vs_code_theme_reaches_the_tui() {
     );
 }
 
+/// A theme whose syntax colours live in a file it names.
+///
+/// The file is a bare JSON list of rules. Its keyword colour is the one the TUI
+/// must be seen painting, not the accent it inherits from the interface table.
+const NAMED_SYNTAX_THEME: &str = r##"{
+  "name": "Hangar Named",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#101820",
+    "editor.foreground": "#e6edf3",
+    "focusBorder": "#ff0066"
+  },
+  "tokenColors": "./syntax.json"
+}"##;
+
+const NAMED_SYNTAX: &str = r##"[
+  { "scope": "keyword", "settings": { "foreground": "#00ff88" } },
+  { "scope": "comment", "settings": { "foreground": "#778899" } }
+]"##;
+
+#[test]
+fn a_named_syntax_files_colour_reaches_the_tui() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let home = directory.path().join("home");
+    let workspace = directory.path().join("workspace");
+    fs::create_dir_all(&workspace).expect("workspace");
+
+    let source = directory.path().join("hangar.json");
+    fs::write(&source, NAMED_SYNTAX_THEME).expect("theme");
+    fs::write(directory.path().join("syntax.json"), NAMED_SYNTAX).expect("syntax");
+
+    let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(["ext", "import-theme", "--from"])
+        .arg(&source)
+        .args(["--id", "user.hangar-named", "--activate", "default"])
+        .env("ACPILOT_HOME", &home)
+        .env_remove("ACPILOT_PROFILE")
+        .output()
+        .expect("run the import");
+    assert!(
+        imported.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&imported.stdout),
+        String::from_utf8_lossy(&imported.stderr)
+    );
+
+    let profile = home.join("profiles/default");
+    fs::create_dir_all(&profile).expect("profile");
+    fs::write(
+        profile.join("config.toml"),
+        "[preferences]\ntheme = \"user.hangar-named\"\n",
+    )
+    .expect("config");
+
+    let file = workspace.join("main.rs");
+    fs::write(&file, "fn main() {\n    // a note\n    let value = 1;\n}\n").expect("source");
+
+    // The comment is one colour run, so its characters arrive together. The
+    // status line does not: the daemon replaces it once the session connects.
+    let seen = launch(&home, &workspace, Some(&file), "// a note");
+    let screen = String::from_utf8_lossy(&seen);
+    assert!(
+        screen.contains(KEYWORD),
+        "the keyword colour from the named syntax file was never drawn; the screen was:\n{}",
+        screen.escape_debug()
+    );
+    assert!(
+        screen.contains(IMPORTED_BORDER),
+        "the launch did not draw the imported theme; the screen was:\n{}",
+        screen.escape_debug()
+    );
+}
+
 /// Run `acpilot tui` on a pty and return what the screen was sent.
-fn launch(home: &Path, workspace: &Path) -> Vec<u8> {
+///
+/// `file` is opened in the editor, which is how a syntax colour reaches the
+/// screen. The launch leaves once `ready` has been drawn, so a slow file read
+/// is a failure rather than a truncated screen.
+fn launch(home: &Path, workspace: &Path, file: Option<&Path>, ready: &str) -> Vec<u8> {
     let pair = native_pty_system()
         .openpty(PtySize {
             rows: 30,
@@ -120,6 +202,9 @@ fn launch(home: &Path, workspace: &Path) -> Vec<u8> {
 
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_acpilot"));
     command.arg("tui");
+    if let Some(file) = file {
+        command.arg(file);
+    }
     command.cwd(workspace);
     command.env("ACPILOT_HOME", home);
     command.env("HOME", home.join("unused-home"));
@@ -173,12 +258,12 @@ fn launch(home: &Path, workspace: &Path) -> Vec<u8> {
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(
             !left.is_zero(),
-            "the TUI did not quit on Ctrl-C; it printed:\n{:?}",
+            "the TUI never drew {ready:?} and did not quit on Ctrl-C; it printed:\n{:?}",
             String::from_utf8_lossy(&seen).escape_debug().to_string()
         );
         // Leave only once the launch has drawn. A key sent before raw mode is a
         // SIGINT to the terminal, not a key to the client.
-        if quit_at.is_none() && String::from_utf8_lossy(&seen).contains("Acpilot") {
+        if quit_at.is_none() && String::from_utf8_lossy(&seen).contains(ready) {
             quit_at = Some(Instant::now() + Duration::from_millis(300));
         }
         if quit_at.is_some_and(|at| Instant::now() >= at) {

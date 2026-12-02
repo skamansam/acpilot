@@ -85,14 +85,15 @@ A registry service needs hosting, a moderation interface, an account system, and
 
 ## Other editors' extensions
 
-TextMate `.tmTheme` files, VS Code JSON themes, and VS Code theme folders can already be converted:
+TextMate `.tmTheme` files, VS Code JSON themes, VS Code theme folders, and Zed theme files can already be converted:
 
 ```bash
 acpilot ext import-theme --from Dracula.tmTheme --id you.dracula
 acpilot ext import-theme --from Night-Owl-color-theme.json --id you.night-owl
 acpilot ext import-theme --from ./night-owl-theme --id you.night-owl
+acpilot ext import-theme --from ~/.config/zed/themes/one.json --id you.one
 ```
 
-The command reads the format from the document itself, so one verb takes either file. A folder is read through its `package.json`: `contributes.themes` names each JSON file. A package with one theme keeps the id the command was given. A package with several installs them under `<id>.<label>` each. A path that leaves the folder is refused before a file is opened. When a theme file does not name its own `type`, the package's `uiTheme` (`vs`, `vs-dark`, `hc`, `hc-light`) decides whether it inherits from the light or the dark built-in. A theme that names a file for its `tokenColors` is read with that file from its own folder.
+The command reads the format from the document itself, so one verb takes any of them. A folder is read through its `package.json`: `contributes.themes` names each JSON file. A package with one theme keeps the id the command was given. A package with several installs them under `<id>.<label>` each. A Zed file is a family, and every variant installs the same way, under `<id>.<name>`. A path that leaves the folder is refused before a file is opened. When a theme file does not name its own `type`, the package's `uiTheme` (`vs`, `vs-dark`, `hc`, `hc-light`) decides whether it inherits from the light or the dark built-in. A theme that names a file for its `tokenColors` is read with that file from its own folder. A file that names another in turn is followed to the end.
 
 Importing an entire Zed or VS Code **extension** is future work: a code extension carries WASM or node, while a theme file is data. When it happens, the review and the checksum stay the same. The parser is what changes.

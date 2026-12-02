@@ -19,8 +19,8 @@ use acpilot_extensions::error::ExtensionError;
 use acpilot_extensions::manifest::{validate_contribution_path, validate_segment};
 use acpilot_extensions::store::{Store, StoreStatus, StoredExtension};
 use acpilot_extensions::theme_import::{
-    ImportedTheme, VscodeSources, from_tmtheme, from_vscode_with_sources, token_colors_reference,
-    vscode_theme_entries,
+    ImportedTheme, ThemeFormat, VscodeSources, from_tmtheme, from_vscode_with_sources, from_zed,
+    id_segment, syntax_reference, theme_format, token_colors_reference, vscode_theme_entries,
 };
 
 /// Where the store and profiles live for one command.
@@ -227,6 +227,9 @@ pub fn import_theme(
 }
 
 /// One theme file, read by the format its own text declares.
+///
+/// A Zed family can hold more than one variant, so this returns every theme
+/// the file produced rather than one.
 fn import_theme_file(
     paths: &Paths,
     from: &Path,
@@ -237,16 +240,20 @@ fn import_theme_file(
         path: from.display().to_string(),
         source,
     })?;
-    let imported = match text
-        .trim_start_matches('\u{feff}')
-        .trim_start()
-        .chars()
-        .next()
-    {
-        Some('<') => from_tmtheme(id, version, &text)?,
-        Some('{') => {
+    let format = match theme_format(&text) {
+        Ok(format) => format,
+        Err(message) => {
+            return Err(ExtensionError::Import {
+                path: from.display().to_string(),
+                message,
+            });
+        }
+    };
+    let imported = match format {
+        Some(ThemeFormat::TextMate) => vec![from_tmtheme(id, version, &text)?],
+        Some(ThemeFormat::VsCode) => {
             let syntax = read_syntax_file(from, &text)?;
-            from_vscode_with_sources(
+            vec![from_vscode_with_sources(
                 id,
                 version,
                 &text,
@@ -254,18 +261,32 @@ fn import_theme_file(
                     ui_theme: None,
                     syntax: syntax.as_deref(),
                 },
-            )?
+            )?]
         }
-        _ => {
+        Some(ThemeFormat::Zed) => from_zed(id, version, &text)?,
+        None => {
             return Err(ExtensionError::Import {
                 path: from.display().to_string(),
-                message: "expected a TextMate `.tmTheme` plist or a VS Code JSON theme".to_owned(),
+                message: "expected a TextMate `.tmTheme` plist, a VS Code JSON theme, or a Zed \
+                          theme JSON file"
+                    .to_owned(),
             });
         }
     };
-    let installed = install_theme(paths, &imported)?;
-    let lines = describe(&installed, &imported);
-    Ok((vec![imported], lines))
+    install_all(paths, &imported)
+}
+
+/// Install every theme one source produced, in order.
+fn install_all(
+    paths: &Paths,
+    themes: &[ImportedTheme],
+) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
+    let mut lines = Vec::new();
+    for theme in themes {
+        let installed = install_theme(paths, theme)?;
+        lines.extend(describe(&installed, theme));
+    }
+    Ok((themes.to_vec(), lines))
 }
 
 /// A VS Code theme folder, read through the `package.json` it carries.
@@ -331,21 +352,58 @@ fn import_theme_folder(
     Ok((themes, lines))
 }
 
+/// How many syntax files one theme may name in a chain.
+///
+/// Real themes nest one level, at most two. This limit is what a loop looks
+/// like from the outside, and it bounds the reading rather than trusting it.
+const MAX_SYNTAX_FILES: usize = 8;
+
 /// The syntax document a VS Code theme names, read beside the theme file.
 ///
 /// VS Code lets `tokenColors` be the rules themselves or the path of a file
-/// that holds them. The path is resolved against the theme file's own directory.
-/// A path that leaves that directory is refused, because a theme naming
-/// `../../id_rsa` is not asking for its syntax colours. A file that is named
-/// and absent comes back as `None`. A theme copied out of its folder still
-/// imports its interface colours, and the importer says what was inherited.
+/// that holds them. That file may name another in the same way. Each path is
+/// resolved against the directory of the file that named it. A path that leaves
+/// that directory is refused: a theme naming `../../id_rsa` is not asking for
+/// its syntax colours.
+///
+/// A file that is absent, at any depth, comes back as `None`. A theme copied
+/// out of its folder still imports its interface colours, and the importer says
+/// what was inherited. A chain that loops or nests too deeply is refused by
+/// name. No file is missing there, and importing half a theme would be a silent
+/// surprise.
 fn read_syntax_file(theme_path: &Path, text: &str) -> Result<Option<String>, ExtensionError> {
     let Some(reference) = token_colors_reference(text)? else {
         return Ok(None);
     };
-    validate_contribution_path(&reference)?;
-    let directory = theme_path.parent().unwrap_or(Path::new("."));
-    Ok(fs::read_to_string(directory.join(&reference)).ok())
+    let mut directory = theme_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let mut reference = reference;
+    let mut seen = BTreeSet::new();
+
+    for _ in 0..MAX_SYNTAX_FILES {
+        validate_contribution_path(&reference)?;
+        let path = directory.join(&reference);
+        if !seen.insert(path.clone()) {
+            return Err(ExtensionError::Import {
+                path: path.display().to_string(),
+                message: "this file is named twice in the syntax chain, which is a loop".to_owned(),
+            });
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            return Ok(None);
+        };
+        let Some(next) = syntax_reference(&text) else {
+            return Ok(Some(text));
+        };
+        directory = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        reference = next;
+    }
+
+    Err(ExtensionError::Import {
+        path: theme_path.display().to_string(),
+        message: format!(
+            "the syntax files nest deeper than {MAX_SYNTAX_FILES}, which is what a loop looks like"
+        ),
+    })
 }
 
 /// Write one converted theme into the store.
@@ -376,32 +434,6 @@ fn describe(installed: &StoredExtension, theme: &ImportedTheme) -> Vec<String> {
             .map(|warning| format!("warning: {warning}")),
     );
     lines
-}
-
-/// One id segment from a theme label: lowercase letters, digits, `-`.
-fn id_segment(label: &str) -> String {
-    let mut segment = String::new();
-    let mut dash = false;
-    for character in label.chars() {
-        if character.is_ascii_alphanumeric() {
-            segment.push(character.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !segment.is_empty() {
-            segment.push('-');
-            dash = true;
-        }
-        if segment.len() >= 40 {
-            break;
-        }
-    }
-    while segment.ends_with('-') {
-        segment.pop();
-    }
-    if segment.is_empty() {
-        "theme".to_owned()
-    } else {
-        segment
-    }
 }
 
 /// A throwaway directory for files that are about to be installed.

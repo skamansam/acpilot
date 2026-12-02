@@ -768,6 +768,165 @@ fn import_theme_follows_a_syntax_file_beside_the_theme() {
     );
 }
 
+const NESTED_THEME: &str = r##"{
+  "name": "Hangar Nested",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" },
+  "tokenColors": "./syntax/first.json"
+}"##;
+
+const NESTED_FIRST: &str = r##"{
+  // This file holds no rules of its own; it names the one that does.
+  "tokenColors": "./second.json"
+}"##;
+
+#[test]
+fn import_theme_follows_a_nested_syntax_file() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", NESTED_THEME);
+    source.write("syntax/first.json", NESTED_FIRST);
+    source.write("syntax/second.json", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar-nested",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        !text(&imported).contains("could not be read"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-nested/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the comment colour from the file the named file names: {theme}"
+    );
+}
+
+#[test]
+fn import_theme_refuses_a_loop_of_syntax_files() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "hangar.json",
+        r##"{
+            "colors": { "editor.background": "#0b0f14" },
+            "tokenColors": "./syntax.json"
+        }"##,
+    );
+    source.write("syntax.json", r#"{ "tokenColors": "./syntax.json" }"#);
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar-nested",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(text(&refused).contains("loop"), "{}", text(&refused));
+    assert!(
+        !store.path().join("user.hangar-nested").exists(),
+        "nothing is installed when the chain does not resolve"
+    );
+}
+
+const ZED_FAMILY: &str = r##"{
+  "$schema": "zed.dev/schema/themes/v0.2.0.json",
+  "name": "Hangar",
+  "author": "A test",
+  "themes": [
+    {
+      "name": "Hangar Night",
+      "appearance": "dark",
+      "style": {
+        "background": "#0b0f14ff",
+        "text": "#e6edf3ff",
+        "accent": "#ffcc66ff",
+        "syntax": { "keyword": { "color": "#ff7b72ff" } }
+      }
+    },
+    {
+      "name": "Hangar Day",
+      "appearance": "light",
+      "style": {
+        "background": "#fbf7ef",
+        "text": "#1a2333",
+        "syntax": { "keyword": { "color": "#9a3412" } }
+      }
+    }
+  ]
+}"##;
+
+#[test]
+fn import_theme_installs_every_variant_of_a_zed_family() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", ZED_FAMILY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar-night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.hangar-day@1.0.0 as a light theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated user.hangar.hangar-night, user.hangar.hangar-day in profile work"),
+        "{out}"
+    );
+
+    let night = fs::read_to_string(
+        store
+            .path()
+            .join("user.hangar.hangar-night/1.0.0/theme.toml"),
+    )
+    .expect("the dark variant is installed");
+    assert!(
+        night.contains("extends = \"acpilot.night-flight\""),
+        "{night}"
+    );
+    let day = fs::read_to_string(store.path().join("user.hangar.hangar-day/1.0.0/theme.toml"))
+        .expect("the light variant is installed");
+    assert!(day.contains("extends = \"acpilot.paper\""), "{day}");
+}
+
 #[test]
 fn import_theme_installs_every_theme_a_folder_contributes() {
     let store = TempDir::new();

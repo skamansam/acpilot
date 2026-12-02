@@ -2197,8 +2197,32 @@ v0.1 (D18).
     `a_named_syntax_file_may_be_a_textmate_theme`,
     `a_named_syntax_file_that_is_not_syntax_is_refused`,
     `a_syntax_reference_comes_back_without_its_leading_dot`, and the CLI's
-    `import_theme_follows_a_syntax_file_beside_the_theme`. **Open:** every code-bearing
-    extension, which stays future work under ADR 0003.
+    `import_theme_follows_a_syntax_file_beside_the_theme`.
+    **Progress (2026-12-01, nested syntax file):** a named syntax file that names its own file
+    is followed to the end. `syntax_reference` reports the file a syntax document names, and the
+    CLI resolves each hop against the directory of the file that named it. A chain that repeats
+    a path, or nests past eight files, is refused by name before anything is installed. A file
+    that is absent at any depth still leaves the syntax inherited behind a warning. Tests: the
+    CLI's `import_theme_follows_a_nested_syntax_file` and
+    `import_theme_refuses_a_loop_of_syntax_files`, and the crate's
+    `a_syntax_reference_comes_from_any_document_that_names_one`.
+    **Progress (2026-12-01, Zed themes):** a Zed theme family imports every variant beside the
+    others. `from_zed` reads the family's `themes` array, maps each variant's `style` table onto
+    the interface tokens and its `syntax` table onto the syntax tokens, and takes light or dark
+    from the variant's own `appearance`. One variant keeps the given id; several install under
+    `<id>.<name>`. `theme_format` reads the format from the document, so `import-theme` takes a
+    plist, a VS Code theme, or a Zed file without a flag. Zed's eight-digit colours report a
+    partial alpha only, because an opaque `ff` loses nothing. A pty test opens a file in the real
+    TUI and finds the keyword colour that a theme's named `syntax.json` supplies. Tests:
+    `a_zed_family_imports_one_theme_per_variant`,
+    `a_zed_theme_with_one_variant_keeps_the_id_it_was_given`,
+    `a_zed_variant_without_an_appearance_reads_its_background`,
+    `a_zed_appearance_that_names_neither_half_is_reported`,
+    `a_zed_document_with_no_themes_is_refused`, `two_zed_variants_with_one_name_are_refused`,
+    `a_document_is_read_as_the_format_it_is`, the CLI's
+    `import_theme_installs_every_variant_of_a_zed_family` and
+    `a_named_syntax_files_colour_reaches_the_tui`. **Open:** every code-bearing extension, which
+    stays future work under ADR 0003.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

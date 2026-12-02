@@ -18,8 +18,11 @@
 //! which is used when the file itself is silent. `tokenColors` may name a file
 //! instead of carrying the rules. That file is read in either format when the
 //! caller passes its text to `from_vscode_with_sources`.
-//! The syntax half reuses the TextMate mapping, so both imports end in the same
-//! validation and inherit from the built-in theme with the same appearance.
+//! A Zed theme family is JSON too: one document holding a dark and a light
+//! variant, each with a `style` table of interface colours and a `syntax` table.
+//! `from_zed` converts every variant beside the others.
+//! The syntax half reuses the TextMate mapping, so every import ends in the same
+//! validation and inherits from the built-in theme with the same appearance.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -50,6 +53,42 @@ pub struct ImportedTheme {
     pub appearance: ThemeAppearance,
     /// Things worth saying out loud: ignored colours, below-AA pairs.
     pub warnings: Vec<String>,
+}
+
+/// The editor format a theme document is written in, judged by the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeFormat {
+    /// A TextMate `.tmTheme` XML plist.
+    TextMate,
+    /// A VS Code JSON theme, with `colors` and `tokenColors`.
+    VsCode,
+    /// A Zed JSON theme family, with a `themes` array.
+    Zed,
+}
+
+/// The format a theme document is written in, or `None` when it is no theme.
+///
+/// The file's name decides nothing: a converted theme is routinely saved as
+/// `.json`, and a `.tmTheme` is still a plist whatever it is called. A JSON
+/// object with a `themes` array, or a root `style`, is a Zed family. Anything
+/// else that is an object is a VS Code theme. `None` leaves the error to the
+/// caller, which can name the path it tried. An `Err` is a document that opens
+/// as JSON and does not parse, and carries the parser's own message.
+pub fn theme_format(text: &str) -> Result<Option<ThemeFormat>, String> {
+    let document = text.trim_start_matches('\u{feff}').trim_start();
+    match document.chars().next() {
+        Some('<') => Ok(Some(ThemeFormat::TextMate)),
+        Some('{') => parse_jsonc(document).map(|root| {
+            Some(
+                if root.contains_key("themes") || root.get("style").is_some_and(Json::is_object) {
+                    ThemeFormat::Zed
+                } else {
+                    ThemeFormat::VsCode
+                },
+            )
+        }),
+        _ => Ok(None),
+    }
 }
 
 /// Convert a `.tmTheme` document into an installable theme extension.
@@ -194,8 +233,8 @@ pub fn from_vscode_with_sources(
         Some(Json::String(file)) => match sources.syntax {
             Some(text) => apply_syntax_file(file, text, &mut syntax, &mut warnings)?,
             None => warnings.push(format!(
-                "`tokenColors` names {file:?}, which could not be read; syntax colours are \
-                 inherited from the base theme"
+                "`tokenColors` names {file:?}; that syntax could not be read, so the syntax \
+                 colours are inherited from the base theme"
             )),
         },
         Some(Json::Array(rules)) => apply_vscode_rules(rules, &mut syntax, &mut warnings),
@@ -214,6 +253,7 @@ pub fn from_vscode_with_sources(
 
     let appearance = appearance_of(
         root.get("type").and_then(Json::as_str),
+        "`type`",
         sources.ui_theme,
         &ui,
         &mut warnings,
@@ -232,6 +272,122 @@ pub fn from_vscode_with_sources(
     })
 }
 
+/// Convert a Zed theme family into one installable theme per variant.
+///
+/// A Zed file is a family: a dark and a light variant usually share one file,
+/// so one import can install two themes. One variant keeps the id it was given.
+/// Several install under `<id>.<name>`, because one extension id cannot name
+/// two themes. The name is reduced to a lowercase id segment, and a collision
+/// is refused before anything is written.
+///
+/// A Zed style names interface colours at the top level and syntax colours in
+/// a `syntax` table. Both are maps, and a variant's `appearance` is its own
+/// statement of light or dark, so the background is only consulted when it is
+/// absent.
+pub fn from_zed(id: &str, version: &str, text: &str) -> Result<Vec<ImportedTheme>, ExtensionError> {
+    validate_namespaced_id("theme id", id)?;
+    let refuse = |message: String| ExtensionError::Import {
+        path: "zed theme".to_owned(),
+        message,
+    };
+
+    let root = parse_jsonc(text).map_err(refuse)?;
+    let family = root
+        .get("name")
+        .and_then(Json::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(id)
+        .to_owned();
+    let entries: Vec<Json> = match root.get("themes") {
+        Some(Json::Array(themes)) => themes.clone(),
+        Some(_) => return Err(refuse("`themes` is not an array".to_owned())),
+        None if root.get("style").is_some_and(Json::is_object) => {
+            vec![Json::Object(root.clone())]
+        }
+        None => {
+            return Err(refuse(
+                "no `themes` array: this is not a Zed theme family".to_owned(),
+            ));
+        }
+    };
+    if entries.is_empty() {
+        return Err(refuse("`themes` is empty".to_owned()));
+    }
+
+    let single = entries.len() == 1;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut imported = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| refuse(format!("themes[{index}] is not an object")))?;
+        let name = entry
+            .get("name")
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(if single { family.as_str() } else { "" });
+        // A family with unnamed variants still needs two different ids.
+        let fallback = format!("{family} {}", index + 1);
+        let name = if name.is_empty() {
+            fallback.as_str()
+        } else {
+            name
+        };
+        let theme_id = if single {
+            id.to_owned()
+        } else {
+            format!("{id}.{}", id_segment(name))
+        };
+        if !seen.insert(theme_id.clone()) {
+            return Err(refuse(format!(
+                "two themes in this family both want the id {theme_id}; give them different names"
+            )));
+        }
+
+        let style = entry
+            .get("style")
+            .and_then(Json::as_object)
+            .ok_or_else(|| refuse(format!("themes[{index}] has no `style` object")))?;
+        let mut warnings = Vec::new();
+        let mut ui = BTreeMap::new();
+        let mut syntax = BTreeMap::new();
+        apply_zed_colors(style, &mut ui, &mut warnings);
+        if let Some(table) = style.get("syntax") {
+            let table = table
+                .as_object()
+                .ok_or_else(|| refuse(format!("themes[{index}].style.syntax is not an object")))?;
+            apply_zed_syntax(table, &mut syntax, &mut warnings);
+        }
+        if ui.is_empty() && syntax.is_empty() {
+            return Err(refuse(format!(
+                "themes[{index}] names no colour this importer knows"
+            )));
+        }
+
+        let appearance = appearance_of(
+            entry.get("appearance").and_then(Json::as_str),
+            "`appearance`",
+            None,
+            &ui,
+            &mut warnings,
+        );
+        imported.push(finish(Conversion {
+            id: theme_id,
+            version: version.to_owned(),
+            name: name.to_owned(),
+            appearance,
+            ui,
+            syntax,
+            warnings,
+            source: "Zed",
+            path: "zed theme",
+        })?);
+    }
+
+    Ok(imported)
+}
+
 /// The file a VS Code theme names for its syntax colours, when it names one.
 ///
 /// `tokenColors` is either the rules themselves or the path of a file that
@@ -248,6 +404,24 @@ pub fn token_colors_reference(text: &str) -> Result<Option<String>, ExtensionErr
         .get("tokenColors")
         .and_then(Json::as_str)
         .map(|file| package_path(file.trim()).to_owned()))
+}
+
+/// The file a syntax document names for its own syntax colours.
+///
+/// A file that a theme's `tokenColors` names may be a theme in turn, with a
+/// `tokenColors` of its own. The caller follows that reference, reading each
+/// file in the directory of the one that named it. A TextMate plist carries its
+/// rules, so it names nothing. A file that does not parse names nothing either.
+/// The importer reports it by name when it is read.
+pub fn syntax_reference(text: &str) -> Option<String> {
+    let document = text.trim_start_matches('\u{feff}').trim_start();
+    if !document.starts_with('{') {
+        return None;
+    }
+    let root = parse_jsonc(document).ok()?;
+    root.get("tokenColors")
+        .and_then(Json::as_str)
+        .map(|file| package_path(file.trim()).to_owned())
 }
 
 /// One theme a VS Code extension's `package.json` contributes.
@@ -329,6 +503,32 @@ fn package_path(path: &str) -> &str {
         path = rest;
     }
     path
+}
+
+/// One id segment from a theme label: lowercase letters, digits, `-`.
+pub fn id_segment(label: &str) -> String {
+    let mut segment = String::new();
+    let mut dash = false;
+    for character in label.chars() {
+        if character.is_ascii_alphanumeric() {
+            segment.push(character.to_ascii_lowercase());
+            dash = false;
+        } else if !dash && !segment.is_empty() {
+            segment.push('-');
+            dash = true;
+        }
+        if segment.len() >= 40 {
+            break;
+        }
+    }
+    while segment.ends_with('-') {
+        segment.pop();
+    }
+    if segment.is_empty() {
+        "theme".to_owned()
+    } else {
+        segment
+    }
 }
 
 /// A file's name without its directories or its extension.
@@ -448,6 +648,7 @@ fn finish(conversion: Conversion) -> Result<ImportedTheme, ExtensionError> {
 /// last resort, and it is the only answer for a file with no background at all.
 fn appearance_of(
     declared: Option<&str>,
+    declared_key: &str,
     hint: Option<&str>,
     ui: &BTreeMap<UiToken, Color>,
     warnings: &mut Vec<String>,
@@ -457,8 +658,8 @@ fn appearance_of(
         Some("light") | Some("hc-light") => Some(ThemeAppearance::Light),
         Some(other) => {
             warnings.push(format!(
-                "`type` is {other:?}, which is neither dark nor light; the package and the \
-                 background decide"
+                "{declared_key} is {other:?}, which is neither dark nor light; the package \
+                 and the background decide"
             ));
             None
         }
@@ -478,7 +679,8 @@ fn appearance_of(
         (Some(declared), Some(hinted)) => {
             if declared != hinted {
                 warnings.push(format!(
-                    "`type` says {} and the package's `uiTheme` says {}; the theme file decides",
+                    "{declared_key} says {} and the package's `uiTheme` says {}; the theme file \
+                     decides",
                     appearance_name(declared),
                     appearance_name(hinted)
                 ));
@@ -550,20 +752,150 @@ fn apply_vscode_colors(
         let Some(raw) = colors.get(key) else {
             continue;
         };
-        let Some(raw) = raw.as_str() else {
-            warnings.push(format!("{token}: {key} is not a colour string; ignored"));
+        apply_ui_color(key, token, raw, ui, warnings);
+    }
+}
+
+/// Which interface token a Zed style key fills.
+///
+/// The order is precedence: a later key wins over an earlier one. A panel's own
+/// background is more specific than the surface under it, and the primary
+/// border is more specific than the variant meant for dividers.
+const ZED_COLORS: [(&str, UiToken); 12] = [
+    ("background", UiToken::Bg),
+    ("text", UiToken::Text),
+    ("text.muted", UiToken::TextMuted),
+    ("surface.background", UiToken::BgPanel),
+    ("panel.background", UiToken::BgPanel),
+    ("border.variant", UiToken::Border),
+    ("border", UiToken::Border),
+    ("accent", UiToken::Accent),
+    ("text.accent", UiToken::AccentHigh),
+    ("success", UiToken::Success),
+    ("warning", UiToken::Warning),
+    ("error", UiToken::Danger),
+];
+
+fn apply_zed_colors(
+    style: &serde_json::Map<String, Json>,
+    ui: &mut BTreeMap<UiToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    for (key, token) in ZED_COLORS {
+        let Some(raw) = style.get(key) else {
             continue;
+        };
+        // A null is the schema's way of saying the base theme decides.
+        if raw.is_null() {
+            continue;
+        }
+        apply_ui_color(key, token, raw, ui, warnings);
+    }
+}
+
+fn apply_ui_color(
+    key: &str,
+    token: UiToken,
+    raw: &Json,
+    ui: &mut BTreeMap<UiToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    let Some(raw) = raw.as_str() else {
+        warnings.push(format!("{token}: {key} is not a colour string; ignored"));
+        return;
+    };
+    match color(raw) {
+        Ok((color, alpha)) => {
+            ui.insert(token, color);
+            if alpha {
+                warnings.push(format!("{token}: colour {raw:?} has alpha; RGB used"));
+            }
+        }
+        Err(message) => warnings.push(format!("{token}: {message}")),
+    }
+}
+
+/// Apply a Zed variant's `syntax` table.
+///
+/// The table is a map from Zed's own names to `{ color, font_style }`. Keys are
+/// visited in sorted order so a more specific name wins: `string.escape` paints
+/// over `string`, and `punctuation.bracket` over `punctuation`. A key this
+/// importer does not map is silent, because Zed's table is open-ended and most
+/// of its entries are beyond our ten tokens.
+fn apply_zed_syntax(
+    table: &serde_json::Map<String, Json>,
+    syntax: &mut BTreeMap<SyntaxToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    let mut keys: Vec<&String> = table.keys().collect();
+    keys.sort();
+    for key in keys {
+        let Some(token) = token_for_zed_syntax(key) else {
+            continue;
+        };
+        let Some(entry) = table.get(key) else {
+            continue;
+        };
+        let raw = match entry {
+            Json::String(raw) => raw.as_str(),
+            Json::Object(style) => match style.get("color") {
+                None | Some(Json::Null) => continue,
+                Some(Json::String(raw)) => raw.as_str(),
+                Some(_) => {
+                    warnings.push(format!("{key}: `color` is not a colour string; ignored"));
+                    continue;
+                }
+            },
+            Json::Null => continue,
+            _ => {
+                warnings.push(format!("{key} is not a style object; ignored"));
+                continue;
+            }
         };
         match color(raw) {
             Ok((color, alpha)) => {
-                ui.insert(token, color);
+                syntax.insert(token, color);
                 if alpha {
-                    warnings.push(format!("{token}: colour {raw:?} has alpha; RGB used"));
+                    warnings.push(format!("{key}: colour {raw:?} has alpha; RGB used"));
                 }
             }
-            Err(message) => warnings.push(format!("{token}: {message}")),
+            Err(message) => warnings.push(format!("{key}: {message}")),
         }
     }
+}
+
+/// Which token a Zed syntax key fills.
+fn token_for_zed_syntax(key: &str) -> Option<SyntaxToken> {
+    let exact = match key {
+        "comment" => SyntaxToken::Comment,
+        "keyword" => SyntaxToken::Keyword,
+        "string" => SyntaxToken::String,
+        "number" => SyntaxToken::Number,
+        "type" | "enum" | "tag" => SyntaxToken::Type,
+        "function" | "constructor" => SyntaxToken::Function,
+        "variable" | "property" | "attribute" => SyntaxToken::Variable,
+        "constant" | "variant" | "boolean" => SyntaxToken::Constant,
+        "operator" => SyntaxToken::Operator,
+        "punctuation" => SyntaxToken::Punctuation,
+        _ => {
+            return [
+                ("comment", SyntaxToken::Comment),
+                ("keyword", SyntaxToken::Keyword),
+                ("string", SyntaxToken::String),
+                ("number", SyntaxToken::Number),
+                ("type", SyntaxToken::Type),
+                ("function", SyntaxToken::Function),
+                ("variable", SyntaxToken::Variable),
+                ("constant", SyntaxToken::Constant),
+                ("operator", SyntaxToken::Operator),
+                ("punctuation", SyntaxToken::Punctuation),
+            ]
+            .into_iter()
+            .find(|(prefix, _)| key.starts_with(&format!("{prefix}.")))
+            .map(|(_, token)| token);
+        }
+    };
+    Some(exact)
 }
 
 /// One rule from a theme's `tokenColors` list.
@@ -669,7 +1001,7 @@ fn apply_syntax_file(
                 Some(Json::Array(rules)) => apply_vscode_rules(rules, syntax, warnings),
                 Some(Json::String(nested)) => warnings.push(format!(
                     "{file:?} names {nested:?} for its own syntax colours, which this importer \
-                     does not follow; syntax colours are inherited from the base theme"
+                     cannot read on its own; syntax colours are inherited from the base theme"
                 )),
                 _ => warnings.push(format!(
                     "{file:?} names no `tokenColors`; syntax colours are inherited from the \
@@ -968,8 +1300,9 @@ fn contrast_warnings(theme: &Theme, base_id: &str) -> Vec<String> {
 
 /// Parse `#rgb`, `#rrggbb`, or `#rrggbbaa`.
 ///
-/// The flag is `true` when the alpha channel was dropped, so the caller can say
-/// so rather than silently changing how a colour looks.
+/// The flag is `true` when a partial alpha was dropped, so the caller can say so
+/// rather than silently changing how a colour looks. A fully opaque `ff` loses
+/// nothing, and Zed writes it on every colour it names.
 fn color(raw: &str) -> Result<(Color, bool), String> {
     let digits = raw
         .trim()
@@ -987,7 +1320,7 @@ fn color(raw: &str) -> Result<(Color, bool), String> {
             .map(|color| (color, false))
             .map_err(|error| error.to_string()),
         8 => composite_rgb(raw)
-            .map(|color| (color, true))
+            .map(|color| (color, &digits[6..8] != "ff"))
             .ok_or_else(|| format!("expected a #rrggbb or #rrggbbaa colour, got {raw:?}")),
         _ => Err(format!("expected a #rrggbb colour, got {raw:?}")),
     }
@@ -1313,7 +1646,11 @@ mod tests {
         assert_eq!(color("#fff").unwrap().0.to_string(), "#ffffff");
         assert_eq!(color("#0A0B0C").unwrap().0.to_string(), "#0a0b0c");
         assert_eq!(color("#0a0b0cff").unwrap().0.to_string(), "#0a0b0c");
-        assert!(color("#0a0b0cff").unwrap().1, "alpha is reported");
+        assert!(
+            !color("#0a0b0cff").unwrap().1,
+            "an opaque alpha loses nothing"
+        );
+        assert!(color("#0a0b0c80").unwrap().1, "a partial alpha is reported");
         assert!(!color("#0a0b0c").unwrap().1);
         assert!(color("red").is_err());
         assert!(color("#12345").is_err());

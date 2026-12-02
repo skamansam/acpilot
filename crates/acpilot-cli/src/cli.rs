@@ -801,7 +801,8 @@ pub enum ExtCommand {
     ImportTheme {
         /// Path to a theme file, or to a theme folder. A `.tmTheme` plist, a VS Code JSON
         /// theme, and a Zed theme file all import. A folder imports its JSON and `.tmTheme`
-        /// files, and names the files it leaves alone.
+        /// files, except a file a theme names as its syntax document, and names the files it
+        /// leaves alone.
         #[arg(long, value_name = "PATH")]
         from: PathBuf,
         /// Namespaced theme id to import it as, for example `acpilot.hangar`.

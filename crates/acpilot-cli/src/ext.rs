@@ -182,8 +182,9 @@ pub struct ImportReport {
 /// format, not by its name: a `<` opens a TextMate plist and a `{` a JSON theme.
 /// A folder with a `package.json` is a VS Code package, read through its
 /// `contributes.themes`. Any other folder is a set of theme files, which is the
-/// shape of a Zed theme folder. Every JSON and `.tmTheme` file under it is
-/// imported by the format it declares.
+/// shape of a Zed theme folder. Except for a syntax document another theme
+/// names, every JSON and `.tmTheme` file under it imports by the format it
+/// declares.
 ///
 /// The files go to a temporary directory and are installed through the same
 /// path as any other extension. An imported theme is checksummed and can be
@@ -328,6 +329,7 @@ fn import_vscode_folder(
     })?;
     let entries = vscode_theme_entries(&text)?;
     let single = entries.len() == 1;
+    let declared: Vec<PathBuf> = entries.iter().map(|entry| from.join(&entry.path)).collect();
 
     let mut seen = BTreeSet::new();
     let mut themes = Vec::new();
@@ -366,17 +368,63 @@ fn import_vscode_folder(
         lines.extend(describe(&installed, &theme));
         themes.push(theme);
     }
+
+    let mut used: BTreeSet<PathBuf> = declared.iter().map(|path| resolved(path)).collect();
+    used.extend(named_syntax_files(&declared));
+    let (theme_files, other_files) = theme_files(from)?;
+    let skipped: Vec<PathBuf> = theme_files
+        .into_iter()
+        .chain(other_files)
+        .filter(|path| !is_package_json(path))
+        .filter(|path| !used.contains(&resolved(path)))
+        .collect();
+    lines.extend(package_skipped_lines(from, &skipped));
+
     Ok((themes, lines))
+}
+
+/// One warning per file a package folder holds and does not import.
+///
+/// A package names the themes it contributes, so a theme file it leaves out is
+/// an undeclared theme, not a broken import. Naming it is still worth a line: a
+/// theme that never installed cannot hide among the ones that did.
+fn package_skipped_lines(from: &Path, skipped: &[PathBuf]) -> Vec<String> {
+    skipped
+        .iter()
+        .map(|path| {
+            let name = path.strip_prefix(from).unwrap_or(path);
+            format!(
+                "warning: skipped {}: a VS Code package imports the files its `contributes.themes` names",
+                name.display()
+            )
+        })
+        .collect()
+}
+
+fn is_package_json(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
+}
+
+/// A path with `.` and symlinks resolved, when the file is there.
+///
+/// The walk and a syntax reference can spell the same file two ways. This
+/// compares what the file system says, not the strings.
+fn resolved(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// A folder of theme files, such as a Zed theme folder.
 ///
-/// There is no package to name the files, so every JSON and `.tmTheme` file
-/// under the folder is a theme, read by the format it declares. One file keeps
-/// the id the caller gave. Several are each installed under `<id>.<file name>`,
-/// because one extension id cannot name two themes. A collision is refused
-/// before anything is written. Every other file is named in a warning, so a
-/// theme that failed to import cannot hide among the ones that did.
+/// There is no package to name the files. Every JSON and `.tmTheme` file under
+/// the folder is a theme, read by the format it declares. One exception: a
+/// syntax document named by a theme in the same folder is part of that theme.
+/// It neither installs alone nor reads as skipped. One file
+/// keeps the id the caller gave. Several are each installed under
+/// `<id>.<file name>`, because one extension id cannot name two themes. A
+/// collision is refused before anything is written. Every other file is named in
+/// a warning, so a theme that failed to import cannot hide among the ones that
+/// did.
 fn import_theme_set(
     paths: &Paths,
     from: &Path,
@@ -389,6 +437,20 @@ fn import_theme_set(
             path: from.display().to_string(),
             message: "no theme files: a folder holds a `package.json` for a VS Code package, \
                       or JSON theme files of its own"
+                .to_owned(),
+        });
+    }
+
+    let named = named_syntax_files(&files);
+    let files: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|file| !named.contains(&resolved(file)))
+        .collect();
+    if files.is_empty() {
+        return Err(ExtensionError::Import {
+            path: from.display().to_string(),
+            message: "no theme files: every file in this folder is another theme's syntax \
+                      document"
                 .to_owned(),
         });
     }
@@ -442,6 +504,34 @@ fn skipped_lines(from: &Path, skipped: &[PathBuf]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// The syntax files a theme names, resolved.
+///
+/// VS Code lets `tokenColors` name a `.tmTheme` file, and a folder import can
+/// meet that file on its own walk. It is part of the theme that named it, not a
+/// second theme: it holds grammar scopes and no interface colours. A chain the
+/// importer would refuse names nothing here, because importing the theme that
+/// names it reports that failure.
+fn named_syntax_files(themes: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let mut named = BTreeSet::new();
+    for theme in themes {
+        let Ok(text) = fs::read_to_string(theme) else {
+            continue;
+        };
+        if !matches!(theme_format(&text), Ok(Some(ThemeFormat::VsCode))) {
+            continue;
+        }
+        let Ok(Some(chain)) = syntax_chain(theme, &text) else {
+            continue;
+        };
+        named.extend(
+            chain
+                .into_iter()
+                .filter_map(|(path, _)| fs::canonicalize(path).ok()),
+        );
+    }
+    named
 }
 
 /// Every theme file under a folder, in path order, and every file it leaves out.
@@ -525,14 +615,26 @@ const MAX_SYNTAX_FILES: usize = 8;
 /// out of its folder still imports its interface colours, and the importer says
 /// what was inherited. A chain that loops or nests too deeply is refused by
 /// name. No file is missing there, and importing half a theme would be a silent
-/// surprise.
+/// surprise. The walk itself lives in `syntax_chain`.
 fn read_syntax_file(theme_path: &Path, text: &str) -> Result<Option<String>, ExtensionError> {
+    Ok(syntax_chain(theme_path, text)?.and_then(|mut chain| chain.pop().map(|(_, text)| text)))
+}
+
+/// The syntax files a theme names, in order, with the text of each.
+///
+/// A folder import needs the paths to tell a syntax file from a theme of its
+/// own. The reader needs only the last one's text.
+fn syntax_chain(
+    theme_path: &Path,
+    text: &str,
+) -> Result<Option<Vec<(PathBuf, String)>>, ExtensionError> {
     let Some(reference) = token_colors_reference(text)? else {
         return Ok(None);
     };
     let mut directory = theme_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut reference = reference;
     let mut seen = BTreeSet::new();
+    let mut chain = Vec::new();
 
     for _ in 0..MAX_SYNTAX_FILES {
         validate_contribution_path(&reference)?;
@@ -546,8 +648,10 @@ fn read_syntax_file(theme_path: &Path, text: &str) -> Result<Option<String>, Ext
         let Ok(text) = fs::read_to_string(&path) else {
             return Ok(None);
         };
-        let Some(next) = syntax_reference(&text) else {
-            return Ok(Some(text));
+        let next = syntax_reference(&text);
+        chain.push((path.clone(), text));
+        let Some(next) = next else {
+            return Ok(Some(chain));
         };
         directory = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         reference = next;

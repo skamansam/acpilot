@@ -2239,6 +2239,15 @@ v0.1 (D18).
     `a_folder_imports_tmtheme_files_beside_json_themes`,
     `a_folder_reports_the_files_it_does_not_import`, and
     `a_zed_light_variant_paints_a_light_background`.
+    **Progress (2026-12-02, syntax and undeclared files):** a `.tmTheme` that a JSON theme in the
+    same folder names as its syntax document is part of that theme, not a second one; it neither
+    installs alone nor reads as skipped. A VS Code package names the theme files it does not
+    declare, after the same exclusion, and `package.json` is not one of them. A folder with a
+    theme file that does not parse fails before any of its themes install, which the CLI test
+    `a_folder_with_a_broken_theme_installs_none_of_the_others` proves against an empty store.
+    Tests: the CLI's `a_folder_does_not_import_a_file_another_theme_names_as_syntax`,
+    `a_package_reports_the_theme_files_it_does_not_declare`, and
+    `a_folder_with_a_broken_theme_installs_none_of_the_others`.
     **Closed 2026-12-02:** a theme file from TextMate, VS Code or Zed imports, including a
     folder of JSON and `.tmTheme` files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
     extension, which stays future work under ADR 0003. That is Zed's marketplace server with

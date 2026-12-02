@@ -759,6 +759,11 @@ fn import_theme_follows_a_syntax_file_beside_the_theme() {
         "{}",
         text(&imported)
     );
+    assert!(
+        !text(&imported).contains("skipped"),
+        "the syntax file is part of the theme it serves: {}",
+        text(&imported)
+    );
 
     let theme = fs::read_to_string(store.path().join("user.hangar-syntax/1.0.0/theme.toml"))
         .expect("the theme is installed");
@@ -846,6 +851,45 @@ fn import_theme_refuses_a_loop_of_syntax_files() {
     assert!(
         !store.path().join("user.hangar-nested").exists(),
         "nothing is installed when the chain does not resolve"
+    );
+}
+
+#[test]
+fn a_package_reports_the_theme_files_it_does_not_declare() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", SYNTAX_PACKAGE);
+    source.write("themes/night.json", SYNTAX_THEME);
+    source.write("themes/night-syntax.tmTheme", TMTHEME);
+    source.write("themes/day.json", PACKAGE_DAY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-syntax",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains(
+            "warning: skipped themes/day.json: a VS Code package imports the files its \
+             `contributes.themes` names"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("night-syntax.tmTheme"), "{out}");
+    assert!(!out.contains("package.json"), "{out}");
+    assert!(
+        !store.path().join("user.hangar-syntax.day").exists(),
+        "an undeclared theme does not install: {out}"
     );
 }
 
@@ -1180,6 +1224,46 @@ fn a_folder_imports_tmtheme_files_beside_json_themes() {
 }
 
 #[test]
+fn a_folder_does_not_import_a_file_another_theme_names_as_syntax() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("night.json", SYNTAX_THEME);
+    source.write("night-syntax.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(!out.contains("skipped"), "{out}");
+    assert!(
+        !store.path().join("user.hangar.night").exists(),
+        "the syntax file is part of the theme that named it: {out}"
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the named file's syntax colours are in the one theme: {theme}"
+    );
+}
+
+#[test]
 fn a_folder_reports_the_files_it_does_not_import() {
     let store = TempDir::new();
     let config = TempDir::new();
@@ -1239,6 +1323,42 @@ fn a_folder_with_one_theme_file_keeps_the_id_it_was_given() {
         text(&imported)
     );
     assert!(store.path().join("user.hangar/1.0.0/theme.toml").is_file());
+}
+
+#[test]
+fn a_folder_with_a_broken_theme_installs_none_of_the_others() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("a-good.json", ZED_NIGHT_FILE);
+    source.write(
+        "z-broken.json",
+        "{ \"name\": \"Broken\", \"colors\": { \"editor.background\": ",
+    );
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("z-broken.json"),
+        "the file that did not parse is named: {}",
+        text(&refused)
+    );
+    let installed = fs::read_dir(store.path()).expect("read the store").count();
+    assert_eq!(
+        installed, 0,
+        "a folder installs all of its themes or none of them"
+    );
 }
 
 #[test]

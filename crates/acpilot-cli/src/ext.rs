@@ -178,10 +178,12 @@ pub struct ImportReport {
 
 /// Convert a theme from another editor into a theme extension and install it.
 ///
-/// The path may be one theme file or a VS Code theme folder. A file is read by
-/// its own format, not by its name: a `<` opens a TextMate plist and a `{` a VS
-/// Code JSON theme. A folder is read through the `package.json` it carries,
-/// whose `contributes.themes` names one or more JSON files to import.
+/// The path may be one theme file or a folder. A file is read by its own
+/// format, not by its name: a `<` opens a TextMate plist and a `{` a JSON theme.
+/// A folder with a `package.json` is a VS Code package, read through its
+/// `contributes.themes`. Any other folder is a set of theme files, which is the
+/// shape of a Zed theme folder. Every JSON file under it is imported by the
+/// format it declares.
 ///
 /// The files go to a temporary directory and are installed through the same
 /// path as any other extension. An imported theme is checksummed and can be
@@ -194,7 +196,11 @@ pub fn import_theme(
     activate: Option<&str>,
 ) -> Result<ImportReport, ExtensionError> {
     let (themes, mut lines) = if from.is_dir() {
-        import_theme_folder(paths, from, id, version)?
+        if from.join("package.json").is_file() {
+            import_vscode_folder(paths, from, id, version)?
+        } else {
+            import_theme_set(paths, from, id, version)?
+        }
     } else {
         import_theme_file(paths, from, id, version)?
     };
@@ -226,16 +232,27 @@ pub fn import_theme(
     Ok(ImportReport { ids, lines })
 }
 
-/// One theme file, read by the format its own text declares.
-///
-/// A Zed family can hold more than one variant, so this returns every theme
-/// the file produced rather than one.
+/// One theme file, converted and installed.
 fn import_theme_file(
     paths: &Paths,
     from: &Path,
     id: &str,
     version: &str,
 ) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
+    let imported = convert_file(from, id, version)?;
+    install_all(paths, &imported)
+}
+
+/// Convert one theme file without installing it.
+///
+/// A Zed family can hold more than one variant, so this returns every theme
+/// the file produced rather than one. The caller installs them together with
+/// the rest of a folder.
+fn convert_file(
+    from: &Path,
+    id: &str,
+    version: &str,
+) -> Result<Vec<ImportedTheme>, ExtensionError> {
     let text = fs::read_to_string(from).map_err(|source| ExtensionError::Io {
         path: from.display().to_string(),
         source,
@@ -273,7 +290,7 @@ fn import_theme_file(
             });
         }
     };
-    install_all(paths, &imported)
+    Ok(imported)
 }
 
 /// Install every theme one source produced, in order.
@@ -298,7 +315,7 @@ fn install_all(
 ///
 /// Each file is converted with the `uiTheme` the package names for it, so a
 /// theme that omits its own `type` still lands on the right built-in.
-fn import_theme_folder(
+fn import_vscode_folder(
     paths: &Paths,
     from: &Path,
     id: &str,
@@ -350,6 +367,104 @@ fn import_theme_folder(
         themes.push(theme);
     }
     Ok((themes, lines))
+}
+
+/// A folder of theme files, such as a Zed theme folder.
+///
+/// There is no package to name the files, so every JSON file under the folder
+/// is a theme, read by the format it declares. One file keeps the id the caller
+/// gave. Several are each installed under `<id>.<file name>`, because one
+/// extension id cannot name two themes. A collision is refused before anything
+/// is written.
+fn import_theme_set(
+    paths: &Paths,
+    from: &Path,
+    id: &str,
+    version: &str,
+) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
+    let files = theme_files(from)?;
+    if files.is_empty() {
+        return Err(ExtensionError::Import {
+            path: from.display().to_string(),
+            message: "no theme files: a folder holds a `package.json` for a VS Code package, \
+                      or JSON theme files of its own"
+                .to_owned(),
+        });
+    }
+    let single = files.len() == 1;
+
+    let mut themes = Vec::new();
+    for file in &files {
+        let theme_id = if single {
+            id.to_owned()
+        } else {
+            let stem = file
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default();
+            format!("{id}.{}", id_segment(stem))
+        };
+        themes.extend(convert_file(file, &theme_id, version)?);
+    }
+
+    let mut seen = BTreeSet::new();
+    for theme in &themes {
+        if !seen.insert(theme.id.clone()) {
+            return Err(ExtensionError::Import {
+                path: from.display().to_string(),
+                message: format!(
+                    "two themes in this folder both want the id {}; rename the files or import \
+                     them one at a time",
+                    theme.id
+                ),
+            });
+        }
+    }
+    install_all(paths, &themes)
+}
+
+/// Every theme file under a folder, in path order.
+///
+/// Only real directories are walked, so a link that points back up the tree
+/// cannot make this read forever. `package.json` is skipped by name: it
+/// describes a package, and is not a theme even when it sits beside one.
+fn theme_files(from: &Path) -> Result<Vec<PathBuf>, ExtensionError> {
+    let mut files = Vec::new();
+    collect_theme_files(from, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+fn collect_theme_files(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), ExtensionError> {
+    let entries = fs::read_dir(directory).map_err(|source| ExtensionError::Io {
+        path: directory.display().to_string(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| ExtensionError::Io {
+            path: directory.display().to_string(),
+            source,
+        })?;
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|source| ExtensionError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        if file_type.is_dir() {
+            collect_theme_files(&path, files)?;
+            continue;
+        }
+        let is_json = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
+        let is_package = path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("package.json"));
+        if file_type.is_file() && is_json && !is_package {
+            files.push(path);
+        }
+    }
+    Ok(())
 }
 
 /// How many syntax files one theme may name in a chain.

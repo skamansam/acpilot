@@ -2221,8 +2221,22 @@ v0.1 (D18).
     `a_zed_document_with_no_themes_is_refused`, `two_zed_variants_with_one_name_are_refused`,
     `a_document_is_read_as_the_format_it_is`, the CLI's
     `import_theme_installs_every_variant_of_a_zed_family` and
-    `a_named_syntax_files_colour_reaches_the_tui`. **Open:** every code-bearing extension, which
-    stays future work under ADR 0003.
+    `a_named_syntax_files_colour_reaches_the_tui`.
+    **Progress (2026-12-02, theme folders):** a folder with no `package.json` is a set of theme
+    files, so a Zed `themes/` directory imports in one command. Every JSON file under it is read
+    by its own format. One file keeps the given id. Several install under `<id>.<file name>`,
+    and a collision is refused before anything is written. The walk skips `package.json` and
+    does not follow a linked directory, so it cannot loop. A pty test imports a Zed family,
+    names one variant in a profile's `config.toml`, and finds that variant's accent on screen.
+    The built-in accent is asserted absent, so a silent fallback cannot pass. Tests: the CLI's
+    `import_theme_installs_every_theme_in_a_folder`,
+    `a_folder_with_one_theme_file_keeps_the_id_it_was_given`,
+    `a_folder_with_no_theme_files_is_refused`, and `a_zed_variants_accent_reaches_the_tui`.
+    **Closed 2026-12-02:** a theme file from TextMate, VS Code or Zed imports, including a
+    folder of files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
+    extension, which stays future work under ADR 0003. That is Zed's marketplace server with
+    WASM code extensions and VS Code's node extensions. The curated list still carries themes
+    only.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

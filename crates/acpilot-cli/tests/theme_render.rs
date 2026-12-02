@@ -185,6 +185,86 @@ fn a_named_syntax_files_colour_reaches_the_tui() {
     );
 }
 
+/// A Zed family whose dark variant has an accent of its own.
+///
+/// The light variant is present so the family installs under `<id>.<name>`, as
+/// a real Zed file does. The test names the dark variant in the profile.
+const ZED_FAMILY_THEME: &str = r##"{
+  "$schema": "zed.dev/schema/themes/v0.2.0.json",
+  "name": "Hangar Zed",
+  "author": "A test",
+  "themes": [
+    {
+      "name": "Hangar Zed Night",
+      "appearance": "dark",
+      "style": {
+        "background": "#101820ff",
+        "text": "#e6edf3ff",
+        "accent": "#00ff88ff",
+        "syntax": { "keyword": { "color": "#ff7b72ff" } }
+      }
+    },
+    {
+      "name": "Hangar Zed Day",
+      "appearance": "light",
+      "style": {
+        "background": "#fbf7efff",
+        "text": "#1a2333ff",
+        "accent": "#9a3412ff"
+      }
+    }
+  ]
+}"##;
+
+#[test]
+fn a_zed_variants_accent_reaches_the_tui() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let home = directory.path().join("home");
+    let workspace = directory.path().join("workspace");
+    fs::create_dir_all(&workspace).expect("workspace");
+
+    let source = directory.path().join("hangar-zed.json");
+    fs::write(&source, ZED_FAMILY_THEME).expect("theme");
+
+    let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(["ext", "import-theme", "--from"])
+        .arg(&source)
+        .args(["--id", "user.hangar-zed", "--activate", "default"])
+        .env("ACPILOT_HOME", &home)
+        .env_remove("ACPILOT_PROFILE")
+        .output()
+        .expect("run the import");
+    assert!(
+        imported.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&imported.stdout),
+        String::from_utf8_lossy(&imported.stderr)
+    );
+
+    // A family of two installs under `<id>.<name>`, so the dark half is named
+    // in full. The profile directory comes from the import's activation.
+    let profile = home.join("profiles/default");
+    fs::create_dir_all(&profile).expect("profile");
+    fs::write(
+        profile.join("config.toml"),
+        "[preferences]\ntheme = \"user.hangar-zed.hangar-zed-night\"\n",
+    )
+    .expect("config");
+
+    let seen = launch(&home, &workspace, None, "Acpilot");
+    let screen = String::from_utf8_lossy(&seen);
+    assert!(
+        screen.contains(ACCENT),
+        "the Zed variant's accent was never drawn; the screen was:\n{}",
+        screen.escape_debug()
+    );
+    assert!(
+        !screen.contains(BUILT_IN_ACCENT),
+        "the launch fell back to the built-in theme; the screen was:\n{}",
+        screen.escape_debug()
+    );
+}
+
 /// Run `acpilot tui` on a pty and return what the screen was sent.
 ///
 /// `file` is opened in the editor, which is how a syntax colour reaches the

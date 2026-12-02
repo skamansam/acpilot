@@ -799,7 +799,8 @@ pub enum ExtCommand {
     },
     /// Import a theme from another editor and install it.
     ImportTheme {
-        /// Path to a `.tmTheme` plist, a VS Code JSON theme or theme folder, or a Zed theme file.
+        /// Path to a theme file, or to a theme folder. A `.tmTheme` plist, a VS Code JSON
+        /// theme, and a Zed theme file all import.
         #[arg(long, value_name = "PATH")]
         from: PathBuf,
         /// Namespaced theme id to import it as, for example `acpilot.hangar`.

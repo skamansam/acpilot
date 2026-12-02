@@ -46,9 +46,10 @@ same check either way.
   --from Dracula.tmTheme --id you.dracula` converts a plist, `--from
   Night-Owl-color-theme.json` converts a VS Code JSON theme, and `--from
   one.json` converts a Zed theme family. Every variant installs, so a dark and a
-  light half arrive as `<id>.<name>`. All of them inherit everything they do not
-  define from the built-in theme with the same appearance, and report any pair
-  below WCAG AA.
+  light half arrive as `<id>.<name>`. A `themes/` folder imports in one command,
+  with each file under `<id>.<file name>`. All of them inherit everything they do
+  not define from the built-in theme with the same appearance, and report any
+  pair below WCAG AA.
 - **Zed and VS Code extensions are future work.** Zed's marketplace serves
   extensions and runs code extensions as WASM with a host API. VS Code's are
   node. A theme file is data, which is why it imports today. A code extension

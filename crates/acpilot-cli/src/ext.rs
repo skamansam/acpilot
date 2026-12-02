@@ -182,8 +182,8 @@ pub struct ImportReport {
 /// format, not by its name: a `<` opens a TextMate plist and a `{` a JSON theme.
 /// A folder with a `package.json` is a VS Code package, read through its
 /// `contributes.themes`. Any other folder is a set of theme files, which is the
-/// shape of a Zed theme folder. Every JSON file under it is imported by the
-/// format it declares.
+/// shape of a Zed theme folder. Every JSON and `.tmTheme` file under it is
+/// imported by the format it declares.
 ///
 /// The files go to a temporary directory and are installed through the same
 /// path as any other extension. An imported theme is checksummed and can be
@@ -371,18 +371,19 @@ fn import_vscode_folder(
 
 /// A folder of theme files, such as a Zed theme folder.
 ///
-/// There is no package to name the files, so every JSON file under the folder
-/// is a theme, read by the format it declares. One file keeps the id the caller
-/// gave. Several are each installed under `<id>.<file name>`, because one
-/// extension id cannot name two themes. A collision is refused before anything
-/// is written.
+/// There is no package to name the files, so every JSON and `.tmTheme` file
+/// under the folder is a theme, read by the format it declares. One file keeps
+/// the id the caller gave. Several are each installed under `<id>.<file name>`,
+/// because one extension id cannot name two themes. A collision is refused
+/// before anything is written. Every other file is named in a warning, so a
+/// theme that failed to import cannot hide among the ones that did.
 fn import_theme_set(
     paths: &Paths,
     from: &Path,
     id: &str,
     version: &str,
 ) -> Result<(Vec<ImportedTheme>, Vec<String>), ExtensionError> {
-    let files = theme_files(from)?;
+    let (files, skipped) = theme_files(from)?;
     if files.is_empty() {
         return Err(ExtensionError::Import {
             path: from.display().to_string(),
@@ -420,22 +421,50 @@ fn import_theme_set(
             });
         }
     }
-    install_all(paths, &themes)
+    let (themes, mut lines) = install_all(paths, &themes)?;
+    lines.extend(skipped_lines(from, &skipped));
+    Ok((themes, lines))
 }
 
-/// Every theme file under a folder, in path order.
+/// One warning per file a folder import left out.
+///
+/// A silent skip reads as a theme that never imported. The path is shown
+/// relative to the folder, because the absolute prefix would repeat on every
+/// line and hide the part that differs.
+fn skipped_lines(from: &Path, skipped: &[PathBuf]) -> Vec<String> {
+    skipped
+        .iter()
+        .map(|path| {
+            let name = path.strip_prefix(from).unwrap_or(path);
+            format!(
+                "warning: skipped {}: a folder imports JSON and .tmTheme theme files",
+                name.display()
+            )
+        })
+        .collect()
+}
+
+/// Every theme file under a folder, in path order, and every file it leaves out.
 ///
 /// Only real directories are walked, so a link that points back up the tree
 /// cannot make this read forever. `package.json` is skipped by name: it
-/// describes a package, and is not a theme even when it sits beside one.
-fn theme_files(from: &Path) -> Result<Vec<PathBuf>, ExtensionError> {
-    let mut files = Vec::new();
-    collect_theme_files(from, &mut files)?;
-    files.sort();
-    Ok(files)
+/// describes a package, and is not a theme even when it sits beside one. A
+/// hidden entry is editor state or repository bookkeeping, so it is neither read
+/// nor reported.
+fn theme_files(from: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), ExtensionError> {
+    let mut themes = Vec::new();
+    let mut skipped = Vec::new();
+    collect_theme_files(from, &mut themes, &mut skipped)?;
+    themes.sort();
+    skipped.sort();
+    Ok((themes, skipped))
 }
 
-fn collect_theme_files(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), ExtensionError> {
+fn collect_theme_files(
+    directory: &Path,
+    themes: &mut Vec<PathBuf>,
+    skipped: &mut Vec<PathBuf>,
+) -> Result<(), ExtensionError> {
     let entries = fs::read_dir(directory).map_err(|source| ExtensionError::Io {
         path: directory.display().to_string(),
         source,
@@ -446,22 +475,33 @@ fn collect_theme_files(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(),
             source,
         })?;
         let path = entry.path();
+        let hidden = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+        if hidden {
+            continue;
+        }
         let file_type = entry.file_type().map_err(|source| ExtensionError::Io {
             path: path.display().to_string(),
             source,
         })?;
         if file_type.is_dir() {
-            collect_theme_files(&path, files)?;
+            collect_theme_files(&path, themes, skipped)?;
             continue;
         }
-        let is_json = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
+        if !file_type.is_file() {
+            continue;
+        }
+        let is_theme = path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("json") || extension.eq_ignore_ascii_case("tmtheme")
+        });
         let is_package = path
             .file_name()
             .is_some_and(|name| name.eq_ignore_ascii_case("package.json"));
-        if file_type.is_file() && is_json && !is_package {
-            files.push(path);
+        if is_theme && !is_package {
+            themes.push(path);
+        } else {
+            skipped.push(path);
         }
     }
     Ok(())

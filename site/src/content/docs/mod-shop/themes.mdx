@@ -123,11 +123,15 @@ a lowercase id segment, so "Hangar Night" under `you.hangar` is
 `you.hangar.hangar-night`. A path that leaves the folder is refused before a file
 is opened. Two themes with the same label are refused before anything is written.
 
-A folder without a `package.json` is a set of theme files. Every JSON file under
-it imports by its own format. A folder with one file keeps the id the command was
-given. A folder with several installs each under `<id>.<file name>`, and a
-collision is refused before anything is written. Zed keeps its themes in
-`themes/*.json`, so pointing the command at that folder imports the whole set.
+A folder without a `package.json` is a set of theme files. Every JSON and
+`.tmTheme` file under it imports by its own format. A folder with one file keeps
+the id the command was given. A folder with several installs each under
+`<id>.<file name>`, and a collision is refused before anything is written. Zed
+keeps its themes in `themes/*.json`, so pointing the command at that folder
+imports the whole set. Every other file it leaves alone is named in a warning.
+The warning shows the path relative to the folder, so a README beside the themes
+cannot read as a theme that failed. A hidden file or folder is neither read nor
+reported, which keeps `.git` out of the list.
 
 The TextMate reader handles the plist types (dict, array, string, number, and no
 external entities). It maps the global background, foreground, caret, gutter and

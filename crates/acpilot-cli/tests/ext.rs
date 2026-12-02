@@ -1139,6 +1139,81 @@ fn import_theme_installs_every_theme_in_a_folder() {
 }
 
 #[test]
+fn a_folder_imports_tmtheme_files_beside_json_themes() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("night.json", ZED_NIGHT_FILE);
+    source.write("hangar.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar.hangar/1.0.0/theme.toml"))
+        .expect("the TextMate file is installed");
+    assert!(
+        theme.contains("extends = \"acpilot.night-flight\""),
+        "{theme}"
+    );
+}
+
+#[test]
+fn a_folder_reports_the_files_it_does_not_import() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", ZED_NIGHT_FILE);
+    source.write("README.md", "# Hangar\n");
+    source.write(".hidden.json", ZED_NIGHT_FILE);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("warning: skipped README.md: a folder imports JSON and .tmTheme theme files"),
+        "{out}"
+    );
+    assert!(!out.contains(".hidden.json"), "{out}");
+    assert!(
+        store.path().join("user.hangar/1.0.0/theme.toml").is_file(),
+        "the hidden file was not counted as a second theme: {out}"
+    );
+}
+
+#[test]
 fn a_folder_with_one_theme_file_keeps_the_id_it_was_given() {
     let store = TempDir::new();
     let config = TempDir::new();

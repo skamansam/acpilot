@@ -2225,15 +2225,22 @@ v0.1 (D18).
     **Progress (2026-12-02, theme folders):** a folder with no `package.json` is a set of theme
     files, so a Zed `themes/` directory imports in one command. Every JSON file under it is read
     by its own format. One file keeps the given id. Several install under `<id>.<file name>`,
-    and a collision is refused before anything is written. The walk skips `package.json` and
-    does not follow a linked directory, so it cannot loop. A pty test imports a Zed family,
+    and a collision is refused before anything is written. The walk skips `package.json`, a
+    hidden entry and a linked directory, so it cannot loop. A pty test imports a Zed family,
     names one variant in a profile's `config.toml`, and finds that variant's accent on screen.
     The built-in accent is asserted absent, so a silent fallback cannot pass. Tests: the CLI's
     `import_theme_installs_every_theme_in_a_folder`,
     `a_folder_with_one_theme_file_keeps_the_id_it_was_given`,
     `a_folder_with_no_theme_files_is_refused`, and `a_zed_variants_accent_reaches_the_tui`.
+    **Progress (2026-12-02, folder formats):** a folder import reads TextMate `.tmTheme` files
+    beside JSON themes, each by its own format. Every other file it leaves alone is named in a
+    warning, with its path relative to the folder. A hidden entry is neither read nor reported.
+    A Zed family's light variant paints its own panel background on a pty. Tests: the CLI's
+    `a_folder_imports_tmtheme_files_beside_json_themes`,
+    `a_folder_reports_the_files_it_does_not_import`, and
+    `a_zed_light_variant_paints_a_light_background`.
     **Closed 2026-12-02:** a theme file from TextMate, VS Code or Zed imports, including a
-    folder of files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
+    folder of JSON and `.tmTheme` files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
     extension, which stays future work under ADR 0003. That is Zed's marketplace server with
     WASM code extensions and VS Code's node extensions. The curated list still carries themes
     only.

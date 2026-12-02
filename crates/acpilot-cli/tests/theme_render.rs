@@ -34,6 +34,14 @@ const BUILT_IN_ACCENT: &str = "38;2;247;198;92";
 const KEYWORD: &str = "38;2;0;255;136";
 /// The imported theme's border colour, which proves its interface table drew.
 const IMPORTED_BORDER: &str = "38;2;255;0;102";
+/// `#dbe9ff` as a truecolour background.
+///
+/// The editor paints its caret line with the theme's panel background. That is
+/// the surface a client can colour itself. The window behind it belongs to the
+/// terminal.
+const LIGHT_PANEL: &str = "48;2;219;233;255";
+/// The built-in paper panel, which the imported light variant must replace.
+const BUILT_IN_LIGHT_PANEL: &str = "48;2;236;229;213";
 
 const PACKAGE: &str = r##"{
   "name": "hangar-themes",
@@ -208,8 +216,9 @@ const ZED_FAMILY_THEME: &str = r##"{
       "name": "Hangar Zed Day",
       "appearance": "light",
       "style": {
-        "background": "#fbf7efff",
+        "background": "#eaf2ffff",
         "text": "#1a2333ff",
+        "panel.background": "#dbe9ffff",
         "accent": "#9a3412ff"
       }
     }
@@ -261,6 +270,58 @@ fn a_zed_variants_accent_reaches_the_tui() {
     assert!(
         !screen.contains(BUILT_IN_ACCENT),
         "the launch fell back to the built-in theme; the screen was:\n{}",
+        screen.escape_debug()
+    );
+}
+
+#[test]
+fn a_zed_light_variant_paints_a_light_background() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let home = directory.path().join("home");
+    let workspace = directory.path().join("workspace");
+    fs::create_dir_all(&workspace).expect("workspace");
+
+    let source = directory.path().join("hangar-zed.json");
+    fs::write(&source, ZED_FAMILY_THEME).expect("theme");
+
+    let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(["ext", "import-theme", "--from"])
+        .arg(&source)
+        .args(["--id", "user.hangar-zed", "--activate", "default"])
+        .env("ACPILOT_HOME", &home)
+        .env_remove("ACPILOT_PROFILE")
+        .output()
+        .expect("run the import");
+    assert!(
+        imported.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&imported.stdout),
+        String::from_utf8_lossy(&imported.stderr)
+    );
+
+    let profile = home.join("profiles/default");
+    fs::create_dir_all(&profile).expect("profile");
+    fs::write(
+        profile.join("config.toml"),
+        "[preferences]\ntheme = \"user.hangar-zed.hangar-zed-day\"\n",
+    )
+    .expect("config");
+
+    // A file has to be open for the editor to draw a caret line, and that row is
+    // the one the theme's panel background fills.
+    let file = workspace.join("main.rs");
+    fs::write(&file, "fn main() {\n    // a note\n    let value = 1;\n}\n").expect("source");
+
+    let seen = launch(&home, &workspace, Some(&file), "// a note");
+    let screen = String::from_utf8_lossy(&seen);
+    assert!(
+        screen.contains(LIGHT_PANEL),
+        "the light variant's panel background was never drawn; the screen was:\n{}",
+        screen.escape_debug()
+    );
+    assert!(
+        !screen.contains(BUILT_IN_LIGHT_PANEL),
+        "the launch fell back to the built-in light theme; the screen was:\n{}",
         screen.escape_debug()
     );
 }

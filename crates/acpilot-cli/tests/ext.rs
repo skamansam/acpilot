@@ -716,6 +716,58 @@ const PACKAGE_DAY: &str = r##"{
   "colors": { "editor.background": "#fbf7ef", "focusBorder": "#9a3412" }
 }"##;
 
+const SYNTAX_PACKAGE: &str = r##"{
+  "name": "hangar-syntax-themes",
+  "contributes": {
+    "themes": [
+      { "label": "Hangar Syntax", "uiTheme": "vs-dark", "path": "./themes/night.json" }
+    ],
+  },
+}"##;
+
+const SYNTAX_THEME: &str = r##"{
+  // The rules live beside the theme, under a path the theme names.
+  "name": "Hangar Syntax",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" },
+  "tokenColors": "./night-syntax.tmTheme"
+}"##;
+
+#[test]
+fn import_theme_follows_a_syntax_file_beside_the_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", SYNTAX_PACKAGE);
+    source.write("themes/night.json", SYNTAX_THEME);
+    source.write("themes/night-syntax.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-syntax",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        !text(&imported).contains("could not be read"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-syntax/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the comment colour from the file the theme names: {theme}"
+    );
+}
+
 #[test]
 fn import_theme_installs_every_theme_a_folder_contributes() {
     let store = TempDir::new();

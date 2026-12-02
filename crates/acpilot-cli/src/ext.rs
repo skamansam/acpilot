@@ -16,10 +16,11 @@ use acpilot_extensions::activation::{
     ACTIVATION_FILE, ProfileExtensions, config_root, profile_dir_in,
 };
 use acpilot_extensions::error::ExtensionError;
-use acpilot_extensions::manifest::validate_segment;
+use acpilot_extensions::manifest::{validate_contribution_path, validate_segment};
 use acpilot_extensions::store::{Store, StoreStatus, StoredExtension};
 use acpilot_extensions::theme_import::{
-    ImportedTheme, from_tmtheme, from_vscode, from_vscode_with_hint, vscode_theme_entries,
+    ImportedTheme, VscodeSources, from_tmtheme, from_vscode_with_sources, token_colors_reference,
+    vscode_theme_entries,
 };
 
 /// Where the store and profiles live for one command.
@@ -243,7 +244,18 @@ fn import_theme_file(
         .next()
     {
         Some('<') => from_tmtheme(id, version, &text)?,
-        Some('{') => from_vscode(id, version, &text)?,
+        Some('{') => {
+            let syntax = read_syntax_file(from, &text)?;
+            from_vscode_with_sources(
+                id,
+                version,
+                &text,
+                VscodeSources {
+                    ui_theme: None,
+                    syntax: syntax.as_deref(),
+                },
+            )?
+        }
         _ => {
             return Err(ExtensionError::Import {
                 path: from.display().to_string(),
@@ -302,12 +314,38 @@ fn import_theme_folder(
             path: theme_path.display().to_string(),
             source,
         })?;
-        let theme = from_vscode_with_hint(&theme_id, version, &text, entry.ui_theme.as_deref())?;
+        let syntax = read_syntax_file(&theme_path, &text)?;
+        let theme = from_vscode_with_sources(
+            &theme_id,
+            version,
+            &text,
+            VscodeSources {
+                ui_theme: entry.ui_theme.as_deref(),
+                syntax: syntax.as_deref(),
+            },
+        )?;
         let installed = install_theme(paths, &theme)?;
         lines.extend(describe(&installed, &theme));
         themes.push(theme);
     }
     Ok((themes, lines))
+}
+
+/// The syntax document a VS Code theme names, read beside the theme file.
+///
+/// VS Code lets `tokenColors` be the rules themselves or the path of a file
+/// that holds them. The path is resolved against the theme file's own directory.
+/// A path that leaves that directory is refused, because a theme naming
+/// `../../id_rsa` is not asking for its syntax colours. A file that is named
+/// and absent comes back as `None`. A theme copied out of its folder still
+/// imports its interface colours, and the importer says what was inherited.
+fn read_syntax_file(theme_path: &Path, text: &str) -> Result<Option<String>, ExtensionError> {
+    let Some(reference) = token_colors_reference(text)? else {
+        return Ok(None);
+    };
+    validate_contribution_path(&reference)?;
+    let directory = theme_path.parent().unwrap_or(Path::new("."));
+    Ok(fs::read_to_string(directory.join(&reference)).ok())
 }
 
 /// Write one converted theme into the store.

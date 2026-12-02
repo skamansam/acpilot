@@ -143,9 +143,11 @@ Everything the file does not define is inherited from the built-in with the same
 appearance, so a minimal theme still works.
 
 It is honest about the edges. Eight-digit colours lose their alpha, and the
-importer says so. Unknown scopes are ignored. A `tokenColors` that names another
-file comes back as a warning and is not followed. Any pair below WCAG AA is
-printed as a warning with both tokens and the ratio. The result is an ordinary
+importer says so. Unknown scopes are ignored. A `tokenColors` may name a file
+instead of listing the rules. The importer reads that file beside the theme, as
+a TextMate plist or as JSON. Its rules are mapped the same way. A named file
+that is not there leaves the syntax inherited and comes back as a warning. Any
+pair below WCAG AA is printed as a warning with both tokens and the ratio. The result is an ordinary
 extension: stored, checksummed, and blockable like any other. That is why the id
 must be namespaced, and why `acpilot.night-flight` itself cannot be replaced.
 

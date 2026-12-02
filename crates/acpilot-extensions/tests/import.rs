@@ -12,7 +12,8 @@ use acpilot_extensions::loader::load_dir;
 use acpilot_extensions::manifest::Manifest;
 use acpilot_extensions::theme::{SyntaxToken, Theme, UiToken};
 use acpilot_extensions::theme_import::{
-    from_tmtheme, from_vscode, from_vscode_with_hint, vscode_theme_entries,
+    VscodeSources, from_tmtheme, from_vscode, from_vscode_with_hint, from_vscode_with_sources,
+    token_colors_reference, vscode_theme_entries,
 };
 use acpilot_extensions::{Registry, ThemeAppearance};
 
@@ -426,12 +427,127 @@ fn a_vs_code_theme_naming_a_file_for_token_colors_inherits_syntax() {
         imported
             .warnings
             .iter()
-            .any(|warning| warning.contains("does not follow")),
+            .any(|warning| warning.contains("could not be read")
+                && warning.contains("base-color-theme.json")),
         "{:?}",
         imported.warnings
     );
     let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
     assert!(parsed.syntax.is_empty());
+}
+
+const NAMED_SYNTAX: &str = r##"{
+  // A syntax list that a theme names instead of carrying.
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#8b949e" } },
+    { "scope": ["keyword", "storage"], "settings": { "foreground": "#ff7b72" } },
+  ],
+}"##;
+
+#[test]
+fn a_vs_code_theme_follows_the_syntax_file_it_names() {
+    let text = r##"{
+        "type": "dark",
+        "colors": { "editor.background": "#0b0f14" },
+        "tokenColors": "./syntax.json"
+    }"##;
+    let imported = from_vscode_with_sources(
+        "acpilot.hangar",
+        "1.0.0",
+        text,
+        VscodeSources {
+            ui_theme: None,
+            syntax: Some(NAMED_SYNTAX),
+        },
+    )
+    .expect("imports");
+
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Comment)
+            .expect("the named file's comment rule")
+            .to_string(),
+        "#8b949e"
+    );
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Keyword)
+            .expect("the named file's keyword rule")
+            .to_string(),
+        "#ff7b72",
+        "the named file's rules are read like an inline list"
+    );
+}
+
+#[test]
+fn a_named_syntax_file_may_be_a_textmate_theme() {
+    let text = r##"{
+        "type": "dark",
+        "colors": { "editor.background": "#0b0f14" },
+        "tokenColors": "./base.tmTheme"
+    }"##;
+    let syntax = theme(RULES);
+    let imported = from_vscode_with_sources(
+        "acpilot.hangar",
+        "1.0.0",
+        text,
+        VscodeSources {
+            ui_theme: None,
+            syntax: Some(&syntax),
+        },
+    )
+    .expect("imports");
+
+    let parsed = Theme::parse("theme.toml", &imported.theme_toml).expect("valid");
+    assert_eq!(
+        parsed
+            .syntax
+            .get(&SyntaxToken::Comment)
+            .expect("the named theme's comment rule")
+            .to_string(),
+        "#8b949e"
+    );
+    assert!(
+        !parsed.ui.contains_key(&UiToken::Accent),
+        "the named theme's globals do not become this theme's interface colours"
+    );
+}
+
+#[test]
+fn a_named_syntax_file_that_is_not_syntax_is_refused() {
+    let text = r##"{
+        "colors": { "editor.background": "#0b0f14" },
+        "tokenColors": "./syntax.json"
+    }"##;
+    let error = from_vscode_with_sources(
+        "acpilot.hangar",
+        "1.0.0",
+        text,
+        VscodeSources {
+            ui_theme: None,
+            syntax: Some("no syntax here\n"),
+        },
+    )
+    .expect_err("a named file that is here and wrong is refused");
+
+    assert!(error.to_string().contains("syntax.json"), "{error}");
+}
+
+#[test]
+fn a_syntax_reference_comes_back_without_its_leading_dot() {
+    let reference = token_colors_reference(r#"{"tokenColors": "./themes/base.json"}"#)
+        .expect("the theme is read");
+    assert_eq!(reference.as_deref(), Some("themes/base.json"));
+
+    assert!(
+        token_colors_reference(r#"{"tokenColors": []}"#)
+            .expect("the theme is read")
+            .is_none(),
+        "an inline list names no file"
+    );
 }
 
 #[test]

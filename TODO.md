@@ -2186,7 +2186,18 @@ v0.1 (D18).
     `the_files_type_wins_over_the_packages_ui_theme`,
     `a_ui_theme_that_names_no_appearance_leaves_the_background_to_decide`,
     `a_package_names_the_themes_it_contributes`, and the CLI's
-    `a_folder_theme_takes_its_appearance_from_the_package_ui_theme`. **Open:** every code-bearing
+    `a_folder_theme_takes_its_appearance_from_the_package_ui_theme`.
+    **Progress (2026-12-01, named syntax file):** a `tokenColors` that names a file is followed.
+    `token_colors_reference` reports the path with the `./` a package writes stripped. The caller
+    reads the file beside the theme, and `from_vscode_with_sources` maps it in either format: a
+    TextMate plist, a JSON list of rules, or a JSON object holding `tokenColors`. A named theme's
+    globals are skipped, because its interface colours are not this theme's. A path that leaves
+    the theme's directory is refused, and a named file that is absent leaves the syntax inherited
+    behind a warning. Tests: `a_vs_code_theme_follows_the_syntax_file_it_names`,
+    `a_named_syntax_file_may_be_a_textmate_theme`,
+    `a_named_syntax_file_that_is_not_syntax_is_refused`,
+    `a_syntax_reference_comes_back_without_its_leading_dot`, and the CLI's
+    `import_theme_follows_a_syntax_file_beside_the_theme`. **Open:** every code-bearing
     extension, which stays future work under ADR 0003.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page

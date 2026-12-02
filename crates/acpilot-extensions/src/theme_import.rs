@@ -15,7 +15,9 @@
 //! surfaces by VS Code's own keys, a `tokenColors` list of the same
 //! `{ scope, settings }` rules, and a `type` that says what its author meant.
 //! A theme inside a package may also be labelled by the package's `uiTheme`,
-//! which is used when the file itself is silent.
+//! which is used when the file itself is silent. `tokenColors` may name a file
+//! instead of carrying the rules. That file is read in either format when the
+//! caller passes its text to `from_vscode_with_sources`.
 //! The syntax half reuses the TextMate mapping, so both imports end in the same
 //! validation and inherit from the built-in theme with the same appearance.
 
@@ -85,28 +87,7 @@ pub fn from_tmtheme(id: &str, version: &str, text: &str) -> Result<ImportedTheme
             message: "no `settings` array: this is not a TextMate theme".to_owned(),
         })?;
 
-    for (index, entry) in entries.iter().enumerate() {
-        let Some(entry) = entry.as_dict() else {
-            warnings.push(format!("settings[{index}] is not a <dict>; ignored"));
-            continue;
-        };
-        let Some(settings) = entry.get("settings").and_then(Value::as_dict) else {
-            warnings.push(format!("settings[{index}] has no settings; ignored"));
-            continue;
-        };
-
-        match entry.get("scope").and_then(Value::as_str) {
-            None | Some("") => {
-                apply_globals(settings, &mut ui, &mut warnings);
-            }
-            Some(scopes) => apply_scope(
-                scopes,
-                settings.get("foreground").and_then(Value::as_str),
-                &mut syntax,
-                &mut warnings,
-            ),
-        }
-    }
+    apply_plist_settings(entries, Some(&mut ui), &mut syntax, &mut warnings);
 
     let appearance = appearance_from_background(&ui);
     finish(Conversion {
@@ -147,6 +128,41 @@ pub fn from_vscode_with_hint(
     text: &str,
     hint: Option<&str>,
 ) -> Result<ImportedTheme, ExtensionError> {
+    from_vscode_with_sources(
+        id,
+        version,
+        text,
+        VscodeSources {
+            ui_theme: hint,
+            syntax: None,
+        },
+    )
+}
+
+/// What a VS Code theme names but does not contain.
+///
+/// A theme's syntax colours may live in a sibling file that `tokenColors`
+/// names. A package may also label the theme with a `uiTheme`. Neither is part
+/// of the theme document, so the caller reads them and hands them in.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VscodeSources<'a> {
+    /// `uiTheme` from the package, when it names one.
+    pub ui_theme: Option<&'a str>,
+    /// The text of the file `tokenColors` names, when it names one.
+    pub syntax: Option<&'a str>,
+}
+
+/// Convert a VS Code theme together with what it names.
+///
+/// A `tokenColors` that names a file is read from `sources.syntax`. When that
+/// text is absent the import still succeeds. A theme copied out of its folder
+/// keeps its interface colours, and the missing syntax comes back as a warning.
+pub fn from_vscode_with_sources(
+    id: &str,
+    version: &str,
+    text: &str,
+    sources: VscodeSources<'_>,
+) -> Result<ImportedTheme, ExtensionError> {
     validate_namespaced_id("theme id", id)?;
     let refuse = |message: String| ExtensionError::Import {
         path: "vs code theme".to_owned(),
@@ -175,15 +191,14 @@ pub fn from_vscode_with_hint(
     match root.get("tokenColors") {
         None => warnings
             .push("no `tokenColors`: syntax colours are inherited from the base theme".to_owned()),
-        Some(Json::String(file)) => warnings.push(format!(
-            "`tokenColors` names {file:?}, which this importer does not follow; syntax colours are \
-             inherited from the base theme"
-        )),
-        Some(Json::Array(rules)) => {
-            for (index, rule) in rules.iter().enumerate() {
-                apply_vscode_rule(index, rule, &mut syntax, &mut warnings);
-            }
-        }
+        Some(Json::String(file)) => match sources.syntax {
+            Some(text) => apply_syntax_file(file, text, &mut syntax, &mut warnings)?,
+            None => warnings.push(format!(
+                "`tokenColors` names {file:?}, which could not be read; syntax colours are \
+                 inherited from the base theme"
+            )),
+        },
+        Some(Json::Array(rules)) => apply_vscode_rules(rules, &mut syntax, &mut warnings),
         Some(_) => {
             return Err(refuse(
                 "`tokenColors` is neither an array of rules nor a file name".to_owned(),
@@ -199,7 +214,7 @@ pub fn from_vscode_with_hint(
 
     let appearance = appearance_of(
         root.get("type").and_then(Json::as_str),
-        hint,
+        sources.ui_theme,
         &ui,
         &mut warnings,
     );
@@ -215,6 +230,24 @@ pub fn from_vscode_with_hint(
         source: "VS Code",
         path: "vs code theme",
     })
+}
+
+/// The file a VS Code theme names for its syntax colours, when it names one.
+///
+/// `tokenColors` is either the rules themselves or the path of a file that
+/// holds them. The path comes back with the `./` a package writes in front of
+/// it stripped, ready to be joined to the theme file's directory. A caller that
+/// can read the file passes its text in `VscodeSources::syntax`. One that cannot
+/// leaves that field empty, and the import says which file it could not read.
+pub fn token_colors_reference(text: &str) -> Result<Option<String>, ExtensionError> {
+    let root = parse_vscode(text).map_err(|message| ExtensionError::Import {
+        path: "vs code theme".to_owned(),
+        message,
+    })?;
+    Ok(root
+        .get("tokenColors")
+        .and_then(Json::as_str)
+        .map(|file| package_path(file.trim()).to_owned()))
 }
 
 /// One theme a VS Code extension's `package.json` contributes.
@@ -587,6 +620,77 @@ fn apply_vscode_rule(
     );
 }
 
+/// Apply every rule in a `tokenColors` list.
+fn apply_vscode_rules(
+    rules: &[Json],
+    syntax: &mut BTreeMap<SyntaxToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    for (index, rule) in rules.iter().enumerate() {
+        apply_vscode_rule(index, rule, syntax, warnings);
+    }
+}
+
+/// Apply the syntax colours of a file that a theme's `tokenColors` named.
+///
+/// The file is a syntax list in any format this module reads. It may be a
+/// TextMate plist, a JSON array of rules, or an object holding a `tokenColors`
+/// array. A file that is here and does not parse is refused by name. Importing
+/// half a theme in silence is worse than saying which file is wrong.
+fn apply_syntax_file(
+    file: &str,
+    text: &str,
+    syntax: &mut BTreeMap<SyntaxToken, Color>,
+    warnings: &mut Vec<String>,
+) -> Result<(), ExtensionError> {
+    let refuse = |message: String| ExtensionError::Import {
+        path: file.to_owned(),
+        message,
+    };
+    let document = text.trim_start_matches('\u{feff}').trim_start();
+
+    match document.chars().next() {
+        Some('<') => {
+            let parsed = parse_plist(document).map_err(refuse)?;
+            let root = parsed
+                .as_dict()
+                .ok_or_else(|| refuse("the document root is not a <dict>".to_owned()))?;
+            let entries = root
+                .get("settings")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    refuse("no `settings` array: this is not a TextMate theme".to_owned())
+                })?;
+            apply_plist_settings(entries, None, syntax, warnings);
+        }
+        Some('{') | Some('[') => match parse_jsonc_value(document).map_err(refuse)? {
+            Json::Array(rules) => apply_vscode_rules(&rules, syntax, warnings),
+            Json::Object(root) => match root.get("tokenColors") {
+                Some(Json::Array(rules)) => apply_vscode_rules(rules, syntax, warnings),
+                Some(Json::String(nested)) => warnings.push(format!(
+                    "{file:?} names {nested:?} for its own syntax colours, which this importer \
+                     does not follow; syntax colours are inherited from the base theme"
+                )),
+                _ => warnings.push(format!(
+                    "{file:?} names no `tokenColors`; syntax colours are inherited from the \
+                     base theme"
+                )),
+            },
+            _ => {
+                return Err(refuse(
+                    "neither a list of rules nor a document with `tokenColors`".to_owned(),
+                ));
+            }
+        },
+        _ => {
+            return Err(refuse(
+                "neither a TextMate theme nor a JSON syntax list".to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Read a VS Code theme as JSON.
 ///
 /// VS Code accepts comments and trailing commas, and real themes contain both,
@@ -601,13 +705,19 @@ fn parse_vscode(text: &str) -> Result<serde_json::Map<String, Json>, String> {
 /// A theme and a `package.json` are read by the same rule, because both are
 /// edited in an editor that writes comments.
 fn parse_jsonc(text: &str) -> Result<serde_json::Map<String, Json>, String> {
-    let stripped = strip_trailing_commas(&strip_jsonc_comments(text));
-    let document: Json =
-        serde_json::from_str(&stripped).map_err(|error| format!("this is not JSON: {error}"))?;
-    match document {
+    match parse_jsonc_value(text)? {
         Json::Object(root) => Ok(root),
         _ => Err("the document root is not an object".to_owned()),
     }
+}
+
+/// Read a JSON-with-comments document of any shape.
+///
+/// A named syntax file may be a bare list of rules. A theme is always an
+/// object, so this reader keeps the root instead of requiring one.
+fn parse_jsonc_value(text: &str) -> Result<Json, String> {
+    let stripped = strip_trailing_commas(&strip_jsonc_comments(text));
+    serde_json::from_str(&stripped).map_err(|error| format!("this is not JSON: {error}"))
 }
 
 /// Drop `//` and `/* */` comments, leaving string contents alone.
@@ -689,6 +799,43 @@ fn strip_trailing_commas(text: &str) -> String {
         out.push(character);
     }
     out
+}
+
+/// Walk a plist theme's `settings` array.
+///
+/// A rule with no scope carries the theme's globals. A syntax file that another
+/// theme names has globals too, but they are not this theme's interface colours.
+/// That caller passes no `ui`, and the rule is skipped.
+fn apply_plist_settings(
+    entries: &[Value],
+    mut ui: Option<&mut BTreeMap<UiToken, Color>>,
+    syntax: &mut BTreeMap<SyntaxToken, Color>,
+    warnings: &mut Vec<String>,
+) {
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(entry) = entry.as_dict() else {
+            warnings.push(format!("settings[{index}] is not a <dict>; ignored"));
+            continue;
+        };
+        let Some(settings) = entry.get("settings").and_then(Value::as_dict) else {
+            warnings.push(format!("settings[{index}] has no settings; ignored"));
+            continue;
+        };
+
+        match entry.get("scope").and_then(Value::as_str) {
+            None | Some("") => {
+                if let Some(ui) = ui.as_deref_mut() {
+                    apply_globals(settings, ui, warnings);
+                }
+            }
+            Some(scopes) => apply_scope(
+                scopes,
+                settings.get("foreground").and_then(Value::as_str),
+                syntax,
+                warnings,
+            ),
+        }
+    }
 }
 
 fn apply_globals(

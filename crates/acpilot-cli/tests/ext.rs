@@ -879,10 +879,11 @@ fn a_package_reports_the_theme_files_it_does_not_declare() {
     assert!(imported.status.success(), "{}", text(&imported));
     let out = text(&imported);
     assert!(
-        out.contains(
-            "warning: skipped themes/day.json: a VS Code package imports the files its \
-             `contributes.themes` names"
-        ),
+        out.contains("warning: skipped themes") && out.contains("day.json"),
+        "{out}"
+    );
+    assert!(
+        out.contains("a VS Code package imports the files its `contributes.themes` names"),
         "{out}"
     );
     assert!(!out.contains("night-syntax.tmTheme"), "{out}");

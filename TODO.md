@@ -968,8 +968,18 @@ Three rules:
     payloads; `profile import`, `diff`, `new`, `ls`, `show` and `use` remain P4-9. Legacy adoption is
     lazy per referenced entry rather than a one-time startup sweep, because the keyring API cannot
     enumerate an account list. `profile rm` still removes the profile's directories and index row
-    but not its keyring entries; doing that needs the manifest read before the directory is moved
-    and a decision about whether a trashed profile should stay recoverable.
+    but not its keyring entries. **Progress (2026-12-03, `--purge` and the keyring):**
+    `profile rm --purge` reads the manifest while the profile is still on disk, because the keyring
+    cannot enumerate an account list, and removes each entry the manifest names in the profile's
+    namespace. A reference to another profile is left alone: a cross-profile read is that owner's
+    credential, not this one's. A manifest the loader would refuse does not block a purge; it
+    reports that the entries are unnamed and continues. A keyring that cannot be written is a
+    warning after the profile is gone, not a failed removal. The docs settle the question this
+    Open line raised: a trashed profile keeps its credentials so a restore still works, and
+    `--purge` is the way to take them away. Tests:
+    `remove_all_takes_this_profiles_entries_and_leaves_anothers` and
+    `a_purged_profile_takes_the_entries_its_manifest_names`. **Open:** a plain `profile rm` leaves
+    the entries by that decision.
 
 - [x] **P4-6 · Profiles in the domain** (1.5d)
   - `Workspace.profile` and `Session.profile`; every lookup takes a profile as an argument.
@@ -2131,7 +2141,7 @@ v0.1 (D18).
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.
 
-- [ ] **P4.6-12 · Import from other editors** (future, not v0.1)
+- [x] **P4.6-12 · Import from other editors** (future, not v0.1)
   - TextMate `.tmTheme` is done (`acpilot ext import-theme`). VS Code (JSON themes, node
     extensions) and Zed's marketplace (server + WASM code extensions) are deliberately future
     work: importing a code-bearing extension means either translating its declarative parts or

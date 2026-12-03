@@ -9,11 +9,11 @@
 //!
 //! * **The value is never a command-line argument.** It is read from stdin, so it
 //!   does not appear in shell history, in `ps`, or in an error message. Nothing
-//!   here prints a stored value; `list` prints presence only.
+//!   here prints a stored value. `list` prints presence only.
 //! * **`list` lists what the profile references**, read from its `agents.toml`
 //!   with a resolver that records references instead of fetching them. The
 //!   generic keyring API cannot enumerate a store, so the manifest is the honest
-//!   source of "which entries should exist"; the keyring answers "do they".
+//!   source of "which entries should exist". The keyring answers "do they".
 //! * **`rm` of something absent is `not found`, not success.** A script that
 //!   removes a credential should be able to tell that there was nothing there.
 
@@ -29,8 +29,8 @@ use acpilot_agent::secret::{SCHEME, Secret, SecretError, SecretRef, SecretResolv
 /// Parse a CLI name as a reference.
 ///
 /// Both `anthropic` (this profile) and `personal/anthropic` (an explicit
-/// profile) are accepted, with or without the `keyring:` prefix, because a name
-/// copied out of a manifest should not have to be edited to be usable.
+/// profile) are accepted, with or without the `keyring:` prefix. A name copied
+/// out of a manifest should not need an edit before it is usable.
 pub fn reference(name: &str) -> Result<SecretRef, String> {
     let raw = if name.starts_with(SCHEME) {
         name.to_owned()
@@ -42,9 +42,9 @@ pub fn reference(name: &str) -> Result<SecretRef, String> {
 
 /// Read one value from `reader`, stripping the newline a shell adds.
 ///
-/// Empty input is refused: an empty credential is far more likely to be a
-/// mistyped pipe than a key that happens to be zero bytes, and the keyring would
-/// happily store it and fail later, at a turn.
+/// Empty input is refused. An empty credential is far more likely to be a
+/// mistyped pipe than a key that happens to be zero bytes. The keyring would
+/// store it happily and fail later, at a turn.
 pub fn read_value(mut reader: impl Read) -> Result<String, String> {
     let mut text = String::new();
     reader
@@ -59,7 +59,7 @@ pub fn read_value(mut reader: impl Read) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-/// Store `value` under `reference`; returns the account it was written to.
+/// Store `value` under `reference`. Returns the account it was written to.
 pub fn set(
     resolver: &KeyringResolver,
     reference: &SecretRef,
@@ -73,7 +73,7 @@ pub fn set(
         .map_err(|error| error.to_string())
 }
 
-/// Remove `reference`; `Ok(false)` means there was no entry.
+/// Remove `reference`. `Ok(false)` means there was no entry.
 pub fn remove(resolver: &KeyringResolver, reference: &SecretRef) -> Result<bool, String> {
     resolver
         .remove(reference)
@@ -83,10 +83,10 @@ pub fn remove(resolver: &KeyringResolver, reference: &SecretRef) -> Result<bool,
 /// List the accounts this profile's `agents.toml` references, and whether each
 /// is set.
 ///
-/// The manifest is parsed with a resolver that records references and returns a
-/// placeholder, so validation (including the cross-profile rule) still runs; no
-/// secret is fetched. A missing manifest is reported as one line rather than an
-/// error, because a new profile legitimately has nothing to list.
+/// The manifest is parsed with a resolver that records references and returns
+/// a placeholder. Validation still runs, including the cross-profile rule, and
+/// no secret is fetched. A missing manifest is reported as one line rather than
+/// an error, because a new profile legitimately has nothing to list.
 pub fn list(profile_dir: &Path, resolver: &KeyringResolver) -> Result<Vec<String>, String> {
     let Some((path, text)) = manifest(profile_dir)? else {
         return Ok(vec![format!(
@@ -271,6 +271,41 @@ mod tests {
         assert!(remove(&resolver, &reference).expect("remove"));
         assert_eq!(store.entry("work/anthropic"), None);
         assert!(!remove(&resolver, &reference).expect("already gone"));
+    }
+
+    #[test]
+    fn a_purged_profile_takes_the_entries_its_manifest_names() {
+        let dir = temp_profile(
+            "schema_version = 1\n\
+             [[agents]]\nid = \"claude\"\ntransport = \"acp-stdio\"\ncommand = \"claude\"\n\
+             env = { ANTHROPIC_API_KEY = \"keyring:anthropic\" }\n\
+             [[agents]]\nid = \"opencode\"\ntransport = \"acp-stdio\"\ncommand = \"opencode\"\n\
+             env = { OPENAI_API_KEY = \"keyring:openai\" }\n\
+             [[agents]]\nid = \"shared\"\ntransport = \"acp-stdio\"\ncommand = \"shared\"\n\
+             allow_cross_profile = true\n\
+             env = { SHARED_KEY = \"keyring:personal/shared\" }\n",
+        );
+        let store = MemoryStore::default();
+        for (account, value) in [
+            ("work/anthropic", "sk-work"),
+            ("work/openai", "sk-openai"),
+            ("personal/shared", "sk-personal"),
+        ] {
+            store.set(SERVICE, account, value).expect("seed");
+        }
+
+        let resolver = KeyringResolver::with_store("work", store.clone());
+        let referenced = references(dir.path()).expect("references");
+        let removed = resolver.remove_all(&referenced).expect("remove all");
+
+        assert_eq!(removed, vec!["work/anthropic", "work/openai"]);
+        assert_eq!(store.entry("work/anthropic"), None);
+        assert_eq!(store.entry("work/openai"), None);
+        assert_eq!(
+            store.entry("personal/shared").as_deref(),
+            Some("sk-personal"),
+            "another profile's entry is not this profile's to delete"
+        );
     }
 
     #[test]

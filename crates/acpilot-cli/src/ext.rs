@@ -129,9 +129,20 @@ pub fn prune(paths: &Paths, dry_run: bool) -> Result<Vec<(String, String)>, Exte
 }
 
 /// Approve an extension for one profile. Returns whether the file changed.
+///
+/// The profile has to be there already. An activation writes `extensions.toml`
+/// into the profile directory, so a mistyped name used to make that directory
+/// and report success while `profile ls` still listed nothing. A profile is a
+/// directory holding `config.toml`, the file the launcher opens.
 pub fn activate(paths: &Paths, profile: &str, id: &str) -> Result<bool, ExtensionError> {
     validate_segment("profile", profile)?;
-    let mut extensions = ProfileExtensions::open(paths.store(), paths.profile(profile)?)?;
+    let directory = paths.profile(profile)?;
+    if !directory.join(acpilot_profile::CONFIG_FILE).is_file() {
+        return Err(ExtensionError::NotFound {
+            what: format!("profile `{profile}`; create it with `acpilot profile new {profile}`"),
+        });
+    }
+    let mut extensions = ProfileExtensions::open(paths.store(), directory)?;
     extensions.activate(id)
 }
 
@@ -371,11 +382,9 @@ fn import_vscode_folder(
 
     let mut used: BTreeSet<PathBuf> = declared.iter().map(|path| resolved(path)).collect();
     used.extend(named_syntax_files(&declared));
-    let (theme_files, other_files) = theme_files(from)?;
+    let (theme_files, _) = theme_files(from)?;
     let skipped: Vec<PathBuf> = theme_files
         .into_iter()
-        .chain(other_files)
-        .filter(|path| !is_package_json(path))
         .filter(|path| !used.contains(&resolved(path)))
         .collect();
     lines.extend(package_skipped_lines(from, &skipped));
@@ -383,11 +392,13 @@ fn import_vscode_folder(
     Ok((themes, lines))
 }
 
-/// One warning per file a package folder holds and does not import.
+/// One warning per theme file a package folder holds and does not import.
 ///
 /// A package names the themes it contributes, so a theme file it leaves out is
 /// an undeclared theme, not a broken import. Naming it is still worth a line: a
-/// theme that never installed cannot hide among the ones that did.
+/// theme that never installed cannot hide among the ones that did. The folder
+/// also holds a README, a licence and an icon. Those are not themes, so no line
+/// names them.
 fn package_skipped_lines(from: &Path, skipped: &[PathBuf]) -> Vec<String> {
     skipped
         .iter()
@@ -399,11 +410,6 @@ fn package_skipped_lines(from: &Path, skipped: &[PathBuf]) -> Vec<String> {
             )
         })
         .collect()
-}
-
-fn is_package_json(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
 }
 
 /// A path with `.` and symlinks resolved, when the file is there.

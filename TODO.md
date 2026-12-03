@@ -2258,6 +2258,10 @@ v0.1 (D18).
     Tests: the CLI's `a_folder_does_not_import_a_file_another_theme_names_as_syntax`,
     `a_package_reports_the_theme_files_it_does_not_declare`, and
     `a_folder_with_a_broken_theme_installs_none_of_the_others`.
+    **Progress (2026-12-03, quiet package warnings):** a package import names only the theme files
+    it does not declare. A README, a licence or an icon beside the themes is not a theme, so the
+    import does not name it. The CLI's `a_package_reports_the_theme_files_it_does_not_declare`
+    proves both halves.
     **Closed 2026-12-02:** a theme file from TextMate, VS Code or Zed imports, including a
     folder of JSON and `.tmTheme` files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
     extension, which stays future work under ADR 0003. That is Zed's marketplace server with

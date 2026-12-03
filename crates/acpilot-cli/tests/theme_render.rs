@@ -77,6 +77,12 @@ fn an_imported_vs_code_theme_reaches_the_tui() {
     fs::create_dir_all(package.join("themes")).expect("package");
     fs::write(package.join("package.json"), PACKAGE).expect("package.json");
     fs::write(package.join("themes/hangar.json"), THEME).expect("theme");
+    fs::create_dir_all(home.join("profiles/default")).expect("profile");
+    fs::write(
+        home.join("profiles/default/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
 
     let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
         .args(["ext", "import-theme", "--from"])
@@ -150,6 +156,12 @@ fn a_named_syntax_files_colour_reaches_the_tui() {
     let source = directory.path().join("hangar.json");
     fs::write(&source, NAMED_SYNTAX_THEME).expect("theme");
     fs::write(directory.path().join("syntax.json"), NAMED_SYNTAX).expect("syntax");
+    fs::create_dir_all(home.join("profiles/default")).expect("profile");
+    fs::write(
+        home.join("profiles/default/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
 
     let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
         .args(["ext", "import-theme", "--from"])
@@ -234,6 +246,12 @@ fn a_zed_variants_accent_reaches_the_tui() {
 
     let source = directory.path().join("hangar-zed.json");
     fs::write(&source, ZED_FAMILY_THEME).expect("theme");
+    fs::create_dir_all(home.join("profiles/default")).expect("profile");
+    fs::write(
+        home.join("profiles/default/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
 
     let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
         .args(["ext", "import-theme", "--from"])
@@ -283,6 +301,12 @@ fn a_zed_light_variant_paints_a_light_background() {
 
     let source = directory.path().join("hangar-zed.json");
     fs::write(&source, ZED_FAMILY_THEME).expect("theme");
+    fs::create_dir_all(home.join("profiles/default")).expect("profile");
+    fs::write(
+        home.join("profiles/default/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
 
     let imported = Command::new(env!("CARGO_BIN_EXE_acpilot"))
         .args(["ext", "import-theme", "--from"])

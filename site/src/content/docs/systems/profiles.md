@@ -42,6 +42,12 @@ code just went out under your personal key", and that is not a helpful default.
 Only the final fallback creates and opens `default`. That fallback applies when
 there is no flag, no environment variable, no marker, and no `active_profile`.
 
+`acpilot profile ls` lists every directory under `<config>/profiles` that holds a
+`config.toml`, whether the registry names it or not. The launcher and
+`ext activate` open that directory, so the list reports every profile they can
+open. `ext activate --profile <name>` refuses a name with no profile, and exits
+`3` with the `profile new` command that fixes it.
+
 <Aside type="caution" title="The header rule">
 Every mutating API request must name its profile with `X-Acpilot-Profile`. A
 missing header is `400`. A client cannot "accidentally" act as the active

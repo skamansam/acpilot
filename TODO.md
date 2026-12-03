@@ -3105,6 +3105,16 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     so only the formula that installs `acpilot` writes it, and `acpilot-cli` beside
     `acpilotd` is the pair that would have failed to link.
   - Note: `cargo-dist` declares the `.cdx.xml` per program and generates it only in the CI job it writes, so `xtask dist` runs `cargo cyclonedx` itself and keeps the three declared SBOMs (`Cargo.toml`'s `[profile.dist]` is what `dist build` asks for).
+  - **Release 2026-12-03 (`v0.2.11`):** the first run, `47118431101`, ended `cancelled`.
+    The `homebrew (macos)` job waited fifteen minutes and no runner picked it up, so it
+    ran no steps, and `tap` and `publish` were skipped. A rerun of the failed jobs on
+    the same commit found a runner and published `v0.2.11`, with `homebrew`, `tap` and
+    `publish` green. This is a runner-acquisition fault, not a formula fault: `ci.yml`
+    records the same fifteen-minute cut for `macos-latest` on 2026-12-01, and there it
+    moved the macOS check to `macos-26-intel`. The release job cannot move, because it
+    must run Homebrew on the architecture the arm64 formula names, so a rerun is its
+    remedy. The cancelled job lost no version: `publish` was skipped rather than
+    failed, and the tag was still absent when `version` ran again.
 - **Progress 2026-11-04:** a version difference can now say how to fix it. ADR 0010 decides
   install provenance: every installation except a bare binary drop ships `install.json`
   (`{method, version?}`) beside the program or under a shared prefix, because only the

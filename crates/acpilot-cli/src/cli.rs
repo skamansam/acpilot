@@ -1268,6 +1268,11 @@ fn create_profile(
 }
 
 /// `acpilot profile ls`.
+///
+/// The registry is one way to make a profile, not the list of every one that
+/// exists. A directory holding `config.toml` is a profile the launcher and
+/// `ext activate` open, so the list names it too. A directory without that file
+/// is not a profile, which is the test both of those verbs use.
 fn list_profiles(config: &ConfigArgs) -> u8 {
     let root = profile_config_root(config);
     let registry = match Registry::load(&profile_registry_path(&root)) {
@@ -1277,26 +1282,42 @@ fn list_profiles(config: &ConfigArgs) -> u8 {
             return exit::FAILURE;
         }
     };
-    if registry.profiles.is_empty() {
+    let mut rows: BTreeMap<String, Option<&ProfileRecord>> = registry
+        .profiles
+        .iter()
+        .map(|(id, record)| (id.as_str().to_owned(), Some(record)))
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(root.join("profiles")) {
+        for entry in entries.flatten() {
+            if !entry.path().join(acpilot_profile::CONFIG_FILE).is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if ProfileId::parse(&name).is_ok() {
+                rows.entry(name).or_insert(None);
+            }
+        }
+    }
+    if rows.is_empty() {
         outln!("no profiles in {}", root.display());
         outln!("  acpilot profile new work creates one");
         return exit::SUCCESS;
     }
-    for (id, record) in &registry.profiles {
-        let marker = if registry.active_profile.as_ref() == Some(id) {
+    for (id, record) in &rows {
+        let marker = if registry
+            .active_profile
+            .as_ref()
+            .is_some_and(|active| active.as_str() == id.as_str())
+        {
             "*"
         } else {
             " "
         };
+        let label = record.map_or_else(|| id.clone(), |record| record.label_or_name(id));
         let extends = record
-            .extends
-            .as_ref()
+            .and_then(|record| record.extends.as_ref())
             .map_or_else(String::new, |parent| format!("  extends {parent}"));
-        outln!(
-            "{marker} {:<16} {}{extends}",
-            id.as_str(),
-            record.label_or(id)
-        );
+        outln!("{marker} {id:<16} {label}{extends}");
     }
     exit::SUCCESS
 }

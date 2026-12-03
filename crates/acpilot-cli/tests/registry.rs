@@ -290,6 +290,12 @@ fn the_dod_pack_installs_from_a_signed_index_into_the_default_roots() {
     let directory = TempDir::new();
     let home = directory.path().join("portable");
     fs::create_dir_all(&home).expect("home");
+    fs::create_dir_all(home.join("profiles/work")).expect("profile");
+    fs::write(
+        home.join("profiles/work/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
     let pack = directory.path().join("pack");
     write_dod_pack(&pack);
 
@@ -407,6 +413,12 @@ fn add_downloads_checks_installs_and_activates_an_indexed_archive() {
     );
     let index = write_index(directory.path(), &entry, &key, "test-key");
     let config = config_trusting(directory.path(), "test-key", &public);
+    fs::create_dir_all(config.join("profiles/work")).expect("profile");
+    fs::write(
+        config.join("profiles/work/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
     let store = directory.path().join("extensions");
 
     let output = acpilot(&[
@@ -696,6 +708,12 @@ fn json_verbs_print_the_document_they_promise() {
         "{shown}"
     );
 
+    fs::create_dir_all(trusted.join("profiles/default")).expect("profile");
+    fs::write(
+        trusted.join("profiles/default/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
     let activated = acpilot(&[
         "ext",
         "activate",

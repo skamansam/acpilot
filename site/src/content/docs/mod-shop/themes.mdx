@@ -111,6 +111,9 @@ acpilot ext import-theme --from ~/.config/zed/themes/one.json --id you.one
 acpilot ext import-theme --from ~/.config/zed/themes --id you.zed --activate work
 ```
 
+`--activate` needs a profile that already exists. `acpilot profile new work` makes
+one. A name with no profile exits `3` and names that command.
+
 The command reads the format from the document, not from the file's name. A `<`
 opens a TextMate plist. A `{` is JSON: a document with a `themes` array is a Zed
 family, and any other object is a VS Code theme.
@@ -123,7 +126,8 @@ a lowercase id segment, so "Hangar Night" under `you.hangar` is
 `you.hangar.hangar-night`. A path that leaves the folder is refused before a file
 is opened. Two themes with the same label are refused before anything is written.
 A theme file the package does not declare is named in a warning, so an undeclared
-theme cannot look like one that failed to import.
+theme cannot look like one that failed to import. A README, a licence or an icon
+beside the themes is not a theme, so the import does not name it.
 
 A folder without a `package.json` is a set of theme files. Every JSON and
 `.tmTheme` file under it imports by its own format. A folder with one file keeps

@@ -83,9 +83,9 @@ fn a_reader_that_closes_early_does_not_panic_the_printer() {
 /// and one named run as an SSE stream.
 ///
 /// A real daemon would need a provider, a recipe and a profile. This serves the
-/// client's contract directly, so the test is about the split between the two
-/// streams rather than about assembling a workspace — and the frames are the
-/// ones `acpilotd` writes, not a second shape invented for the test.
+/// client's contract directly. The test is about the split between the two
+/// streams, not about assembling a workspace. The frames are the ones
+/// `acpilotd` writes, not a second shape invented for the test.
 struct FakeDaemon {
     endpoint: String,
     stop: Arc<AtomicBool>,
@@ -119,9 +119,9 @@ impl FakeDaemon {
                         } else if path.starts_with("/v1/recipes/") && path.ends_with("/runs") {
                             run_response()
                         } else {
-                            // Loud on purpose: an unknown request is a bug in the test
-                            // or the client, not an API answer, and a guessed 404 is
-                            // how the macOS flake nearly hid.
+                            // Loud on purpose. An unknown request is a bug in the
+                            // test or the client, not an API answer. A guessed 404
+                            // is how the macOS flake nearly hid.
                             let body = serde_json::json!({
                                 "error": format!("the fake daemon has no route for {path}")
                             })
@@ -323,10 +323,10 @@ fn recipes_run_keeps_thinking_on_stderr_and_the_answer_on_stdout() {
 }
 
 /// The fake must read the body its request declares before it answers. Answering
-/// from the head alone leaves the body unread, and closing on unread bytes is a
-/// reset that loses the answer on macOS — the one 404 that made CI red once. The
-/// probe is a real socket: send the head without the body and require silence,
-/// then send the body and require the answer.
+/// from the head alone leaves the body unread. Closing on unread bytes is a
+/// reset that loses the answer on macOS. That was the one 404 that made CI red
+/// once. The probe is a real socket: send the head without the body and require
+/// silence, then send the body and require the answer.
 #[test]
 fn the_fake_daemon_waits_for_the_declared_body_before_answering() {
     let daemon = FakeDaemon::start();
@@ -450,6 +450,12 @@ fn the_profile_comes_from_the_environment_when_the_flag_is_absent() {
     let config = TempDir::new();
     let source = TempDir::new();
     install_pack(&source);
+    fs::create_dir_all(config.path().join("profiles/work")).expect("profile");
+    fs::write(
+        config.path().join("profiles/work/config.toml"),
+        "schema_version = 1\n",
+    )
+    .expect("profile config");
     let store_arg = store.path().to_str().expect("utf-8");
     let config_arg = config.path().to_str().expect("utf-8");
 
@@ -539,6 +545,26 @@ fn config_explain_names_the_winning_layer() {
     assert!(
         text.contains(".acpilot/config.toml") || text.contains(".acpilot\\config.toml"),
         "the project file is named as the winner: {text}"
+    );
+}
+
+#[test]
+fn profile_ls_names_a_directory_the_registry_does_not() {
+    let home = TempDir::new();
+    let profile = home.path().join("profiles/default");
+    fs::create_dir_all(&profile).expect("profile");
+    fs::write(profile.join("config.toml"), "schema_version = 1\n").expect("config");
+
+    let listed = Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(["profile", "ls"])
+        .env("ACPILOT_HOME", home.path())
+        .output()
+        .expect("run acpilot profile ls");
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    let text = stdout(&listed);
+    assert!(
+        text.contains("default"),
+        "a profile the launcher opens is listed: {text}"
     );
 }
 
@@ -757,7 +783,7 @@ fn serve_picks_a_port_and_prints_both_facts_in_one_panel() {
         .arg("--workspace")
         .arg(workspace.path())
         .env("ACPILOT_HOME", config.path())
-        // The token is written under the runtime directory; a real one would be
+        // The token is written under the runtime directory. A real one would be
         // both a side effect and a secret this test should not touch.
         .env("XDG_RUNTIME_DIR", runtime.path())
         .env("PATH", workspace.path())
@@ -842,9 +868,9 @@ fn serve_uses_a_token_it_was_given() {
 #[test]
 fn secret_set_with_empty_stdin_fails_before_it_reaches_the_keyring() {
     // `acpilot()` pipes an empty stdin. The command must refuse that rather than
-    // store a zero-length credential, and it must do so before any keyring call.
-    // The config root is a temp one so profile resolution's first-run default is
-    // a test side effect rather than a write into the runner's home directory.
+    // store a zero-length credential. It must do so before any keyring call.
+    // The config root is a temp one. Profile resolution's first-run default is
+    // then a test side effect, not a write into the runner's home directory.
     let config = TempDir::new();
     let output = acpilot_with_env(
         &[

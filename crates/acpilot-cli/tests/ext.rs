@@ -82,6 +82,14 @@ fn install_server_pack(dir: &TempDir, version: &str, server: &str, command: &str
     );
 }
 
+/// Make `name` a profile. Activation requires one, and this is the file that
+/// test looks for.
+fn create_profile(root: &Path, name: &str) {
+    let directory = root.join("profiles").join(name);
+    fs::create_dir_all(&directory).expect("create profile");
+    fs::write(directory.join("config.toml"), "schema_version = 1\n").expect("profile config");
+}
+
 #[test]
 fn help_lists_the_ext_verbs() {
     let top = acpilot(&["--help"]);
@@ -103,6 +111,7 @@ fn add_verify_activate_why_deactivate_round_trip() {
     let config = TempDir::new();
     let source = TempDir::new();
     install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    create_profile(config.path(), "work");
 
     let store_arg = store.path().to_str().unwrap();
     let config_arg = config.path().to_str().unwrap();
@@ -207,6 +216,7 @@ fn the_default_roots_follow_acpilot_home() {
     let home = TempDir::new();
     let source = TempDir::new();
     install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    create_profile(home.path(), "work");
 
     let added = acpilot_under(
         home.path(),
@@ -256,6 +266,7 @@ fn add_activates_in_the_same_command() {
     let config = TempDir::new();
     let source = TempDir::new();
     install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    create_profile(config.path(), "work");
     let store_arg = store.path().to_str().unwrap();
     let config_arg = config.path().to_str().unwrap();
     let json = acpilot(&[
@@ -325,6 +336,7 @@ fn edits_in_a_linked_checkout_apply_without_adding_it_again() {
     let config = TempDir::new();
     let source = TempDir::new();
     install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    create_profile(config.path(), "work");
 
     let store_arg = store.path().to_str().unwrap();
     let config_arg = config.path().to_str().unwrap();
@@ -444,6 +456,7 @@ fn activating_a_blocked_extension_is_refused() {
     let config = TempDir::new();
     let source = TempDir::new();
     install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    create_profile(config.path(), "work");
     let store_arg = store.path().to_str().unwrap();
     assert!(
         acpilot(&[
@@ -574,6 +587,7 @@ fn import_theme_installs_a_converted_theme_with_warnings() {
     let config = TempDir::new();
     let source = TempDir::new();
     source.write("hangar.tmTheme", TMTHEME);
+    create_profile(config.path(), "work");
     let store_arg = store.path().to_str().unwrap();
     let config_arg = config.path().to_str().unwrap();
 
@@ -639,6 +653,7 @@ fn import_theme_reads_a_vs_code_json_theme() {
     let config = TempDir::new();
     let source = TempDir::new();
     source.write("hangar.json", VSCODE_THEME);
+    create_profile(config.path(), "work");
     let store_arg = store.path().to_str().unwrap();
 
     let imported = acpilot(&[
@@ -863,6 +878,9 @@ fn a_package_reports_the_theme_files_it_does_not_declare() {
     source.write("themes/night.json", SYNTAX_THEME);
     source.write("themes/night-syntax.tmTheme", TMTHEME);
     source.write("themes/day.json", PACKAGE_DAY);
+    source.write("README.md", "# Hangar\n");
+    source.write("LICENSE.txt", "A test licence\n");
+    source.write("icon.png", "not really a png\n");
 
     let imported = acpilot(&[
         "ext",
@@ -888,6 +906,12 @@ fn a_package_reports_the_theme_files_it_does_not_declare() {
     );
     assert!(!out.contains("night-syntax.tmTheme"), "{out}");
     assert!(!out.contains("package.json"), "{out}");
+    for quiet in ["README.md", "LICENSE.txt", "icon.png"] {
+        assert!(
+            !out.contains(quiet),
+            "a file that is not a theme is not a skipped import: {out}"
+        );
+    }
     assert!(
         !store.path().join("user.hangar-syntax.day").exists(),
         "an undeclared theme does not install: {out}"
@@ -927,6 +951,7 @@ fn import_theme_installs_every_variant_of_a_zed_family() {
     let config = TempDir::new();
     let source = TempDir::new();
     source.write("hangar.json", ZED_FAMILY);
+    create_profile(config.path(), "work");
 
     let imported = acpilot(&[
         "ext",
@@ -980,6 +1005,7 @@ fn import_theme_installs_every_theme_a_folder_contributes() {
     source.write("package.json", THEME_PACKAGE);
     source.write("themes/night.json", PACKAGE_NIGHT);
     source.write("themes/day.json", PACKAGE_DAY);
+    create_profile(config.path(), "work");
 
     let imported = acpilot(&[
         "ext",
@@ -1138,6 +1164,7 @@ fn import_theme_installs_every_theme_in_a_folder() {
     let source = TempDir::new();
     source.write("themes/night.json", ZED_NIGHT_FILE);
     source.write("themes/day.json", ZED_DAY_FILE);
+    create_profile(config.path(), "work");
 
     let imported = acpilot(&[
         "ext",
@@ -1190,6 +1217,7 @@ fn a_folder_imports_tmtheme_files_beside_json_themes() {
     let source = TempDir::new();
     source.write("night.json", ZED_NIGHT_FILE);
     source.write("hangar.tmTheme", TMTHEME);
+    create_profile(config.path(), "work");
 
     let imported = acpilot(&[
         "ext",
@@ -1359,6 +1387,53 @@ fn a_folder_with_a_broken_theme_installs_none_of_the_others() {
     assert_eq!(
         installed, 0,
         "a folder installs all of its themes or none of them"
+    );
+}
+
+#[test]
+fn activating_in_a_profile_that_is_not_there_is_refused() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+    let store_arg = store.path().to_str().unwrap();
+    let config_arg = config.path().to_str().unwrap();
+
+    let added = acpilot(&[
+        "ext",
+        "add",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--store",
+        store_arg,
+    ]);
+    assert!(added.status.success(), "{}", text(&added));
+
+    let refused = acpilot(&[
+        "ext",
+        "activate",
+        "acpilot.pack",
+        "--profile",
+        "ghost",
+        "--store",
+        store_arg,
+        "--config",
+        config_arg,
+    ]);
+    assert_eq!(
+        refused.status.code(),
+        Some(3),
+        "a profile that is not there is not found: {}",
+        text(&refused)
+    );
+    let refused = text(&refused);
+    assert!(
+        refused.contains("acpilot profile new ghost"),
+        "the fix is named: {refused}"
+    );
+    assert!(
+        !config.path().join("profiles/ghost").exists(),
+        "a refused activation writes nothing: {refused}"
     );
 }
 

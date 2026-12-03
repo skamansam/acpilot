@@ -42,10 +42,12 @@ never keyring → HTTP response.
 
 Each profile namespaces its keyring entries. Deleting a profile deletes its
 directory and state. Deleting one profile does not disturb another. A test
-asserts that the survivors keep the same directory hash. `profile rm` does not
-delete a profile's keyring entries yet. The keyring API cannot enumerate
-them, and a trashed profile would otherwise lose credentials before it could be
-restored.
+asserts that the survivors keep the same directory hash. `profile rm --purge`
+also deletes the entries the profile's `agents.toml` names. A plain
+`profile rm` leaves them, because a trashed profile must still find its
+credentials when it is restored. The keyring API cannot enumerate an account
+list, so an entry the manifest does not name stays behind. A cross-profile
+entry belongs to the profile it names and is never deleted with the reader.
 
 ## What is deliberately not supported
 

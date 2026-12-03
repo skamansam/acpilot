@@ -1,7 +1,7 @@
 //! The OS keyring backend, and the one place the namespace is decided.
 //!
-//! A manifest says `keyring:anthropic`; the keyring on the machine has to have an
-//! account that means the same thing. This module owns that translation, so no
+//! A manifest says `keyring:anthropic`. The keyring on the machine has to have
+//! an account that means the same thing. This module owns that translation, so no
 //! other code needs to know whether it is a service, an account prefix, or both:
 //!
 //! ```text
@@ -33,16 +33,16 @@ pub const SERVICE: &str = "acpilot";
 /// The profile legacy unscoped entries are adopted into.
 ///
 /// Before profiles, an entry was filed under its bare name. Only the fallback
-/// profile may claim one: adopting it into `work` would turn a personal key into
-/// a work key by accident, which is the failure the namespace exists to prevent.
+/// profile may claim one. Adopting it into `work` would turn a personal key into
+/// a work key by accident. That is the failure the namespace exists to prevent.
 const LEGACY_PROFILE: &str = "default";
 
 /// Reads and writes credentials in a platform store.
 ///
 /// `Ok(None)` is "this account has no entry", which is a different fact from
-/// "the store could not be read": the first is a missing secret the user can add,
-/// the second is a keyring that is locked or absent. Both fail the manifest load,
-/// but only one of them is fixed by setting a secret.
+/// "the store could not be read". The first is a missing secret the user can
+/// add. The second is a keyring that is locked or absent. Both fail the manifest
+/// load, but only one of them is fixed by setting a secret.
 pub trait CredentialStore: Send + Sync + fmt::Debug {
     /// Read `account` from `service`, if it is there.
     fn get(&self, service: &str, account: &str) -> Result<Option<String>, String>;
@@ -92,16 +92,16 @@ impl CredentialStore for OsKeyring {
 
 /// A [`SecretResolver`] backed by the OS keyring of one profile.
 ///
-/// The profile is the directory the manifest lives in, and it is the namespace:
-/// `work` and `personal` can both hold `anthropic` and get different values from
-/// the same reference.
+/// The profile is the directory the manifest lives in, and it is the namespace.
+/// Both `work` and `personal` can hold `anthropic`. The same reference returns
+/// two values.
 pub struct KeyringResolver {
     profile: String,
     store: Box<dyn CredentialStore>,
 }
 
 impl fmt::Debug for KeyringResolver {
-    /// The profile is safe to print; the store is not asked to describe its
+    /// The profile is safe to print. The store is not asked to describe its
     /// contents.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KeyringResolver")
@@ -117,8 +117,9 @@ impl KeyringResolver {
         Self::with_store(profile, OsKeyring)
     }
 
-    /// Resolve against an injected store. Tests use this; a caller that selects a
-    /// different backend (a headless Linux box with a file store, say) can too.
+    /// Resolve against an injected store. Tests use this. A caller that selects a
+    /// different backend can use it too, such as a headless Linux box with a
+    /// file store.
     pub fn with_store(profile: impl Into<String>, store: impl CredentialStore + 'static) -> Self {
         Self {
             profile: profile.into(),
@@ -145,7 +146,7 @@ impl KeyringResolver {
     /// Write `value` for `reference`, returning the account it was stored under.
     ///
     /// This is the write side of [`SecretResolver::resolve`], and it uses the
-    /// same namespace rule: the CLI cannot store a secret in an account the
+    /// same namespace rule. The CLI cannot store a secret in an account the
     /// resolver would not read.
     pub fn set(&self, reference: &SecretRef, value: &str) -> Result<String, SecretError> {
         let account = self.account(reference);
@@ -163,7 +164,7 @@ impl KeyringResolver {
         self.read(reference).map(|found| found.is_some())
     }
 
-    /// Remove `reference`; `Ok(false)` means it was already absent.
+    /// Remove `reference`. `Ok(false)` means it was already absent.
     pub fn remove(&self, reference: &SecretRef) -> Result<bool, SecretError> {
         // Adopt a legacy entry before deleting it, so `rm anthropic` after an
         // upgrade removes the value `list` just reported rather than saying it
@@ -173,6 +174,31 @@ impl KeyringResolver {
         self.store
             .delete(SERVICE, &account)
             .map_err(|message| store_error(reference, &account, message))
+    }
+
+    /// Remove every entry `references` names, returning the accounts that held
+    /// one.
+    ///
+    /// A reference to another profile is left alone. A manifest may read a
+    /// neighbour's secret with `allow_cross_profile`. Deleting that entry would
+    /// take a credential its owner still wants. The keyring cannot enumerate an
+    /// account list, so an entry the manifest does not name is invisible here.
+    /// That is why a caller reads the manifest before it removes the directory
+    /// the manifest lives in.
+    pub fn remove_all(&self, references: &[SecretRef]) -> Result<Vec<String>, SecretError> {
+        let mut removed = Vec::new();
+        for reference in references {
+            if reference
+                .profile()
+                .is_some_and(|profile| profile != self.profile)
+            {
+                continue;
+            }
+            if self.remove(reference)? {
+                removed.push(self.account(reference));
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -189,9 +215,9 @@ impl KeyringResolver {
     /// Read one value, adopting a legacy unscoped entry for `default`.
     ///
     /// The old account was the bare name. A default profile that finds one copies
-    /// it to `default/<name>` and removes the old entry only after the copy
-    /// succeeds, so a failed write leaves the only copy in place and the next read
-    /// retries. Other profiles never look at the old account.
+    /// it to `default/<name>`. It removes the old entry only after the copy
+    /// succeeds. A failed write therefore leaves the only copy in place, and the
+    /// next read retries. Other profiles never look at the old account.
     fn read(&self, reference: &SecretRef) -> Result<Option<String>, SecretError> {
         if reference.cross_profile() {
             tracing::warn!(
@@ -471,6 +497,37 @@ mod tests {
             !resolver
                 .remove(&reference("keyring:anthropic"))
                 .expect("remove")
+        );
+    }
+
+    #[test]
+    fn remove_all_takes_this_profiles_entries_and_leaves_anothers() {
+        let store = MemoryStore::default();
+        for (account, value) in [
+            ("work/anthropic", "sk-work"),
+            ("work/openai", "sk-openai"),
+            ("personal/anthropic", "sk-personal"),
+        ] {
+            store.set(SERVICE, account, value).expect("seed");
+        }
+        let resolver = KeyringResolver::with_store("work", store.clone());
+
+        let removed = resolver
+            .remove_all(&[
+                reference("keyring:anthropic"),
+                reference("keyring:openai"),
+                reference("keyring:personal/anthropic"),
+                reference("keyring:absent"),
+            ])
+            .expect("remove all");
+
+        assert_eq!(removed, vec!["work/anthropic", "work/openai"]);
+        assert_eq!(store.entry(SERVICE, "work/anthropic"), None);
+        assert_eq!(store.entry(SERVICE, "work/openai"), None);
+        assert_eq!(
+            store.entry(SERVICE, "personal/anthropic").as_deref(),
+            Some("sk-personal"),
+            "a cross-profile reference is its owner's secret, not this profile's"
         );
     }
 

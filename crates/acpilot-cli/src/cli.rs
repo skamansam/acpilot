@@ -642,6 +642,9 @@ pub enum ProfileCommand {
     /// The config directory and every separate state root are moved, so the
     /// database and transcripts do not outlive the identity they belonged to.
     /// Without `--purge` the paths are recoverable from the platform trash.
+    /// `--purge` also removes the keyring entries the profile's `agents.toml`
+    /// names. Without it those entries stay, so a restored profile still has its
+    /// credentials.
     Rm {
         /// Profile name under `<config>/profiles`.
         name: String,
@@ -1725,6 +1728,25 @@ fn run_profile(command: ProfileCommand) -> u8 {
                 return exit::NOT_FOUND;
             }
 
+            // `--purge` also takes the entries the manifest names. The
+            // manifest has to be read while the profile is still on disk,
+            // because the keyring cannot enumerate an account list. A manifest
+            // the loader would refuse does not block a removal. A profile whose
+            // files are broken is one a person may want gone. Such a manifest
+            // only leaves the entries unnamed, which is reported rather than
+            // guessed at.
+            let credential_refs = if purge {
+                match secret::references(&directory) {
+                    Ok(references) => references,
+                    Err(error) => {
+                        eprintln!("acpilot profile rm: the keyring entries were not read: {error}");
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+
             let mut removed = 0;
             for path in paths.into_iter().filter(|path| path.exists()) {
                 let outcome = if purge {
@@ -1757,6 +1779,28 @@ fn run_profile(command: ProfileCommand) -> u8 {
                 Ok(_) => {}
                 Err(error) => {
                     eprintln!("acpilot profile rm: the profile index was not updated: {error}")
+                }
+            }
+
+            // A keyring that cannot be written is a warning, not a failed
+            // removal. The profile is already gone, and a second attempt could
+            // not name the entries any more.
+            if !credential_refs.is_empty() {
+                let resolver = KeyringResolver::new(id.as_str());
+                match resolver.remove_all(&credential_refs) {
+                    Ok(accounts) if !accounts.is_empty() => outln!(
+                        "removed {} {} from the OS keyring",
+                        accounts.len(),
+                        if accounts.len() == 1 {
+                            "credential"
+                        } else {
+                            "credentials"
+                        }
+                    ),
+                    Ok(_) => {}
+                    Err(error) => {
+                        eprintln!("acpilot profile rm: the OS keyring was not cleared: {error}")
+                    }
                 }
             }
             exit::SUCCESS

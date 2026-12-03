@@ -77,9 +77,10 @@ runtime surprise.
 - **Removal is real.** `acpilot profile rm <id>` moves the config directory and
   the separate data, cache, state, and runtime roots to the OS trash. It prints
   each path and forgets the index row. `--purge` deletes them outright. A profile
-  whose `config.toml` is broken can still be deleted. `profile rm` does not
-  delete keyring entries yet. They are a separate store, and the keyring API
-  cannot enumerate them.
+  whose `config.toml` is broken can still be deleted. `--purge` also deletes the
+  keyring entries the profile's `agents.toml` names. Without it those entries
+  stay, so a restored profile keeps its credentials. The keyring API cannot
+  enumerate an account list, so an entry the manifest does not name stays behind.
 - **Cross-profile references** require an explicit opt-in and log a warning on
   every resolution.
 

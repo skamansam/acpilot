@@ -58,7 +58,18 @@ trust root to itself.
 
 Editing the index means re-signing it. The signature covers the file's exact
 bytes. A merge that changes a checksum without a new signature is refused by
-every client rather than silently trusted. `acpilot ext search` on a build whose
+every client rather than silently trusted.
+
+Re-signing is one command, with the maintainer key's 64-hex ed25519 seed:
+
+```bash
+ACPILOT_MAINTAINER_SIGNING_KEY=<64 hex> cargo xtask ext-index
+```
+
+The task parses the listing first. It refuses a key whose public half is not the
+one the build trusts. It then verifies the signature it wrote the way a client
+does. The index and its `.sig` belong in the same pull request. A signature over
+different bytes is the same refusal as no signature at all. `acpilot ext search` on a build whose
 shipped index is stale is still a safe answer: the listings are the release's, not
 a background fetch's.
 
@@ -74,10 +85,15 @@ A registry service needs hosting, a moderation interface, an account system, and
 
 ## Other editors' extensions
 
-TextMate `.tmTheme` files can already be converted:
+TextMate `.tmTheme` files, VS Code JSON themes, VS Code theme folders, and Zed theme files can already be converted:
 
 ```bash
 acpilot ext import-theme --from Dracula.tmTheme --id you.dracula
+acpilot ext import-theme --from Night-Owl-color-theme.json --id you.night-owl
+acpilot ext import-theme --from ./night-owl-theme --id you.night-owl
+acpilot ext import-theme --from ~/.config/zed/themes/one.json --id you.one
 ```
 
-Importing an entire Zed or VS Code extension is future work: their formats carry code (WASM, node), while this format is data. When it happens, the review and the checksum stay the same. The parser is what changes.
+The command reads the format from the document itself, so one verb takes any of them. A folder is read through its `package.json`: `contributes.themes` names each JSON file. A package with one theme keeps the id the command was given. A package with several installs them under `<id>.<label>` each. A Zed file is a family, and every variant installs the same way, under `<id>.<name>`. A path that leaves the folder is refused before a file is opened. When a theme file does not name its own `type`, the package's `uiTheme` (`vs`, `vs-dark`, `hc`, `hc-light`) decides whether it inherits from the light or the dark built-in. A theme that names a file for its `tokenColors` is read with that file from its own folder. A file that names another in turn is followed to the end.
+
+Importing an entire Zed or VS Code **extension** is future work: a code extension carries WASM or node, while a theme file is data. When it happens, the review and the checksum stay the same. The parser is what changes.

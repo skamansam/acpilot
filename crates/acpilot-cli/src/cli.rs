@@ -1,7 +1,7 @@
 //! The argument surface, kept out of `main` so it can be tested.
 //!
 //! Every command here is either a filesystem operation or (later) a call into
-//! `acpilot-proto`; none of them reimplements daemon policy.
+//! `acpilot-proto`. None of them reimplements daemon policy.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,6 +27,32 @@ use crate::ext::{self, Paths};
 use crate::registry;
 use crate::secret;
 
+/// Print one line, and let a reader that closed early be the end of it.
+///
+/// `println!` panics when stdout returns `EPIPE`, so `acpilot ext list | head`
+/// would exit 101 with a panic message. A closed pipe is the shell saying the
+/// page was enough, not a failure of the command. Every line this binary prints
+/// goes through here, so the answer belongs to the CLI rather than to one verb.
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, $($arg)*);
+    }};
+}
+
+/// `out!` with the same answer to a closed reader.
+///
+/// The panel and the rendered reports do not end in a newline of their own, so
+/// they need the other half of the pair.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let mut stdout = std::io::stdout();
+        let _ = write!(stdout, $($arg)*);
+    }};
+}
+
 /// `acpilot` command line.
 #[derive(Debug, Parser)]
 #[command(
@@ -41,9 +67,9 @@ pub struct Cli {
     ///
     /// Accepted before or after the subcommand, because every verb that has an
     /// opinion about identity reads one choice. A single segment is a profile
-    /// name under `<config>/profiles`; a path opens that directory. `tui` and
-    /// `serve` use it only when they start the daemon: a daemon already running
-    /// keeps the profile it was started with, and naming a different one there is
+    /// name under `<config>/profiles`. A path opens that directory. `tui` and
+    /// `serve` use it only when they launch the daemon: a daemon already running
+    /// keeps the profile it was launched with. Naming a different one there is
     /// an error rather than a silent mismatch. A name that does not resolve is an
     /// error, never a quieter fallback: guessing sends a work prompt with a
     /// personal key.
@@ -64,13 +90,13 @@ pub enum Command {
     /// The answer is the installation's, not this build's: `install.json` beside the
     /// binary says `apt`, `brew`, `cargo`, `tarball`, … (ADR 0010), and only the
     /// methods nobody owns are replaced here. A package-managed copy prints the command
-    /// that upgrades it instead, because a binary written over files the package
-    /// manager owns is a file that manager puts back on its next upgrade.
+    /// that upgrades it instead. A binary written over files the package manager
+    /// owns is a file that manager puts back on its next upgrade.
     ///
-    /// An installation nobody owns is updated from the latest release: the asset for
+    /// An installation nobody owns is updated from the latest release. The asset for
     /// this platform is downloaded, its sha256 is compared with the one the release
-    /// published, and only then are the programs written beside the old ones and
-    /// renamed over them, so a failure halfway leaves a program that still runs.
+    /// published. Only then are the programs written beside the old ones and
+    /// renamed over them. A failure halfway leaves a program that still runs.
     Update {
         /// A new `acpilot` binary to put in place of this one, instead of downloading a
         /// release. For a machine that cannot reach GitHub, or a build made here.
@@ -85,11 +111,11 @@ pub enum Command {
         /// is reported and nothing is downloaded.
         #[arg(long, value_name = "TAG")]
         version: Option<String>,
-        /// Only say how this copy was installed; download and replace nothing.
+        /// Only say how this copy was installed. Download and replace nothing.
         #[arg(long)]
         check: bool,
     },
-    /// Install, verify, and approve extensions.
+    /// Install, check, and approve extensions.
     Ext {
         /// Which ext verb.
         #[command(subcommand)]
@@ -110,7 +136,7 @@ pub enum Command {
     /// Create the local account a TCP daemon requires (ADR 0013).
     ///
     /// This is a filesystem operation, not a daemon call: the first account can
-    /// only be created on the machine the daemon runs on, and requiring the daemon
+    /// only be created on the machine the daemon runs on. Requiring the daemon
     /// to be up would make a first install depend on the thing it is securing.
     Auth {
         /// Which auth verb.
@@ -149,21 +175,21 @@ pub enum Command {
     },
     /// Open the terminal UI against a running daemon, or run one here.
     ///
-    /// The TUI is a client, not a second engine: it opens sessions, sends
+    /// The TUI is a client, not a second engine. It opens sessions, sends
     /// prompts and answers permissions over the same API the CLI and the GUI
-    /// use, so nothing it does can drift from what the daemon records. When no
+    /// use. Nothing it does can drift from what the daemon records. When no
     /// daemon answers, the daemon's own core runs inside this process (P6-11), so
-    /// the command needs nothing installed and nothing started — with the trade
+    /// the command needs nothing installed and nothing launched. With the trade
     /// that the sessions it opens end with the window. A daemon that is running
-    /// is always attached to first, and its sessions outlive every client.
+    /// is always attached to first. Its sessions outlive every client.
     Tui {
         /// A directory, or a file inside one. Defaults to this directory.
         ///
         /// A directory is the workspace, as named. A file climbs its parents until
-        /// it finds `.acpilot/config.toml`, because naming a file is naming
-        /// something *in* a project rather than a directory that happens to sit
-        /// inside one. With no project above it the file's own directory is a
-        /// temporary root, and nothing is written: a project exists on disk when
+        /// it finds `.acpilot/config.toml`. Naming a file is naming something *in* a
+        /// project, rather than a directory that happens to sit inside one. With no
+        /// project above it the file's own directory is a
+        /// temporary root. Nothing is written: a project exists on disk when
         /// settings are saved, not when a file is opened.
         #[arg(value_name = "PATH")]
         path: Option<PathBuf>,
@@ -176,7 +202,7 @@ pub enum Command {
         /// Fail if no daemon is running instead of running one in this process.
         ///
         /// For tests, CI and anyone debugging a startup problem: the error is
-        /// more useful than a daemon this client started without being asked.
+        /// more useful than a daemon this client launched without being asked.
         #[arg(long)]
         no_spawn: bool,
         /// Workspace root the daemon serves. Defaults to this directory.
@@ -186,7 +212,7 @@ pub enum Command {
         ///
         /// A socket needs none: its access control is the filesystem. Without this
         /// flag the file the daemon writes beside its socket is read, so a local
-        /// port works with no typing; name a token here when the daemon is
+        /// port works with no typing. Name a token here when the daemon is
         /// somewhere this machine's runtime directory cannot describe.
         #[arg(long, env = "ACPILOT_TOKEN", value_name = "TOKEN")]
         token: Option<String>,
@@ -195,8 +221,8 @@ pub enum Command {
         ///
         /// The design pass: every pane is filled from `acpilot-demo`, and every
         /// action that is not built answers with the task that would build it. It
-        /// is how the layout is argued about before the backend for it exists, and
-        /// it is the same world the desktop app draws when it gets its shell.
+        /// is how the layout is argued about before the backend exists. It is also
+        /// the world the desktop app draws when it gets its shell.
         #[arg(long)]
         demo: bool,
         /// Do not ask the terminal to report the mouse.
@@ -204,24 +230,24 @@ pub enum Command {
         /// Mouse reporting is on by default, and it costs the terminal's own
         /// click-drag selection: most terminals keep it on Shift-drag, but not all.
         /// With this flag the terminal keeps its selection, and the TUI is driven by
-        /// keys alone — every mouse action has a key, so nothing is lost but the
+        /// keys alone. Every mouse action has a key, so nothing is lost but the
         /// pointer.
         #[arg(long)]
         no_mouse: bool,
     },
     /// Serve the daemon and the web UI over HTTP, printing its address and token.
     ///
-    /// One process, serving the same state `/v1` answers from: a browser at the
+    /// One process, serving the same state `/v1` answers from. A browser at the
     /// printed URL talks to the daemon a TUI would attach to, not to a copy of it.
     /// Every request needs `Authorization: Bearer <token>` except the page itself,
     /// which a browser cannot give a header to when the address is typed.
     ///
     /// A loopback port is picked by the operating system unless `--bind` names one,
     /// and a token is generated when `--token` does not supply one. Both are printed
-    /// when the listener is up, in one panel, because a URL without the token stops
-    /// at the page's token field and a token without the port names nothing.
+    /// when the listener is up, in one panel. A URL without the token stops at the
+    /// page's token field, and a token without the port names nothing.
     Serve {
-        /// Accepted for compatibility; `serve` already listens on loopback.
+        /// Accepted for compatibility. `serve` already listens on loopback.
         #[arg(long, hide = true)]
         http: bool,
         /// The address to bind, for example `0.0.0.0:7777`.
@@ -242,8 +268,8 @@ pub enum Command {
     },
     /// Report what this machine has, and what a project is missing.
     ///
-    /// Reads `PATH`, the profile and the workspace; starts no daemon and writes
-    /// nothing. A declared local agent is started once to answer ACP
+    /// Reads `PATH`, the profile and the workspace. Launches no daemon and writes
+    /// nothing. A declared local agent is launched once to answer ACP
     /// `initialize`, because a command on `PATH` is not proof that it speaks
     /// the protocol. A machine with no profile and no agent is healthy — that is
     /// the first-run state, and the editor works in it.
@@ -253,21 +279,21 @@ pub enum Command {
         path: Option<PathBuf>,
         /// The daemon's endpoint, when it is not the default.
         ///
-        /// `doctor` asks `GET /v1/health` here and starts nothing. The same
+        /// `doctor` asks `GET /v1/health` here and launches nothing. The same
         /// variable, `ACPILOT_API_URL`, names the endpoint a launch would use.
         #[arg(long, env = "ACPILOT_API_URL", value_name = "URL|PATH")]
         api_url: Option<String>,
         /// Bearer token for a daemon on a TCP endpoint.
         ///
         /// Without this flag the token a local daemon wrote is read. A socket
-        /// needs none. `doctor` reads it only to ask health; it writes nothing.
+        /// needs none. `doctor` reads it only to ask health. It writes nothing.
         #[arg(long, env = "ACPILOT_TOKEN", value_name = "TOKEN")]
         token: Option<String>,
     },
     /// Probe a declared model server, and print what it answered.
     ///
-    /// Reads the profile's `providers.toml`; starts no daemon and needs none. A
-    /// probe is the only thing that contacts a model server, so it is a command a
+    /// Reads the profile's `providers.toml`. Launches no daemon and needs none. A
+    /// probe is the only thing that contacts a model server. It is a command a
     /// person runs rather than something a startup does on their behalf. A server
     /// that is down is reported with its reason, not retried in the background.
     Models {
@@ -285,7 +311,7 @@ pub enum Command {
     ///
     /// Pairing is the human act the remote bridge requires: the code is shown
     /// here, typed into the driver, single-use and short-lived. The daemon's
-    /// HTTP routes are the contract; these verbs are the terminal's way to them.
+    /// HTTP routes are the contract. These verbs are the terminal's way to them.
     Acp {
         /// Which acp verb.
         #[command(subcommand)]
@@ -295,8 +321,8 @@ pub enum Command {
     ///
     /// This is the terminal's window onto `POST /v1/recipes/{id}/runs`: the same
     /// stream the model lab draws, printed as it arrives. It needs a daemon, and
-    /// starts one when none is running, because a run is the daemon's work and a
-    /// second model client here would be a second answer to provider resolution.
+    /// launches one when none is running. A run is the daemon's work, and a second
+    /// model client here would be a second answer to provider resolution.
     Recipes {
         /// Which recipes verb.
         #[command(subcommand)]
@@ -334,7 +360,7 @@ pub struct AcpEndpoint {
 pub enum AcpCommand {
     /// Issue a one-time code for a driver to claim.
     Pair {
-        /// Let the driver answer permission requests for turns it starts.
+        /// Let the driver answer permission requests for turns it launches.
         #[arg(long)]
         grant_answer_permissions: bool,
         #[command(flatten)]
@@ -356,7 +382,7 @@ pub enum AcpCommand {
         #[command(flatten)]
         endpoint: AcpEndpoint,
     },
-    /// Revoke a driver's token; its next request is refused.
+    /// Revoke a driver's token. Its next request is refused.
     Revoke {
         /// Driver id, as `acpilot acp drivers` prints it.
         id: String,
@@ -370,8 +396,8 @@ pub enum AcpCommand {
 pub enum AgentsCommand {
     /// Remove the `agents.toml` entry promotion wrote for a recipe.
     ///
-    /// This is the inverse of `POST /v1/recipes/{id}/promote`: the block leaves,
-    /// and when it was the only agent the file is removed rather than left as an
+    /// This is the inverse of `POST /v1/recipes/{id}/promote`: the block leaves.
+    /// When it was the only agent, the file is removed rather than left as an
     /// empty manifest the loader would refuse. An entry a person wrote by hand is
     /// refused, because promotion never owned it.
     Rm {
@@ -386,7 +412,7 @@ pub enum RecipesCommand {
     /// Run a recipe's prompt and print the model's answer as it streams.
     ///
     /// The daemon resolves the recipe and its provider, assembles the corpus and
-    /// appends the record; this verb only watches the frames. The answer is
+    /// appends the record. This verb only watches the frames. The answer is
     /// stdout and a reasoning model's thinking is stderr, so a redirect keeps the
     /// answer alone while a terminal shows both. A failed run prints the daemon's
     /// reason on stderr and exits non-zero, so a script can tell an answer from a
@@ -432,9 +458,9 @@ pub enum AuthCommand {
     },
     /// Check a name and password and print a session for it.
     ///
-    /// The access token is what a TCP client sends; the refresh token is the one
+    /// The access token is what a TCP client sends. The refresh token is the one
     /// `/v1/auth/refresh` rotates. Both are printed because this command is the
-    /// local way to obtain them without a running daemon.
+    /// local way to get them without a running daemon.
     Login {
         /// Account name.
         name: String,
@@ -444,14 +470,14 @@ pub enum AuthCommand {
     /// Link an OIDC identity to the local account.
     ///
     /// The subject is the provider's stable `sub` for you, not your email. This is
-    /// a local act on purpose: an email can be reassigned at a provider, and an
+    /// a local act on purpose: an email can be reassigned at a provider. An
     /// automatic match would let the new holder of that address into the daemon.
     Link {
         /// Provider id from `<data>/auth.toml`.
         provider: String,
         /// The provider's `sub` claim.
         subject: String,
-        /// Email to store for display only.
+        /// Email stored only so the account can show it.
         #[arg(long)]
         email: Option<String>,
     },
@@ -462,18 +488,18 @@ pub enum AuthCommand {
 pub enum LspCommand {
     /// List catalog entries, optionally filtered by id, name or language.
     Search {
-        /// Text to match; absent lists everything.
+        /// Text to match. Absent lists everything.
         query: Option<String>,
     },
     /// Install one server version for this machine.
     ///
     /// The catalog's signature and the archive's checksum are checked before
-    /// anything is unpacked. The install is the approval; no daemon restart or
+    /// anything is unpacked. The install is the approval. No daemon restart or
     /// second prompt follows it.
     Install {
         /// Catalog id, as `search` prints it.
         id: String,
-        /// Version to install; the newest published when absent.
+        /// Version to install. The newest published when absent.
         #[arg(long, value_name = "VERSION")]
         version: Option<String>,
     },
@@ -492,7 +518,7 @@ pub enum TokenCommand {
     /// Replace the token, refusing every client that holds the old one.
     ///
     /// Writes the file the daemon reads. Nothing restarts: the daemon reads it per
-    /// request, so the new token applies from the next call — which is the point,
+    /// request, so the new token applies from the next call. Which is the point,
     /// since a rotation is something you do about a token you think leaked.
     Rotate,
 }
@@ -543,8 +569,8 @@ pub enum WorkspaceCommand {
 /// Everything under `acpilot profile`.
 ///
 /// Every verb here is a filesystem operation: a profile is a directory and a row
-/// in the registry, so none of them needs a daemon, and one that did would fail
-/// on the machine that most needs it — a first install with nothing running.
+/// in the registry. None of them needs a daemon, and one that did would fail
+/// on the machine that most needs it. A first install with nothing running.
 #[derive(Debug, Subcommand)]
 pub enum ProfileCommand {
     /// Create a profile: its directories, its `config.toml` and its registry row.
@@ -580,7 +606,7 @@ pub enum ProfileCommand {
     ///
     /// Writes `active_profile` in the registry, which is the layer a launch reads
     /// after the flag, the environment and the project's marker. A daemon that is
-    /// already running keeps the profile it was started with.
+    /// already running keeps the profile it was launched with.
     Use {
         /// Profile name under `<config>/profiles`.
         name: String,
@@ -600,9 +626,9 @@ pub enum ProfileCommand {
     },
     /// Print every effective setting of two profiles, with the file that set it.
     ///
-    /// The answer to "why is it doing that?": a key that differs names the value
-    /// on each side and the layer that won, which is the same cascade a launch
-    /// reads rather than a second implementation of it.
+    /// The answer to "why is it doing that?" A key that differs names the value
+    /// on each side and the layer that won. That is the same cascade a launch
+    /// reads, rather than a second implementation of it.
     Diff {
         /// Left profile.
         a: String,
@@ -611,7 +637,7 @@ pub enum ProfileCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
-    /// Move a profile and its state to the OS trash, or delete them with `--purge`.
+    /// Move a profile and its state to the OS trash, or remove them with `--purge`.
     ///
     /// The config directory and every separate state root are moved, so the
     /// database and transcripts do not outlive the identity they belonged to.
@@ -619,7 +645,7 @@ pub enum ProfileCommand {
     Rm {
         /// Profile name under `<config>/profiles`.
         name: String,
-        /// Delete outright instead of moving to the OS trash.
+        /// Remove outright instead of moving to the OS trash.
         #[arg(long)]
         purge: bool,
         /// Where profiles live, when it is not the default config root.
@@ -629,8 +655,8 @@ pub enum ProfileCommand {
     /// Write this profile's configuration to a file, or print it.
     ///
     /// Keyring references stay references. `--with-secrets` adds a separate
-    /// `secrets` map instead of rewriting a manifest into a plaintext credential,
-    /// and requires an output file so the values never land in a terminal log.
+    /// `secrets` map instead of rewriting a manifest into a plaintext credential.
+    /// It requires an output file, so the values never land in a terminal log.
     Export {
         /// Profile name under `<config>/profiles`.
         name: String,
@@ -651,7 +677,7 @@ pub enum ProfileCommand {
 
 /// Everything under `acpilot secret`.
 ///
-/// `set` reads the value from stdin; there is deliberately no `--value`, because
+/// `set` reads the value from stdin. There is deliberately no `--value`, because
 /// an argument is visible in shell history and in `ps`.
 #[derive(Debug, Subcommand)]
 pub enum SecretCommand {
@@ -771,10 +797,13 @@ pub enum ExtCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
-    /// Import a TextMate `.tmTheme` as a theme extension and install it.
+    /// Import a theme from another editor and install it.
     ImportTheme {
-        /// Path to a `.tmTheme` file.
-        #[arg(long, value_name = "FILE")]
+        /// Path to a theme file, or to a theme folder. A `.tmTheme` plist, a VS Code JSON
+        /// theme, and a Zed theme file all import. A folder imports its JSON and `.tmTheme`
+        /// files, except a file a theme names as its syntax document, and names the files it
+        /// leaves alone.
+        #[arg(long, value_name = "PATH")]
         from: PathBuf,
         /// Namespaced theme id to import it as, for example `acpilot.hangar`.
         #[arg(long)]
@@ -795,7 +824,7 @@ pub enum ExtCommand {
     },
     /// Rehash every installed version and report any that are blocked.
     Verify {
-        /// Verify everything. Required: a partial verify is not a safety check.
+        /// Check everything. Required: a partial check is not a safety check.
         #[arg(long)]
         all: bool,
         /// Print the verdicts as one JSON document.
@@ -806,7 +835,7 @@ pub enum ExtCommand {
     },
     /// Remove versions no profile activates.
     Prune {
-        /// Report what would be removed without deleting anything.
+        /// Report what would be removed without removing anything.
         #[arg(long)]
         dry_run: bool,
         /// Print what would be or was removed as one JSON document.
@@ -874,7 +903,7 @@ pub struct StoreArgs {
 /// Where the config (and therefore profiles) live.
 #[derive(Debug, Args)]
 pub struct ConfigArgs {
-    /// Acpilot config root; profiles live under `<config>/profiles`.
+    /// Acpilot config root. Profiles live under `<config>/profiles`.
     #[arg(long, value_name = "PATH")]
     pub config: Option<PathBuf>,
 }
@@ -895,8 +924,8 @@ pub struct SecretProfileArgs {
 pub enum KeysCommand {
     /// Build the table `acpilot tui` would use and list it.
     ///
-    /// A pack's layer that takes a key already in use is refused with both verbs
-    /// named and the pack that wrote it, rather than resolved by going unnoticed.
+    /// A pack's layer that takes a key already in use is refused. The refusal names
+    /// both verbs and the pack that wrote the layer, rather than going unnoticed.
     Check,
 }
 
@@ -905,8 +934,8 @@ pub fn run(cli: Cli) -> u8 {
     let Cli { profile, command } = cli;
     match command {
         Some(Command::Version) => {
-            println!("acpilot {}", acpilot_core::VERSION);
-            println!("api      {API_PREFIX}");
+            outln!("acpilot {}", acpilot_core::VERSION);
+            outln!("api      {API_PREFIX}");
             exit::SUCCESS
         }
         Some(Command::Update {
@@ -970,12 +999,12 @@ pub fn run(cli: Cli) -> u8 {
         ),
 
         None => {
-            // `clap` prints usage on --help; with no subcommand, do the same
+            // `clap` prints usage on --help. With no subcommand, do the same
             // rather than pretending to do work.
             use clap::CommandFactory;
             let mut command = Cli::command();
             let _ = command.print_help();
-            println!();
+            outln!();
             exit::USAGE
         }
     }
@@ -1002,7 +1031,7 @@ fn run_doctor(
     );
     match doctor::collect(path, profile, &installed, &probe_agent, daemon) {
         Ok(report) => {
-            print!("{}", report.render());
+            out!("{}", report.render());
             if report.ok() {
                 exit::SUCCESS
             } else {
@@ -1016,7 +1045,7 @@ fn run_doctor(
     }
 }
 
-/// Open a workspace against a running daemon, starting one when it is not there.
+/// Open a workspace against a running daemon, launching one when it is not there.
 fn run_workspace(command: WorkspaceCommand, profile: Option<&str>) -> u8 {
     let WorkspaceCommand::Open {
         path,
@@ -1041,7 +1070,7 @@ fn run_workspace(command: WorkspaceCommand, profile: Option<&str>) -> u8 {
     let root = root.to_string_lossy().into_owned();
     // `--profile` is a name at this surface, and `acpilotd` wants the directory
     // that name resolves to. Resolving here keeps `workspace open --profile work`
-    // from starting a daemon that treats `work` as a relative path.
+    // from launching a daemon that treats `work` as a relative path.
     let profile_directory = match profile {
         Some(name) => match acpilot_profile::Profile::named(name) {
             Ok(profile) => Some(profile.root().to_path_buf()),
@@ -1090,7 +1119,7 @@ fn run_workspace(command: WorkspaceCommand, profile: Option<&str>) -> u8 {
     };
     match runtime.block_on(running.client.open_workspace(profile, &request)) {
         Ok(opened) => {
-            println!(
+            outln!(
                 "opened {} (profile {})",
                 opened.id,
                 if opened.profile.is_empty() {
@@ -1139,7 +1168,7 @@ fn profile_registry_path(root: &Path) -> PathBuf {
 /// The directories `id` owns, under the root this command was given.
 ///
 /// The platform's split (config, data, cache, state, runtime) when the root is the
-/// platform's own; one root with the same shape when `--config` names another,
+/// platform's own. One root with the same shape when `--config` names another,
 /// which is what a portable install and a test own. `profile rm` uses this too, so
 /// a removal takes away exactly what a creation made.
 fn profile_roots(root: &Path, id: &ProfileId) -> ProfileRoots {
@@ -1231,7 +1260,7 @@ fn create_profile(
         eprintln!("acpilot profile new: {error}");
         return exit::FAILURE;
     }
-    println!("created {id} at {}", roots.config.display());
+    outln!("created {id} at {}", roots.config.display());
     exit::SUCCESS
 }
 
@@ -1246,8 +1275,8 @@ fn list_profiles(config: &ConfigArgs) -> u8 {
         }
     };
     if registry.profiles.is_empty() {
-        println!("no profiles in {}", root.display());
-        println!("  acpilot profile new work creates one");
+        outln!("no profiles in {}", root.display());
+        outln!("  acpilot profile new work creates one");
         return exit::SUCCESS;
     }
     for (id, record) in &registry.profiles {
@@ -1260,7 +1289,7 @@ fn list_profiles(config: &ConfigArgs) -> u8 {
             .extends
             .as_ref()
             .map_or_else(String::new, |parent| format!("  extends {parent}"));
-        println!(
+        outln!(
             "{marker} {:<16} {}{extends}",
             id.as_str(),
             record.label_or(id)
@@ -1294,23 +1323,23 @@ fn show_profile(name: &str, config: &ConfigArgs) -> u8 {
         );
         return exit::NOT_FOUND;
     }
-    println!("profile    {id}");
+    outln!("profile    {id}");
     match record {
         Some(record) => {
-            println!("label      {}", record.label_or(&id));
-            println!(
+            outln!("label      {}", record.label_or(&id));
+            outln!(
                 "extends    {}",
                 record.extends.as_ref().map_or("none", ProfileId::as_str)
             );
-            println!(
+            outln!(
                 "created    {}",
                 record.created_at.as_deref().unwrap_or("not recorded")
             );
         }
-        None => println!("registry   no row · the directory exists without one"),
+        None => outln!("registry   no row · the directory exists without one"),
     }
     let active = registry.active_profile.as_ref() == Some(&id);
-    println!("active     {active}");
+    outln!("active     {active}");
     for (label, path) in [
         ("config", &roots.config),
         ("data", &roots.data),
@@ -1319,7 +1348,7 @@ fn show_profile(name: &str, config: &ConfigArgs) -> u8 {
         ("runtime", &roots.runtime),
     ] {
         let state = if path.exists() { "present" } else { "missing" };
-        println!("{label:<10} {} · {state}", path.display());
+        outln!("{label:<10} {} · {state}", path.display());
     }
     exit::SUCCESS
 }
@@ -1349,7 +1378,7 @@ fn use_profile(name: &str, config: &ConfigArgs) -> u8 {
         return exit::NOT_FOUND;
     }
     if registry.active_profile.as_ref() == Some(&id) {
-        println!("{id} is already the active profile");
+        outln!("{id} is already the active profile");
         return exit::SUCCESS;
     }
     registry.active_profile = Some(id.clone());
@@ -1357,7 +1386,7 @@ fn use_profile(name: &str, config: &ConfigArgs) -> u8 {
         eprintln!("acpilot profile use: {error}");
         return exit::FAILURE;
     }
-    println!("active profile is now {id}");
+    outln!("active profile is now {id}");
     exit::SUCCESS
 }
 
@@ -1418,7 +1447,7 @@ fn import_profile(file: &Path, config: &ConfigArgs) -> u8 {
     }
     let mut written = 0;
     for (name, value) in files {
-        // The allow-list is the export's own, so an import cannot write a database,
+        // The allow-list is the export's own. An import cannot write a database,
         // a lock or a file a newer binary invented into a profile directory.
         if !acpilot_profile::export::FILES.contains(&name.as_str()) {
             let _ = std::fs::remove_dir_all(&roots.config);
@@ -1458,7 +1487,7 @@ fn import_profile(file: &Path, config: &ConfigArgs) -> u8 {
         eprintln!("acpilot profile import: {error}");
         return exit::FAILURE;
     }
-    println!("imported {id} from {} · {written} files", file.display());
+    outln!("imported {id} from {} · {written} files", file.display());
     exit::SUCCESS
 }
 
@@ -1531,8 +1560,8 @@ fn diff_profiles(a: &str, b: &str, config: &ConfigArgs) -> u8 {
     let project_config = project
         .project()
         .map(acpilot_profile::project::Project::config_path);
-    // The same cascade a launch reads, so this answers the question a launch
-    // would: an explanation built from a second copy of the rules would agree
+    // The same cascade a launch reads. This answers the question a launch
+    // would. An explanation built from a second copy of the rules would agree
     // with itself and disagree with the daemon.
     let left_values = match Cascade::for_launch(Some(&user), project_config.as_deref(), Some(&left))
         .and_then(|cascade| cascade.settings().map(|_| cascade))
@@ -1557,7 +1586,7 @@ fn diff_profiles(a: &str, b: &str, config: &ConfigArgs) -> u8 {
                 return exit::FAILURE;
             }
         };
-    println!("{a} -> {b}");
+    outln!("{a} -> {b}");
     let mut keys: Vec<&String> = left_values.keys().chain(right_values.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -1569,16 +1598,16 @@ fn diff_profiles(a: &str, b: &str, config: &ConfigArgs) -> u8 {
             continue;
         }
         differences += 1;
-        println!("  {key}");
+        outln!("  {key}");
         let (value, origin) =
             left.map_or(("not set", "-"), |pair| (pair.0.as_str(), pair.1.as_str()));
-        println!("    {a}: {value}\n       from {origin}");
+        outln!("    {a}: {value}\n       from {origin}");
         let (value, origin) =
             right.map_or(("not set", "-"), |pair| (pair.0.as_str(), pair.1.as_str()));
-        println!("    {b}: {value}\n       from {origin}");
+        outln!("    {b}: {value}\n       from {origin}");
     }
     if differences == 0 {
-        println!("  no effective difference");
+        outln!("  no effective difference");
     }
     exit::SUCCESS
 }
@@ -1644,7 +1673,7 @@ fn run_profile(command: ProfileCommand) -> u8 {
             match output {
                 Some(path) => match export::write(&document, &path, with_secrets) {
                     Ok(()) => {
-                        println!("exported {id} to {}", path.display());
+                        outln!("exported {id} to {}", path.display());
                         exit::SUCCESS
                     }
                     Err(message) => {
@@ -1653,7 +1682,7 @@ fn run_profile(command: ProfileCommand) -> u8 {
                     }
                 },
                 None => {
-                    print!("{document}");
+                    out!("{document}");
                     exit::SUCCESS
                 }
             }
@@ -1709,9 +1738,9 @@ fn run_profile(command: ProfileCommand) -> u8 {
                 }
                 removed += 1;
                 if purge {
-                    println!("removed {}", path.display());
+                    outln!("removed {}", path.display());
                 } else {
-                    println!("moved {} to the trash", path.display());
+                    outln!("moved {} to the trash", path.display());
                 }
             }
             if removed == 0 {
@@ -1719,8 +1748,8 @@ fn run_profile(command: ProfileCommand) -> u8 {
                 return exit::NOT_FOUND;
             }
 
-            // The index is disposable, so a failure here is a warning rather than
-            // a failed removal: the profile is already gone, and discovery rebuilds
+            // The index is disposable. A failure here is a warning rather than
+            // a failed removal: the profile is already gone. Discovery rebuilds
             // the rows it needs from the directories that remain.
             match acpilot_store::Index::open(acpilot_profile::index_path())
                 .and_then(|index| index.forget_profile(id.as_str()))
@@ -1779,8 +1808,8 @@ fn run_config(command: ConfigCommand, profile: Option<&str>) -> u8 {
     };
     match cascade.explain(&key) {
         Ok(explanation) => {
-            println!("{} = {}", explanation.key, explanation.render_value());
-            println!("  from {}", explanation.origin);
+            outln!("{} = {}", explanation.key, explanation.render_value());
+            outln!("  from {}", explanation.origin);
             exit::SUCCESS
         }
         Err(error) => {
@@ -1804,7 +1833,7 @@ fn run_agents(command: AgentsCommand, profile: Option<&str>) -> u8 {
             let path = acpilot_agent::promote::path_in(profile.root());
             match acpilot_agent::promote::demote(&path, &id) {
                 Ok(()) => {
-                    println!("removed {id} from {}", path.display());
+                    outln!("removed {id} from {}", path.display());
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -1883,10 +1912,10 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
         match action {
             Action::Pair(grant) => match client.pair_driver(grant).await {
                 Ok(code) => {
-                    println!("code {}", code.code);
-                    println!("expires {}", code.expires_at);
+                    outln!("code {}", code.code);
+                    outln!("expires {}", code.expires_at);
                     if let Some(url) = code.handshake_url {
-                        println!("connect {url}");
+                        outln!("connect {url}");
                     }
                     exit::SUCCESS
                 }
@@ -1899,27 +1928,28 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
                 Ok(bridge) => {
                     if json {
                         match serde_json::to_string_pretty(&bridge) {
-                            Ok(text) => println!("{text}"),
+                            Ok(text) => outln!("{text}"),
                             Err(error) => {
                                 eprintln!("acpilot acp bridge: {error}");
                                 return exit::FAILURE;
                             }
                         }
                     } else if bridge.enabled {
-                        println!("enabled");
+                        outln!("enabled");
                         if let Some(bind) = bridge.bind {
-                            println!("bind {bind}");
+                            outln!("bind {bind}");
                         }
                         if let Some(url) = bridge.public_url {
-                            println!("public {url}");
+                            outln!("public {url}");
                         }
-                        println!("token required {}", bridge.require_token);
-                        println!(
+                        outln!("token required {}", bridge.require_token);
+                        outln!(
                             "drivers {} connected · {} known",
-                            bridge.connected, bridge.known_drivers
+                            bridge.connected,
+                            bridge.known_drivers
                         );
                     } else {
-                        println!("off");
+                        outln!("off");
                     }
                     exit::SUCCESS
                 }
@@ -1932,17 +1962,17 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
                 Ok(drivers) => {
                     if json {
                         match serde_json::to_string_pretty(&drivers) {
-                            Ok(text) => println!("{text}"),
+                            Ok(text) => outln!("{text}"),
                             Err(error) => {
                                 eprintln!("acpilot acp drivers: {error}");
                                 return exit::FAILURE;
                             }
                         }
                     } else if drivers.is_empty() {
-                        println!("no drivers paired");
+                        outln!("no drivers paired");
                     } else {
                         for driver in drivers {
-                            println!(
+                            outln!(
                                 "{}\t{}\t{:?}\t{} sessions · {} turns\t{}",
                                 driver.id,
                                 driver.name,
@@ -1962,7 +1992,7 @@ fn run_acp(command: AcpCommand, profile: Option<&str>) -> u8 {
             },
             Action::Revoke(id) => match client.revoke_driver(&id).await {
                 Ok(driver) => {
-                    println!("revoked {}", driver.id);
+                    outln!("revoked {}", driver.id);
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -1985,7 +2015,7 @@ fn run_recipes(command: RecipesCommand, profile: Option<&str>) -> u8 {
         token,
     } = command;
     // `--profile` is a name here and a directory at the daemon, the same split
-    // `workspace open` makes: a daemon started with `--profile work` would treat
+    // `workspace open` makes: a daemon launched with `--profile work` would treat
     // it as a relative path.
     let mut daemon_args = Vec::new();
     if let Some(name) = profile {
@@ -2036,7 +2066,7 @@ fn run_recipes(command: RecipesCommand, profile: Option<&str>) -> u8 {
         let mut stream = running.client.run_recipe(&id, root.as_deref(), &request);
         let mut out = std::io::stdout();
         let mut err = std::io::stderr();
-        // Whether a thought is open on stderr, so the answer starts on its own
+        // Whether a thought is open on stderr, so the answer launches on its own
         // line instead of continuing the thought's.
         let mut thinking = false;
         while let Some(frame) = stream.next().await {
@@ -2071,7 +2101,7 @@ fn run_recipes(command: RecipesCommand, profile: Option<&str>) -> u8 {
                             }
                         }
                     } else {
-                        // The answer is stdout; the record's id is a note for the
+                        // The answer is stdout. The record's id is a note for the
                         // person, so piping the answer stays clean.
                         if thinking {
                             let _ = writeln!(err);
@@ -2126,8 +2156,8 @@ fn run_models(command: ModelsCommand, profile: Option<&str>) -> u8 {
         }
     };
     if targets.is_empty() {
-        println!("no providers declared in {}", path.display());
-        println!("  add a `[[providers]]` table to that file, then ask it here");
+        outln!("no providers declared in {}", path.display());
+        outln!("  add a `[[providers]]` table to that file, then ask it here");
         return exit::SUCCESS;
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -2141,8 +2171,8 @@ fn run_models(command: ModelsCommand, profile: Option<&str>) -> u8 {
         }
     };
     // The keyring namespace is the profile's directory name, the same rule the
-    // daemon applies: two spellings would let one surface read a token the other
-    // cannot, and the difference would look like a server problem.
+    // daemon applies. Two spellings would let one surface read a token the other
+    // cannot. The difference would look like a server problem.
     let keyring = profile
         .root()
         .file_name()
@@ -2163,12 +2193,12 @@ fn run_models(command: ModelsCommand, profile: Option<&str>) -> u8 {
         // opinion about what a refused credential means.
         let credential = acpilotd::providers::Credential::resolve(keyring.as_ref(), &request);
         let row = runtime.block_on(acpilotd::providers::probe(&request, credential));
-        println!("{}", render_provider(&row));
+        outln!("{}", render_provider(&row));
         if let Some(detail) = &row.detail {
-            println!("  {detail}");
+            outln!("  {detail}");
         }
         // Written where the daemon reads it, so a restart shows this answer. A
-        // verb that asked and then forgot would make every start look unprobed.
+        // verb that asked and then forgot would make every launch look unprobed.
         remembered.record(declaration, &row);
         if matches!(
             row.status,
@@ -2211,7 +2241,7 @@ fn probe_targets<'a>(
 fn models_profile(flag: Option<&str>) -> Result<acpilot_profile::Profile, String> {
     match flag {
         // A path is a profile directory and a single segment is a name under
-        // `<config>/profiles`: the rule the global flag documents, so `--profile
+        // `<config>/profiles`: the rule the global flag documents. `--profile
         // work` and `--profile ./work` cannot mean two directories.
         Some(name) if Path::new(name).components().count() > 1 => {
             acpilot_profile::Profile::open(name).map_err(|error| error.to_string())
@@ -2262,12 +2292,12 @@ fn status_word(status: ProviderStatus) -> &'static str {
     }
 }
 
-/// Ask `GET /v1/health` what is listening, without starting anything.
+/// Ask `GET /v1/health` what is listening, without launching anything.
 ///
-/// A local daemon answers immediately or is not there, so the bound is short: a
-/// slow answer is a busy machine, not a daemon starting, and waiting longer would
+/// A local daemon answers immediately or is not there. The bound is short: a
+/// slow answer is a busy machine, not a daemon launching, and waiting longer would
 /// make `doctor` feel hung. `Refused` is kept apart from `Down` because a `401`
-/// proves something is listening — the fix is a token, not a launch.
+/// proves something is listening. The fix is a token, not a launch.
 fn probe_daemon(endpoint: &str, token: Option<&str>) -> doctor::Daemon {
     use std::time::Duration;
 
@@ -2318,8 +2348,8 @@ fn probe_daemon(endpoint: &str, token: Option<&str>) -> doctor::Daemon {
 ///
 /// This is the handshake half of first run: a command on `PATH` proves a file
 /// exists, not that it speaks ACP. The session is opened with no workspace, no
-/// broker and no terminals, so this client advertises none of them; `initialize`
-/// starts no conversation and sends no prompt. The child is killed when the
+/// broker and no terminals, so this client advertises none of them. `initialize`
+/// launches no conversation and sends no prompt. The child is killed when the
 /// session is dropped, including when the wait below expires.
 fn probe_agent(spec: &acpilot_agent::AgentSpec) -> doctor::HandshakeOutcome {
     use std::sync::Arc;
@@ -2366,14 +2396,14 @@ fn probe_agent(spec: &acpilot_agent::AgentSpec) -> doctor::HandshakeOutcome {
 /// What `acpilot tui` was asked for.
 ///
 /// A struct rather than seven arguments: one of them is about the daemon, one is
-/// about the design pass and one is about the terminal, and a positional list of
+/// about the design pass and one is about the terminal. A positional list of
 /// booleans is where `demo` and `no_spawn` get swapped by the next person.
 struct TuiFlags {
     /// The project to open.
     path: Option<PathBuf>,
     /// The daemon's endpoint, when it is not the default.
     api_url: Option<String>,
-    /// Fail instead of starting a daemon.
+    /// Fail instead of launching a daemon.
     no_spawn: bool,
     /// The profile to serve.
     profile: Option<PathBuf>,
@@ -2391,8 +2421,8 @@ struct TuiFlags {
 /// (P6-11).
 ///
 /// The daemon's flags are here because they only matter on the launch path this
-/// command owns. A daemon that is already running was started with its own, and
-/// pretending otherwise would show one project's sessions under another's name —
+/// command owns. A daemon that is already running was launched with its own flags.
+/// Pretending otherwise would show one project's sessions under another's name,
 /// so a mismatch is refused rather than ignored.
 fn run_tui(flags: TuiFlags) -> u8 {
     let TuiFlags {
@@ -2406,13 +2436,13 @@ fn run_tui(flags: TuiFlags) -> u8 {
         mouse,
     } = flags;
     // The design pass comes first, before anything is resolved: it has no daemon
-    // to start, no project to find and no profile to read, and a flag that still
+    // to launch, no project to find and no profile to read. A flag that still
     // touched the disk would be a flag that fails on a machine with neither.
     if demo {
         // The design pass reads nothing from disk, themes included: it draws in the
         // built-in default, which is the theme a person who set nothing has.
         let theme = match Settings::load(None, None) {
-            Ok(settings) => match tui_theme(&settings) {
+            Ok(settings) => match tui_theme(&settings, None) {
                 Ok(theme) => theme,
                 Err(message) => {
                     eprintln!("acpilot tui: {message}");
@@ -2433,7 +2463,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
         };
     }
 
-    // What the person named, or where they are: the workspace and the project are
+    // What the person named, or where they are. The workspace and the project are
     // implied by the argument rather than by two flags that have to agree with it.
     let root = match Root::resolve(path.as_deref()) {
         Ok(root) => root,
@@ -2444,10 +2474,10 @@ fn run_tui(flags: TuiFlags) -> u8 {
     };
     let workspace = workspace.unwrap_or_else(|| root.root().to_path_buf());
     // What the command was pointed at, before the workspace became a daemon
-    // argument: a file is opened in the editor, and a directory names only a place.
+    // argument: a file is opened in the editor. A directory names only a place.
     let initial = initial_file(path.as_deref(), &workspace);
     // One resolution order for the profile, so the theme and the daemon cannot
-    // read two different identities. The flag may still name a directory; a name
+    // read two different identities. The flag may still name a directory. A name
     // comes from the environment, the project marker, `active_profile`, or the
     // created `default`.
     let resolved = match ProfileResolver::new()
@@ -2467,7 +2497,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
     };
     let profile = resolved.profile().clone();
     // The theme is resolved after the profile is known, because `profile.toml` is
-    // a layer of the same cascade: reading it before that would draw the global
+    // a layer of the same cascade. Reading it before that would draw the global
     // theme for the first frame and the profile's after a save.
     let settings = match root.settings_with_profile(Some(&profile)) {
         Ok(settings) => settings,
@@ -2476,7 +2506,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
             return exit::FAILURE;
         }
     };
-    let theme = match tui_theme(&settings) {
+    let theme = match tui_theme(&settings, Some(profile.root())) {
         Ok(theme) => theme,
         Err(message) => {
             eprintln!("acpilot tui: {message}");
@@ -2495,7 +2525,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
         token: token.clone(),
         // Unused here: this path never spawns a process — when no daemon answers,
         // the core below runs in this one. The field belongs to `ensure`, which is
-        // what starts `acpilotd` for a caller that wants a separate process.
+        // what launches `acpilotd` for a caller that wants a separate process.
         daemon_args: Vec::new(),
     };
     let in_process = InProcess {
@@ -2511,7 +2541,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
     };
 
     // Only a daemon someone else is holding can disagree about the profile or the
-    // workspace: one this command started — in a process before, in this one now —
+    // workspace: one this command launched. In a process before, in this one now —
     // was given both just above.
     if running.attached() {
         if implied {
@@ -2535,7 +2565,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
         }
     }
 
-    // The files the theme came from: the client watches them, so an edit to either
+    // The files the theme came from: the client watches them. An edit to either
     // is the colours on screen rather than a note to restart.
     let theme_files = acpilot_tui::ThemeFiles {
         user: Some(acpilot_profile::user_config_path()),
@@ -2546,7 +2576,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
         terminal: None,
     };
     // The token the launch settled on, which for an embedded daemon is the one it
-    // generated — the caller could not have had it before the launch.
+    // generated. The caller could not have had it before the launch.
     let token = running.token().map(str::to_owned);
     match acpilot_tui::run(
         &running.endpoint,
@@ -2566,7 +2596,7 @@ fn run_tui(flags: TuiFlags) -> u8 {
 
 /// Build the key table a launch would use and print it.
 ///
-/// It reads what the client reads — the profile's `keymap.toml`, under the layers
+/// It reads what the client reads. The profile's `keymap.toml`, under the layers
 /// its activated extensions contribute — so the check and the screen cannot
 /// disagree about which key means what.
 fn run_keys(command: KeysCommand, profile: Option<&str>) -> u8 {
@@ -2616,13 +2646,13 @@ fn run_keys(command: KeysCommand, profile: Option<&str>) -> u8 {
                 }
             };
             for layer in &layers {
-                println!("layer {} · {} keys", layer.extension, layer.keys.len());
+                outln!("layer {} · {} keys", layer.extension, layer.keys.len());
             }
-            println!("preset {}", keymap.preset_name());
+            outln!("preset {}", keymap.preset_name());
             for context in acpilot_tui::keymap::Context::ALL {
-                println!("[{}]", context.name());
+                outln!("[{}]", context.name());
                 for (keys, what) in keymap.rows(context) {
-                    println!("  {keys:<18} {what}");
+                    outln!("  {keys:<18} {what}");
                 }
             }
             exit::SUCCESS
@@ -2632,10 +2662,10 @@ fn run_keys(command: KeysCommand, profile: Option<&str>) -> u8 {
 
 /// The file a launch named, relative to the workspace root.
 ///
-/// The daemon addresses files by workspace-relative path, so an argument from the
-/// shell has to be translated before it can be read: an absolute path and a relative
+/// The daemon addresses files by workspace-relative path. An argument from the
+/// shell has to be translated before it can be read. An absolute path and a relative
 /// one are two spellings of one file. A directory names no file, and a file outside
-/// the workspace — possible when `--workspace` names another tree — is not one this
+/// the workspace. Possible when `--workspace` names another tree. Is not one this
 /// launch can open.
 fn initial_file(named: Option<&std::path::Path>, root: &std::path::Path) -> Option<String> {
     let named = named?;
@@ -2657,7 +2687,7 @@ fn initial_file(named: Option<&std::path::Path>, root: &std::path::Path) -> Opti
 
 /// The address `acpilot serve` asks for when no `--bind` names one.
 ///
-/// Port zero is a request, not an address: the OS picks a free loopback port and
+/// Port zero is a request, not an address. The OS picks a free loopback port and
 /// the listener it hands back is the one the panel prints.
 const DEFAULT_SERVE_ADDR: &str = "127.0.0.1:0";
 
@@ -2676,8 +2706,8 @@ struct ServeFlags {
 /// Serve the daemon and the web UI over HTTP until interrupted.
 ///
 /// The runtime is built here because the daemon's future is async and this binary
-/// is not: `ensure_or_embed_blocking` would start the embedded listener, which
-/// binds `127.0.0.1:0` with a token no other process can learn — exactly what a
+/// is not. `ensure_or_embed_blocking` would launch the embedded listener, which
+/// binds `127.0.0.1:0` with a token no other process can learn. Exactly what a
 /// browser on another machine cannot use.
 fn run_serve(flags: ServeFlags) -> u8 {
     let ServeFlags {
@@ -2688,7 +2718,7 @@ fn run_serve(flags: ServeFlags) -> u8 {
     } = flags;
     let addr = bind.unwrap_or_else(|| DEFAULT_SERVE_ADDR.to_owned());
 
-    // Before the bind, like the daemon does it: a listener that is up for even a
+    // Before the bind, like the daemon does it. A listener that is up for even a
     // moment without an answer to "who are you" is the hole the token closes.
     let token_path = acpilot_host::token::path();
     let secret = match token {
@@ -2737,7 +2767,7 @@ fn run_serve(flags: ServeFlags) -> u8 {
     let workspace = workspace.unwrap_or_else(|| PathBuf::from("."));
     // Inside the runtime: startup spawns the compaction and reaping timers, once
     // per profile. `serve` hosts every profile the config root holds, the same
-    // way `acpilotd` does; `--profile` chooses which one a headerless read is
+    // way `acpilotd` does. `--profile` chooses which one a headerless read is
     // about, not which one exists.
     let profiles = match runtime.block_on(async {
         acpilotd::profiles::Profiles::discover(profile.as_deref(), &workspace, false)
@@ -2756,7 +2786,7 @@ fn run_serve(flags: ServeFlags) -> u8 {
             acpilotd::Target::Tcp(addr),
             acpilotd::shutdown(),
             move |bound| {
-                print!(
+                out!(
                     "{}",
                     serve_panel(&bound, &secret, &token_path, started.elapsed())
                 )
@@ -2778,8 +2808,8 @@ fn run_serve(flags: ServeFlags) -> u8 {
 /// The address and token, in the shape a dev server prints.
 ///
 /// One panel, because the two facts only help together: a URL without the token
-/// stops at the page's token field, and a token without the port names nothing.
-/// Plain text, so it reads the same in a terminal, a CI log and a scrollback;
+/// stops at the page's token field. A token without the port names nothing.
+/// Plain text. It reads the same in a terminal, a CI log and a scrollback.
 /// colour would be the only thing lost when either is redirected.
 fn serve_panel(
     bound: &acpilotd::Bound,
@@ -2797,7 +2827,7 @@ fn serve_panel(
         ready_in.as_millis()
     );
     // A wildcard bind is the right thing to listen on and the wrong thing to
-    // type, so when the two differ the panel says both rather than guessing which
+    // type. When the two differ the panel says both rather than guessing which
     // one the person needs.
     if let acpilotd::Bound::Tcp(addr) = bound {
         let addr = addr.to_string();
@@ -2827,11 +2857,11 @@ fn browse_at(addr: &str) -> String {
 
 /// The daemon this binary can run without a process (P6-11).
 ///
-/// `acpilotd --profile DIR --workspace DIR` is the same launch written as flags;
+/// `acpilotd --profile DIR --workspace DIR` is the same launch written as flags.
 /// this carries the two directories that launch would have passed, so embedded mode
-/// serves exactly what a daemon started for this command would have served. It is a
+/// serves exactly what a daemon launched for this command would have served. It is a
 /// value rather than a closure because the state is built only when nothing
-/// answered — a run against a real daemon must not read a profile twice.
+/// answered. A run against a real daemon must not read a profile twice.
 struct InProcess {
     /// The profile the daemon would have been told to serve.
     profile: Option<PathBuf>,
@@ -2845,9 +2875,9 @@ impl acpilot_client::daemon::Embedded for InProcess {
     ) -> Result<acpilot_client::daemon::Started, acpilot_client::daemon::ConnectError> {
         use acpilot_client::daemon::{ConnectError, Started};
 
-        // The same startup the `acpilotd` binary runs, down to the terminal reaper:
-        // a daemon that forgot one of them would behave differently depending on
-        // who started it, which is the fork this task exists to prevent.
+        // The same startup the `acpilotd` binary runs, down to the terminal reaper.
+        // A daemon that forgot one of them would behave differently depending on
+        // who launched it. That is the fork this task exists to prevent.
         let state = acpilotd::startup(self.profile.as_deref(), &self.workspace).map_err(|why| {
             ConnectError::Embedded {
                 why: why.to_string(),
@@ -2871,10 +2901,13 @@ impl acpilot_client::daemon::Embedded for InProcess {
 /// code: `[preferences] theme_tui` overrides `theme`, and a project's
 /// `.acpilot/config.toml` overrides either for that project alone. A theme that is
 /// not installed is refused by name rather than drawn as the terminal's own
-/// colours — a setting that silently does nothing is worse than a message.
-fn tui_theme(settings: &Settings) -> Result<acpilot_tui::Theme, String> {
+/// colours. A setting that silently does nothing is worse than a message.
+fn tui_theme(
+    settings: &Settings,
+    profile: Option<&std::path::Path>,
+) -> Result<acpilot_tui::Theme, String> {
     let id = settings.preferences.theme_for(ThemeSurface::Tui);
-    let extensions = acpilot_extensions::builtin::load_all().map_err(|errors| {
+    let mut extensions = acpilot_extensions::builtin::load_all().map_err(|errors| {
         let mut message = String::from("the built-in extensions do not load:");
         for error in errors {
             message.push_str("\n  ");
@@ -2882,19 +2915,25 @@ fn tui_theme(settings: &Settings) -> Result<acpilot_tui::Theme, String> {
         }
         message
     })?;
+    // A theme is an extension, so a pack's theme is a theme this launch can draw.
+    // Without this list the id in the profile would name nothing, and the launch
+    // would refuse a theme the same profile had just activated.
+    if let Some(directory) = profile {
+        extensions.extend(acpilot_extensions::active_extensions(directory));
+    }
     let registry = acpilot_extensions::ThemeRegistry::new(&extensions);
     match registry.complete_with_warnings(id) {
         Ok((resolved, warnings)) => {
             // A theme that loads and breaks a rule is said out loud here, which is
-            // the only place a theme is loaded by a person: the panel window is a
-            // warning, not a refusal, so the theme still draws.
+            // the only place a theme is loaded by a person. The panel window is a
+            // warning, not a refusal. The theme still draws.
             for warning in warnings {
                 eprintln!("acpilot tui: {warning}");
             }
             Ok(acpilot_tui::Theme::from_resolved(&resolved))
         }
         // Following the terminal makes the named theme the fallback for a terminal
-        // that will not say what its colours are, so a name that is not installed
+        // that will not say what its colours are. A name that is not installed
         // is a note rather than a refused launch.
         Err(error) if settings.preferences.theme_follow_terminal => {
             eprintln!(
@@ -2912,7 +2951,7 @@ fn tui_theme(settings: &Settings) -> Result<acpilot_tui::Theme, String> {
 
 /// The workspace id the daemon derives from a root: its directory name.
 ///
-/// Duplicated knowledge, deliberately and narrowly: the alternative is a client
+/// Duplicated knowledge, deliberately and narrowly. The alternative is a client
 /// that cannot tell whether the daemon it found is serving the directory it was
 /// asked about. If the derivation ever moves, this is the one place to follow.
 fn expected_workspace_id(root: &std::path::Path) -> Option<String> {
@@ -2923,7 +2962,7 @@ fn expected_workspace_id(root: &std::path::Path) -> Option<String> {
 }
 
 fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
-    // `ext` verbs act on one profile; without the global flag that is `default`,
+    // `ext` verbs act on one profile. Without the global flag that is `default`,
     // the same identity the launch resolution falls back to.
     let named = profile.unwrap_or(acpilot_profile::launch::DEFAULT_PROFILE);
     match command {
@@ -2960,13 +2999,13 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                                 "activated_in": activated,
                             }));
                         } else {
-                            println!("linked {} to {}", stored.label(), stored.path.display());
-                            println!("edits in the checkout apply without adding it again");
+                            outln!("linked {} to {}", stored.label(), stored.path.display());
+                            outln!("edits in the checkout apply without adding it again");
                             match activated {
                                 Some(profile) => {
-                                    println!("activated {} in profile {profile}", stored.id);
+                                    outln!("activated {} in profile {profile}", stored.id);
                                 }
-                                None => println!(
+                                None => outln!(
                                     "approve it for a profile with `acpilot ext activate {} \
                                      --profile <name>`",
                                     stored.id
@@ -3077,12 +3116,14 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                 Err(error) => return fail(&error),
             };
             match ext::import_theme(&paths, &from, &id, &version, activate.as_deref()) {
-                Ok(lines) => {
+                Ok(report) => {
                     if json {
-                        print_json(&serde_json::json!({ "id": id, "lines": lines }));
+                        print_json(
+                            &serde_json::json!({ "ids": report.ids, "lines": report.lines }),
+                        );
                     } else {
-                        for line in lines {
-                            println!("{line}");
+                        for line in report.lines {
+                            outln!("{line}");
                         }
                     }
                     exit::SUCCESS
@@ -3110,7 +3151,7 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                         }));
                     } else {
                         for line in lines {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                     }
                     if all_ready {
@@ -3146,10 +3187,10 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "removed": rows
                         }));
                     } else if removed.is_empty() {
-                        println!("nothing to prune");
+                        outln!("nothing to prune");
                     } else {
                         for (id, version) in &removed {
-                            println!(
+                            outln!(
                                 "{} {id}@{version}",
                                 if dry_run { "would remove" } else { "removed" }
                             );
@@ -3179,9 +3220,9 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "changed": changed
                         }));
                     } else if changed {
-                        println!("activated {id} in profile {named}");
+                        outln!("activated {id} in profile {named}");
                     } else {
-                        println!("{id} was already active in profile {named}");
+                        outln!("{id} was already active in profile {named}");
                     }
                     exit::SUCCESS
                 }
@@ -3207,9 +3248,9 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "changed": changed
                         }));
                     } else if changed {
-                        println!("deactivated {id} in profile {named}");
+                        outln!("deactivated {id} in profile {named}");
                     } else {
-                        println!("{id} was not active in profile {named}");
+                        outln!("{id} was not active in profile {named}");
                     }
                     exit::SUCCESS
                 }
@@ -3235,7 +3276,7 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
                             "explanation": text
                         }));
                     } else {
-                        print!("{text}");
+                        out!("{text}");
                     }
                     exit::SUCCESS
                 }
@@ -3256,12 +3297,12 @@ fn run_ext(command: ExtCommand, profile: Option<&str>) -> u8 {
 /// `acpilot token`: the one secret this product writes itself.
 ///
 /// Printing the path rather than the token keeps it off a screen that is being
-/// shared, and the file is `0600`: the person who needs it can `cat` it, and the
+/// shared. The file is `0600`: the person who needs it can `cat` it, and the
 /// person who does not learn nothing from the command's output.
 /// Run one `acpilot auth` verb against the local account store.
 ///
 /// The store is the data root's `users.sqlite`, which is the same file the daemon
-/// reads on every TCP request: a change here takes effect on the next request with
+/// reads on every TCP request. A change here takes effect on the next request with
 /// no restart, exactly like a rotated token.
 fn run_auth(command: AuthCommand) -> u8 {
     let accounts = acpilotd::Accounts::default();
@@ -3276,8 +3317,8 @@ fn run_auth(command: AuthCommand) -> u8 {
             };
             match accounts.create_owner(&name, &password) {
                 Ok(user) => {
-                    println!("created account `{}`", user.name);
-                    println!(
+                    outln!("created account `{}`", user.name);
+                    outln!(
                         "the static daemon token is no longer accepted; log in with `acpilot auth login {}`",
                         user.name
                     );
@@ -3306,7 +3347,7 @@ fn run_auth(command: AuthCommand) -> u8 {
             };
             match accounts.change_password(&name, current, new) {
                 Ok(()) => {
-                    println!("changed the password for `{name}`; existing sessions are revoked");
+                    outln!("changed the password for `{name}`; existing sessions are revoked");
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -3328,9 +3369,9 @@ fn run_auth(command: AuthCommand) -> u8 {
                 .and_then(|user| accounts.issue(&user))
             {
                 Ok(session) => {
-                    println!("Token        {}", session.access_token);
-                    println!("Refresh      {}", session.refresh_token);
-                    println!("Expires in   {}s", session.expires_in);
+                    outln!("Token        {}", session.access_token);
+                    outln!("Refresh      {}", session.refresh_token);
+                    outln!("Expires in   {}s", session.expires_in);
                     exit::SUCCESS
                 }
                 Err(error) => {
@@ -3345,7 +3386,7 @@ fn run_auth(command: AuthCommand) -> u8 {
             email,
         } => match acpilotd::oidc::link_local(&provider, &subject, email.as_deref()) {
             Ok(user) => {
-                println!("linked {provider} identity {subject} to `{}`", user.name);
+                outln!("linked {provider} identity {subject} to `{}`", user.name);
                 exit::SUCCESS
             }
             Err(error) => {
@@ -3355,14 +3396,14 @@ fn run_auth(command: AuthCommand) -> u8 {
         },
         AuthCommand::Status => match accounts.status() {
             Ok(status) if status.accounts => {
-                println!(
+                outln!(
                     "{} account(s); bootstrap mode is over and the static token is refused",
                     status.users
                 );
                 exit::SUCCESS
             }
             Ok(_) => {
-                println!("no account yet; the static token is accepted until `acpilot auth init`");
+                outln!("no account yet; the static token is accepted until `acpilot auth init`");
                 exit::SUCCESS
             }
             Err(error) => {
@@ -3379,8 +3420,8 @@ fn run_token(command: TokenCommand) -> u8 {
             let path = acpilot_host::token::path();
             match acpilot_host::token::rotate(&path) {
                 Ok(_) => {
-                    println!("wrote a new token to {}", path.display());
-                    println!(
+                    outln!("wrote a new token to {}", path.display());
+                    outln!(
                         "the running daemon reads it on the next request, so nothing restarts and \
                          every client holding the old token is refused"
                     );
@@ -3402,7 +3443,7 @@ type ResolvedSecretProfile = Result<(String, PathBuf), (String, u8)>;
 
 /// The profile a secret verb acts on, through the same order a launch uses.
 ///
-/// The flag may be a name; an explicit directory is accepted only when its last
+/// The flag may be a name. An explicit directory is accepted only when its last
 /// segment is a valid profile id, because that segment is the keyring namespace.
 fn resolve_secret_profile(config: &SecretProfileArgs, flag: Option<&str>) -> ResolvedSecretProfile {
     let root = Root::resolve(None).map_err(|error| (error.to_string(), exit::FAILURE))?;
@@ -3467,7 +3508,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             let resolver = KeyringResolver::new(profile);
             match secret::set(&resolver, &reference, &value) {
                 Ok(account) => {
-                    println!("stored {account} in the {} keyring", secret::service());
+                    outln!("stored {account} in the {} keyring", secret::service());
                     exit::SUCCESS
                 }
                 Err(message) => {
@@ -3488,7 +3529,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             match secret::list(&directory, &resolver) {
                 Ok(lines) => {
                     for line in lines {
-                        println!("{line}");
+                        outln!("{line}");
                     }
                     exit::SUCCESS
                 }
@@ -3517,7 +3558,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
             let account = resolver.account(&reference);
             match secret::remove(&resolver, &reference) {
                 Ok(true) => {
-                    println!("removed {account} from the {} keyring", secret::service());
+                    outln!("removed {account} from the {} keyring", secret::service());
                     exit::SUCCESS
                 }
                 Ok(false) => {
@@ -3539,7 +3580,7 @@ fn run_secret(command: SecretCommand, flag: Option<&str>) -> u8 {
 /// Print a registry verb's lines, or its one error.
 ///
 /// These verbs already say what to do next in the line itself, so the failure
-/// path is one sentence rather than a table; the exit status is what a script
+/// path is one sentence rather than a table. The exit status is what a script
 /// reads.
 fn ext_report(result: Result<registry::Report, String>, json: bool) -> u8 {
     match result {
@@ -3548,7 +3589,7 @@ fn ext_report(result: Result<registry::Report, String>, json: bool) -> u8 {
                 print_json(&report.json);
             } else {
                 for line in &report.lines {
-                    println!("{line}");
+                    outln!("{line}");
                 }
             }
             exit::SUCCESS
@@ -3563,7 +3604,7 @@ fn ext_report(result: Result<registry::Report, String>, json: bool) -> u8 {
 /// Print one JSON document, the shape `--json` promises.
 fn print_json(value: &serde_json::Value) {
     match serde_json::to_string_pretty(value) {
-        Ok(text) => println!("{text}"),
+        Ok(text) => outln!("{text}"),
         Err(error) => eprintln!("error: the answer is not JSON: {error}"),
     }
 }

@@ -42,7 +42,9 @@ pub use acpilot_proto::extension::{ExtensionKind, ThemeAppearance};
 // site's WebAssembly showcase runs those same lines in a browser tab. Re-exported
 // under the names the rest of the workspace already imports.
 pub use acpilot_palette::{contrast, follow};
-pub use activation::{Activation, ProfileExtensions, Resolution};
+pub use activation::{
+    Activation, ProfileExtensions, Resolution, active_extensions, active_extensions_in,
+};
 pub use effective::{EffectiveRegistry, Layer, ProfileLayer, Trace};
 pub use error::ExtensionError;
 pub use grammar::{GrammarAsset, parse_grammar};

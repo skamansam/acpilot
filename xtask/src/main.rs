@@ -146,6 +146,24 @@ enum Task {
         #[arg(long, default_value = "marketplace/lsp/index-v1.json")]
         output: PathBuf,
     },
+    /// Sign the marketplace index with the maintainer key (P4.6-4).
+    ///
+    /// `marketplace/index.json` is reviewed JSON, and every build compiles it in with
+    /// exactly one trusted key. Editing it means signing it again, and the signature
+    /// covers the file's exact bytes: a listing edited after its signature is refused
+    /// by every client. This is that step as one command rather than an ad-hoc ed25519
+    /// exercise. The signing key is a 64-hex seed, never read from a file here.
+    ExtIndex {
+        /// A 64-hex ed25519 seed. The same value the release job keeps as a secret.
+        #[arg(long, env = "ACPILOT_MAINTAINER_SIGNING_KEY")]
+        signing_key: Option<String>,
+        /// The reviewed index to sign.
+        #[arg(long, default_value = "marketplace/index.json")]
+        input: PathBuf,
+        /// The detached signature to write beside it.
+        #[arg(long, default_value = "marketplace/index.json.sig")]
+        output: PathBuf,
+    },
     /// Run the daemon and the web dev server together, watching `web/` for edits.
     ///
     /// The page comes from Vite rather than from the daemon's embedded copy: the
@@ -279,6 +297,11 @@ fn main() -> ExitCode {
             input,
             output,
         } => run_lsp_index(signing_key.as_deref(), &input, &output),
+        Task::ExtIndex {
+            signing_key,
+            input,
+            output,
+        } => run_ext_index(signing_key.as_deref(), &input, &output),
         Task::Dev => run_dev(),
         Task::WebBuild => run_web_build(),
         Task::Dist {
@@ -2702,6 +2725,111 @@ fn run_lsp_index(signing_key: Option<&str>, input: &Path, output: &Path) -> Exit
     ExitCode::SUCCESS
 }
 
+/// Sign the reviewed marketplace index, and prove the result the way a client reads it.
+///
+/// The order matters. The index is parsed first, because signing a listing this build
+/// would refuse publishes a signature over something no client can use. The key is then
+/// checked against the public half every build trusts: a signature by any other key
+/// verifies nowhere, and finding that out at signing time is better than after a release.
+/// Finally the bytes written are verified through `acpilot_extensions::index::verify`, so
+/// the command cannot emit a pair that disagrees with itself.
+fn run_ext_index(signing_key: Option<&str>, input: &Path, output: &Path) -> ExitCode {
+    let Some(signing_key) = signing_key else {
+        eprintln!(
+            "ext-index: set ACPILOT_MAINTAINER_SIGNING_KEY to the maintainer key's 64-hex \
+             ed25519 seed; an unsigned index is refused by every build"
+        );
+        return ExitCode::FAILURE;
+    };
+    let seed = match decode_hex(signing_key, 32) {
+        Ok(seed) => seed,
+        Err(error) => {
+            eprintln!("ext-index: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut seed_bytes = [0u8; 32];
+    seed_bytes.copy_from_slice(&seed);
+    let key = ed25519_dalek::SigningKey::from_bytes(&seed_bytes);
+    if !signs_as_maintainer(&key) {
+        eprintln!(
+            "ext-index: this key's public half is {}, and every build trusts {} ({}); \
+             sign with the release key",
+            encode_hex(key.verifying_key().as_bytes()),
+            acpilot_extensions::index::MAINTAINER_PUBLIC_KEY,
+            acpilot_extensions::index::MAINTAINER_KEY_ID,
+        );
+        return ExitCode::FAILURE;
+    }
+
+    let bytes = match fs::read(input) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("ext-index: cannot read {}: {error}", input.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let name = input.to_string_lossy();
+    let index = match acpilot_extensions::index::Index::parse(&name, &bytes) {
+        Ok(index) => index,
+        Err(error) => {
+            eprintln!("ext-index: {name}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let detached = detached_signature(&key, &bytes);
+    let encoded = match serde_json::to_vec_pretty(&detached) {
+        Ok(encoded) => encoded,
+        Err(error) => {
+            eprintln!("ext-index: cannot encode the signature: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = acpilot_extensions::index::verify(&name, &bytes, &encoded, &[]) {
+        eprintln!("ext-index: the signature this command made does not verify: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        eprintln!("ext-index: cannot create {}: {error}", parent.display());
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = fs::write(output, &encoded) {
+        eprintln!("ext-index: cannot write {}: {error}", output.display());
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "signed {name} ({} listing(s)) as {}, wrote {}",
+        index.extensions.len(),
+        acpilot_extensions::index::MAINTAINER_KEY_ID,
+        output.display()
+    );
+    ExitCode::SUCCESS
+}
+
+/// Whether this key's public half is the one every build trusts.
+///
+/// The id is the same for every registry, so the key is the identity: a signature that
+/// names `acpilot-release` but was made by another key would be refused by every client.
+fn signs_as_maintainer(key: &ed25519_dalek::SigningKey) -> bool {
+    encode_hex(key.verifying_key().as_bytes())
+        .eq_ignore_ascii_case(acpilot_extensions::index::MAINTAINER_PUBLIC_KEY)
+}
+
+/// The detached signature file for `bytes`, in the shape a client parses.
+fn detached_signature(
+    key: &ed25519_dalek::SigningKey,
+    bytes: &[u8],
+) -> acpilot_extensions::index::DetachedSignature {
+    acpilot_extensions::index::DetachedSignature {
+        key: acpilot_extensions::index::MAINTAINER_KEY_ID.to_owned(),
+        signature: encode_hex(&acpilot_extensions::index::sign(key, bytes).to_bytes()),
+    }
+}
+
 fn decode_hex(hex: &str, length: usize) -> Result<Vec<u8>, String> {
     let hex = hex.trim();
     if hex.len() != length * 2 {
@@ -2726,6 +2854,37 @@ fn encode_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_marketplace_signature_verifies_with_the_key_that_made_it() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32]);
+        let bytes = br#"{"schema_version":1,"extensions":[]}"#;
+        let detached = detached_signature(&key, bytes);
+        // `verify` refuses to let any key call itself `acpilot-release`, so the test
+        // signature names its own key and proves the bytes rather than the id the
+        // maintainer's key owns.
+        let detached = acpilot_extensions::index::DetachedSignature {
+            key: "test-key".to_owned(),
+            ..detached
+        };
+        let trusted = acpilot_extensions::index::TrustedKey {
+            id: "test-key".to_owned(),
+            public_key: encode_hex(key.verifying_key().as_bytes()),
+        };
+        let encoded = serde_json::to_vec(&detached).expect("signature JSON");
+        let id = acpilot_extensions::index::verify("test", bytes, &encoded, &[trusted])
+            .expect("the signature this command wrote verifies");
+        assert_eq!(id, "test-key");
+    }
+
+    #[test]
+    fn only_the_release_key_signs_the_marketplace() {
+        // The signature file names `acpilot-release` for every kit, so the key is the
+        // identity. A command that accepted another key would write a file every build
+        // refuses.
+        let other = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+        assert!(!signs_as_maintainer(&other));
+    }
 
     #[test]
     fn a_shell_installer_says_how_its_copy_arrived() {

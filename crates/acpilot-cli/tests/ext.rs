@@ -54,6 +54,19 @@ fn text(output: &Output) -> String {
     )
 }
 
+/// Run the CLI with one directory as the whole of Acpilot's state.
+///
+/// No `--store` and no `--config`: the point is what the default roots resolve
+/// to when only `ACPILOT_HOME` names them.
+fn acpilot_under(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(args)
+        .env("ACPILOT_HOME", home)
+        .env_remove("ACPILOT_PROFILE")
+        .output()
+        .expect("run acpilot")
+}
+
 fn install_server_pack(dir: &TempDir, version: &str, server: &str, command: &str) {
     dir.write(
         "extension.toml",
@@ -187,6 +200,54 @@ fn add_verify_activate_why_deactivate_round_trip() {
     assert!(restored.status.success(), "{}", text(&restored));
     assert!(!text(&restored).contains("extension acpilot.pack"));
     assert!(text(&restored).contains("built-in acpilot.language-servers 1.0.0"));
+}
+
+#[test]
+fn the_default_roots_follow_acpilot_home() {
+    let home = TempDir::new();
+    let source = TempDir::new();
+    install_server_pack(&source, "1.0.0", "rust-analyzer", "pack-analyzer");
+
+    let added = acpilot_under(
+        home.path(),
+        &["ext", "add", "--from", source.path().to_str().unwrap()],
+    );
+    assert!(added.status.success(), "{}", text(&added));
+    let record = home.path().join("extensions/acpilot.pack/1.0.0.sha256");
+    assert!(
+        record.is_file(),
+        "the store did not follow ACPILOT_HOME: {}",
+        text(&added)
+    );
+    let linked = fs::read_to_string(&record).expect("link record");
+    assert!(
+        linked.contains(source.path().to_str().unwrap()),
+        "the link names the checkout: {linked}"
+    );
+
+    let activated = acpilot_under(
+        home.path(),
+        &["ext", "activate", "acpilot.pack", "--profile", "work"],
+    );
+    assert!(activated.status.success(), "{}", text(&activated));
+    assert!(
+        home.path().join("profiles/work/extensions.toml").is_file(),
+        "the profile did not follow ACPILOT_HOME: {}",
+        text(&activated)
+    );
+
+    // Reading resolves the same roots. The preset comes from the pack only if the
+    // store and the activation file were both found under the one variable.
+    let why = acpilot_under(
+        home.path(),
+        &["ext", "why", "rust-analyzer", "--profile", "work"],
+    );
+    assert!(why.status.success(), "{}", text(&why));
+    assert!(
+        text(&why).contains("extension acpilot.pack 1.0.0"),
+        "{}",
+        text(&why)
+    );
 }
 
 #[test]
@@ -553,4 +614,776 @@ fn import_theme_installs_a_converted_theme_with_warnings() {
     let verified = acpilot(&["ext", "verify", "--all", "--store", store_arg]);
     assert!(verified.status.success(), "{}", text(&verified));
     assert!(text(&verified).contains("ok      acpilot.hangar@1.0.0"));
+}
+
+const VSCODE_THEME: &str = r##"{
+  // VS Code themes are JSON with comments and trailing commas.
+  "name": "Hangar JSON",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fbf7ef",
+    "editor.foreground": "#1a2333",
+    "editorLineNumber.foreground": "#6b6357",
+    "terminal.ansiRed": "#b42318",
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#6b6357" } },
+    { "scope": ["keyword", "storage"], "settings": { "foreground": "#9a3412" } },
+  ],
+}
+"##;
+
+#[test]
+fn import_theme_reads_a_vs_code_json_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", VSCODE_THEME);
+    let store_arg = store.path().to_str().unwrap();
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "acpilot.hangar-json",
+        "--store",
+        store_arg,
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed acpilot.hangar-json@1.0.0 as a light theme"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme =
+        fs::read_to_string(store.path().join("acpilot.hangar-json/1.0.0/theme.toml")).unwrap();
+    assert!(theme.contains("extends = \"acpilot.paper\""), "{theme}");
+    assert!(theme.contains("appearance = \"light\""), "{theme}");
+}
+
+#[test]
+fn import_theme_refuses_a_file_that_is_neither_format() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("notes.txt", "no theme here\n");
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("notes.txt").to_str().unwrap(),
+        "--id",
+        "acpilot.notes",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    let refused_text = text(&refused);
+    assert!(refused_text.contains("TextMate"), "{refused_text}");
+    assert!(refused_text.contains("VS Code"), "{refused_text}");
+}
+
+const THEME_PACKAGE: &str = r##"{
+  // VS Code writes comments and trailing commas in its own package files.
+  "name": "hangar-themes",
+  "contributes": {
+    "themes": [
+      { "label": "Hangar Night", "uiTheme": "vs-dark", "path": "./themes/night.json" },
+      { "label": "Hangar Day", "uiTheme": "vs", "path": "./themes/day.json" },
+    ],
+  },
+}"##;
+
+const PACKAGE_NIGHT: &str = r##"{
+  "name": "Hangar Night",
+  "type": "dark",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" }
+}"##;
+
+const PACKAGE_DAY: &str = r##"{
+  "name": "Hangar Day",
+  "type": "light",
+  "colors": { "editor.background": "#fbf7ef", "focusBorder": "#9a3412" }
+}"##;
+
+const SYNTAX_PACKAGE: &str = r##"{
+  "name": "hangar-syntax-themes",
+  "contributes": {
+    "themes": [
+      { "label": "Hangar Syntax", "uiTheme": "vs-dark", "path": "./themes/night.json" }
+    ],
+  },
+}"##;
+
+const SYNTAX_THEME: &str = r##"{
+  // The rules live beside the theme, under a path the theme names.
+  "name": "Hangar Syntax",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" },
+  "tokenColors": "./night-syntax.tmTheme"
+}"##;
+
+#[test]
+fn import_theme_follows_a_syntax_file_beside_the_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", SYNTAX_PACKAGE);
+    source.write("themes/night.json", SYNTAX_THEME);
+    source.write("themes/night-syntax.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-syntax",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        !text(&imported).contains("could not be read"),
+        "{}",
+        text(&imported)
+    );
+    assert!(
+        !text(&imported).contains("skipped"),
+        "the syntax file is part of the theme it serves: {}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-syntax/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the comment colour from the file the theme names: {theme}"
+    );
+}
+
+const NESTED_THEME: &str = r##"{
+  "name": "Hangar Nested",
+  "colors": { "editor.background": "#0b0f14", "focusBorder": "#ffcc66" },
+  "tokenColors": "./syntax/first.json"
+}"##;
+
+const NESTED_FIRST: &str = r##"{
+  // This file holds no rules of its own; it names the one that does.
+  "tokenColors": "./second.json"
+}"##;
+
+#[test]
+fn import_theme_follows_a_nested_syntax_file() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", NESTED_THEME);
+    source.write("syntax/first.json", NESTED_FIRST);
+    source.write("syntax/second.json", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar-nested",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        !text(&imported).contains("could not be read"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-nested/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the comment colour from the file the named file names: {theme}"
+    );
+}
+
+#[test]
+fn import_theme_refuses_a_loop_of_syntax_files() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "hangar.json",
+        r##"{
+            "colors": { "editor.background": "#0b0f14" },
+            "tokenColors": "./syntax.json"
+        }"##,
+    );
+    source.write("syntax.json", r#"{ "tokenColors": "./syntax.json" }"#);
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar-nested",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(text(&refused).contains("loop"), "{}", text(&refused));
+    assert!(
+        !store.path().join("user.hangar-nested").exists(),
+        "nothing is installed when the chain does not resolve"
+    );
+}
+
+#[test]
+fn a_package_reports_the_theme_files_it_does_not_declare() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", SYNTAX_PACKAGE);
+    source.write("themes/night.json", SYNTAX_THEME);
+    source.write("themes/night-syntax.tmTheme", TMTHEME);
+    source.write("themes/day.json", PACKAGE_DAY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-syntax",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("warning: skipped themes") && out.contains("day.json"),
+        "{out}"
+    );
+    assert!(
+        out.contains("a VS Code package imports the files its `contributes.themes` names"),
+        "{out}"
+    );
+    assert!(!out.contains("night-syntax.tmTheme"), "{out}");
+    assert!(!out.contains("package.json"), "{out}");
+    assert!(
+        !store.path().join("user.hangar-syntax.day").exists(),
+        "an undeclared theme does not install: {out}"
+    );
+}
+
+const ZED_FAMILY: &str = r##"{
+  "$schema": "zed.dev/schema/themes/v0.2.0.json",
+  "name": "Hangar",
+  "author": "A test",
+  "themes": [
+    {
+      "name": "Hangar Night",
+      "appearance": "dark",
+      "style": {
+        "background": "#0b0f14ff",
+        "text": "#e6edf3ff",
+        "accent": "#ffcc66ff",
+        "syntax": { "keyword": { "color": "#ff7b72ff" } }
+      }
+    },
+    {
+      "name": "Hangar Day",
+      "appearance": "light",
+      "style": {
+        "background": "#fbf7ef",
+        "text": "#1a2333",
+        "syntax": { "keyword": { "color": "#9a3412" } }
+      }
+    }
+  ]
+}"##;
+
+#[test]
+fn import_theme_installs_every_variant_of_a_zed_family() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", ZED_FAMILY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().join("hangar.json").to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar-night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.hangar-day@1.0.0 as a light theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated user.hangar.hangar-night, user.hangar.hangar-day in profile work"),
+        "{out}"
+    );
+
+    let night = fs::read_to_string(
+        store
+            .path()
+            .join("user.hangar.hangar-night/1.0.0/theme.toml"),
+    )
+    .expect("the dark variant is installed");
+    assert!(
+        night.contains("extends = \"acpilot.night-flight\""),
+        "{night}"
+    );
+    let day = fs::read_to_string(store.path().join("user.hangar.hangar-day/1.0.0/theme.toml"))
+        .expect("the light variant is installed");
+    assert!(day.contains("extends = \"acpilot.paper\""), "{day}");
+}
+
+#[test]
+fn import_theme_installs_every_theme_a_folder_contributes() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("package.json", THEME_PACKAGE);
+    source.write("themes/night.json", PACKAGE_NIGHT);
+    source.write("themes/day.json", PACKAGE_DAY);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar-night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.hangar-day@1.0.0 as a light theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated user.hangar.hangar-night, user.hangar.hangar-day in profile work"),
+        "{out}"
+    );
+
+    for (id, base) in [
+        ("user.hangar.hangar-night", "acpilot.night-flight"),
+        ("user.hangar.hangar-day", "acpilot.paper"),
+    ] {
+        let theme = fs::read_to_string(store.path().join(id).join("1.0.0/theme.toml")).unwrap();
+        assert!(
+            theme.contains(&format!("extends = \"{base}\"")),
+            "{id}: {theme}"
+        );
+    }
+
+    let activation = fs::read_to_string(config.path().join("profiles/work/extensions.toml"))
+        .expect("both themes were activated");
+    assert!(
+        activation.contains("user.hangar.hangar-night"),
+        "{activation}"
+    );
+    assert!(
+        activation.contains("user.hangar.hangar-day"),
+        "{activation}"
+    );
+}
+
+#[test]
+fn a_folder_with_one_theme_keeps_the_id_it_was_given() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "package.json",
+        r#"{"contributes": {"themes": [{"label": "Hangar", "path": "hangar.json"}]}}"#,
+    );
+    source.write("hangar.json", PACKAGE_NIGHT);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed user.hangar@1.0.0 as a dark theme"),
+        "{}",
+        text(&imported)
+    );
+    assert!(store.path().join("user.hangar/1.0.0/theme.toml").is_file());
+}
+
+#[test]
+fn a_folder_theme_takes_its_appearance_from_the_package_ui_theme() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write(
+        "package.json",
+        r#"{"contributes": {"themes": [
+            {"label": "Hangar Day", "uiTheme": "vs", "path": "day.json"}
+        ]}}"#,
+    );
+    // No `type`: only the package says this is a light theme, and it paints a
+    // dark background, so the background alone would file it under night-flight.
+    source.write(
+        "day.json",
+        r##"{
+            "name": "Hangar Day",
+            "colors": { "editor.background": "#0b0f14", "editor.foreground": "#e6edf3" }
+        }"##,
+    );
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar-day",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed user.hangar-day@1.0.0 as a light theme"),
+        "{}",
+        text(&imported)
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar-day/1.0.0/theme.toml")).unwrap();
+    assert!(theme.contains("extends = \"acpilot.paper\""), "{theme}");
+}
+
+const ZED_NIGHT_FILE: &str = r##"{
+  "name": "Hangar Night",
+  "themes": [
+    {
+      "name": "Hangar Night",
+      "appearance": "dark",
+      "style": { "background": "#0b0f14ff", "accent": "#ffcc66ff" }
+    }
+  ]
+}"##;
+
+const ZED_DAY_FILE: &str = r##"{
+  "name": "Hangar Day",
+  "themes": [
+    {
+      "name": "Hangar Day",
+      "appearance": "light",
+      "style": { "background": "#fbf7efff", "accent": "#9a3412ff" }
+    }
+  ]
+}"##;
+
+#[test]
+fn import_theme_installs_every_theme_in_a_folder() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("themes/night.json", ZED_NIGHT_FILE);
+    source.write("themes/day.json", ZED_DAY_FILE);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.day@1.0.0 as a light theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated user.hangar.day, user.hangar.night in profile work"),
+        "{out}"
+    );
+    assert!(
+        store
+            .path()
+            .join("user.hangar.night/1.0.0/theme.toml")
+            .is_file(),
+        "the dark file is installed"
+    );
+    assert!(
+        store
+            .path()
+            .join("user.hangar.day/1.0.0/theme.toml")
+            .is_file(),
+        "the light file is installed"
+    );
+}
+
+#[test]
+fn a_folder_imports_tmtheme_files_beside_json_themes() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("night.json", ZED_NIGHT_FILE);
+    source.write("hangar.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+        "--activate",
+        "work",
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar.hangar@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(
+        out.contains("installed user.hangar.night@1.0.0 as a dark theme"),
+        "{out}"
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar.hangar/1.0.0/theme.toml"))
+        .expect("the TextMate file is installed");
+    assert!(
+        theme.contains("extends = \"acpilot.night-flight\""),
+        "{theme}"
+    );
+}
+
+#[test]
+fn a_folder_does_not_import_a_file_another_theme_names_as_syntax() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("night.json", SYNTAX_THEME);
+    source.write("night-syntax.tmTheme", TMTHEME);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("installed user.hangar@1.0.0 as a dark theme"),
+        "{out}"
+    );
+    assert!(!out.contains("skipped"), "{out}");
+    assert!(
+        !store.path().join("user.hangar.night").exists(),
+        "the syntax file is part of the theme that named it: {out}"
+    );
+
+    let theme = fs::read_to_string(store.path().join("user.hangar/1.0.0/theme.toml"))
+        .expect("the theme is installed");
+    assert!(
+        theme.contains("#151a1f"),
+        "the named file's syntax colours are in the one theme: {theme}"
+    );
+}
+
+#[test]
+fn a_folder_reports_the_files_it_does_not_import() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", ZED_NIGHT_FILE);
+    source.write("README.md", "# Hangar\n");
+    source.write(".hidden.json", ZED_NIGHT_FILE);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    let out = text(&imported);
+    assert!(
+        out.contains("warning: skipped README.md: a folder imports JSON and .tmTheme theme files"),
+        "{out}"
+    );
+    assert!(!out.contains(".hidden.json"), "{out}");
+    assert!(
+        store.path().join("user.hangar/1.0.0/theme.toml").is_file(),
+        "the hidden file was not counted as a second theme: {out}"
+    );
+}
+
+#[test]
+fn a_folder_with_one_theme_file_keeps_the_id_it_was_given() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("hangar.json", ZED_NIGHT_FILE);
+
+    let imported = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{}", text(&imported));
+    assert!(
+        text(&imported).contains("installed user.hangar@1.0.0 as a dark theme"),
+        "{}",
+        text(&imported)
+    );
+    assert!(store.path().join("user.hangar/1.0.0/theme.toml").is_file());
+}
+
+#[test]
+fn a_folder_with_a_broken_theme_installs_none_of_the_others() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+    source.write("a-good.json", ZED_NIGHT_FILE);
+    source.write(
+        "z-broken.json",
+        "{ \"name\": \"Broken\", \"colors\": { \"editor.background\": ",
+    );
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("z-broken.json"),
+        "the file that did not parse is named: {}",
+        text(&refused)
+    );
+    let installed = fs::read_dir(store.path()).expect("read the store").count();
+    assert_eq!(
+        installed, 0,
+        "a folder installs all of its themes or none of them"
+    );
+}
+
+#[test]
+fn a_folder_with_no_theme_files_is_refused() {
+    let store = TempDir::new();
+    let config = TempDir::new();
+    let source = TempDir::new();
+
+    let refused = acpilot(&[
+        "ext",
+        "import-theme",
+        "--from",
+        source.path().to_str().unwrap(),
+        "--id",
+        "user.hangar",
+        "--store",
+        store.path().to_str().unwrap(),
+        "--config",
+        config.path().to_str().unwrap(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("no theme files"),
+        "{}",
+        text(&refused)
+    );
 }

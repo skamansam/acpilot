@@ -1834,7 +1834,7 @@ v0.1 (D18).
   - `acpilot ext verify --all` rehashes the store; `acpilot ext prune` removes versions no profile
     activates.
 
-- [ ] **P4.6-4 · Registry: signed static index** (1.5d)
+- [x] **P4.6-4 · Registry: signed static index** (1.5d) — done: signed index, six verbs, `cargo xtask ext-index`
   - The curated list itself exists: `marketplace/index.toml`, reviewed by pull request; `acpilot ext add --from`
     installs. Downloading from a listing, checksums from the index, and the signature remain.
   - `index.json` (`{id, version, kind, checksum, size, publisher, min_acpilot, download}`) plus a
@@ -1867,9 +1867,15 @@ v0.1 (D18).
     spends a budget of `MAX_UNPACKED_BYTES` (64 MiB) from each entry's declared size as it
     writes, naming the entry that crossed it; a download that passes the archive's own check but
     would fill the disk is refused whole, and the store's staging directory means nothing half
-    unpacked survives. **Open:** `--json` and the daemon's `/v1/extensions` surface are P4.6-10,
+    unpacked survives.     **Open:** `--json` and the daemon's `/v1/extensions` surface are P4.6-10,
     and adding a listing means re-signing `index.json` with the maintainer key, which is a
-    release-time step rather than something CI can do.
+    release-time step rather than something CI can do. **Result 2026-11-29:** that step is
+    now one command. `cargo xtask ext-index` parses the reviewed `marketplace/index.json`,
+    refuses a key whose public half is not the one every build trusts, signs the exact
+    bytes, and verifies what it wrote through the same function a client reads before it
+    exits successfully. `marketplace/README.md` documents the invocation. **Open:** a
+    private registry signs its own index with its own key, which this task does not hold;
+    that flow stays the registry's.
 
 - [x] **P4.6-5 · Activation and precedence** (1d) — done: `activation.rs`, `effective.rs`, `ext why`; the daemon's `extension.changed` event waits for the mod-shop phase's task P4.6-10
   - Per-profile `extensions.toml` activation list; precedence built-ins < activated extensions <
@@ -1898,7 +1904,8 @@ v0.1 (D18).
     (an activation changes what a theme resolves to without changing the preferences), and a
     window opened after a save reads the newest theme instead of the launch one.
 
-- [ ] **P4.6-7 · Presets that point at programs** (1d)
+- [x] **P4.6-7 · Presets that point at programs** (1d) — done: agents and language servers
+  merge from an activated pack, and both pin questions name the pack
   - A `language_servers` or `agents` contribution merges into the typed registries; a command it
     introduces is trust-pinned on first run (P7-12) exactly like a hand-written one, and the pin
     UI names the extension so the question is "trust rust-analyzer from acpilot.rust-pack?" rather
@@ -1947,8 +1954,24 @@ v0.1 (D18).
     `go` preset is reachable from a `.go` file, and a pin that no longer matches is refused at
     start rather than only reported (P7-12): references, diagnostics and formatting fall back
     instead of spawning the changed binary. Grammar loading for the editor is still P4.6-8's.
+  - **Result (2026-11-29):** both halves shipped. An activated pack's `agents` presets join
+    `GET /v1/agents`, session start and the bridge's choice of agent, and the row names the pack
+    (`AgentSummary.extension`); an id the profile declares wins the collision. Its
+    `language_servers` presets join the daemon's table before every read, replace the build's row
+    for that language in listing, references, diagnostics and formatting, and give the row back
+    when the pack leaves. The question names the pack in both cases: the TUI marks an unapproved
+    agent `not approved` with its pack and `Enter` opens a card naming agent, pack and command
+    instead of starting a session, and an LSP row reports `untrusted` until
+    `POST /v1/lsp/servers/{language}/trust` records the program's digest, which is keyed by
+    program because one server answers for two languages. Approving starts nothing. Tests, run on
+    2026-11-29: `an_activated_agent_preset_joins_the_roster_and_names_its_extension`,
+    `a_language_server_pin_is_a_question_about_the_program_a_pack_names`, the trust route suite,
+    `a_pin_that_no_longer_matches_refuses_the_program`,
+    `profile_beats_extension_beats_builtin` and
+    `the_pin_question_names_the_pack_the_program_and_the_answer`. **Open:** the editor's grammar
+    loading stays with P4.6-8.
 
-- [ ] **P4.6-8 · Grammars** (2d)
+- [x] **P4.6-8 · Grammars** (2d)
   - Prebuilt tree-sitter `.wasm` + `highlights.scm`/`indents.scm`, loaded lazily on first file of
     that language, with a parse-time budget and a visible "grammar missing" fallback rather than
     plain text and no explanation.
@@ -1976,8 +1999,28 @@ v0.1 (D18).
     restart. A committed `simple` wasm fixture now drives `Grammar::from_wasm` through a parse and
     a highlight query, so the compile path has an end-to-end test. **Open:** the fixture is a
     minimal grammar, not a real language pack, and a changed store still needs a restart.
+  - **Result (2026-11-29):** the task's three promises hold and were re-verified. A pack's
+    `grammars` directory is read into a `GrammarAsset` (manifest, `grammar.wasm`, required
+    `highlights.scm`, optional `indents.scm`); `Grammar::from_wasm` compiles it on the first file of
+    that language through a `WasmStore`, and `Grammars` caches the compiled grammar and a miss, so a
+    directory of the same unknown suffix is not retried per file. A 50 ms budget is checked after
+    the parse and an over-budget tree is discarded. The editor resolves a path through the
+    registry, falls back to the built-in suffix table, says `grammar missing` when a wasm grammar
+    will not load and `no grammar` when no grammar exists for the suffix — the fallback is visible
+    in the language badge. The TUI registers the profile's grammars at launch and a second watcher
+    replaces the extension set when the activation list is saved, so activating or dropping a pack
+    re-resolves the open file without a restart. Tests, run on 2026-11-29:
+    `a_wasm_grammar_parses_and_paints` (the committed `simple` fixture through a parse and a
+    highlight query), `grammar_contributions_are_read`,
+    `a_grammar_update_replaces_the_extension_set_and_the_open_file` (a bad wasm module says
+    `grammar missing`; dropping the pack says `no grammar`) and
+    `a_file_with_no_grammar_says_so_in_the_badge`. That is the `grammar that fails to parse
+    degrades visibly` case P4.6-11 was waiting on. **Open:** `indents.scm` is read and carried but
+    no indent engine consumes it yet, the `simple` fixture is minimal rather than a real language
+    pack, a changed store (as opposed to a changed activation list) still needs a restart, and the
+    50 ms budget has no test because the fixture cannot exceed it.
 
-- [ ] **P4.6-9 · Snippets and keymap layers** (0.5d)
+- [x] **P4.6-9 · Snippets and keymap layers** (0.5d)
   - Snippets in the editor's existing JSON format; keymap layers applied above the built-in one
     and below the user's own `keymap.toml`, with conflicts reported by `acpilot keys check`.
   - **Progress (2026-11-19):** keymap layers are read and applied. A `keymap` contribution is
@@ -2005,6 +2048,36 @@ v0.1 (D18).
     The rows are read from the active set on every key and frame, so a live reload narrows the
     list rather than leaving a stale one. A language with no templates says so instead of showing
     an empty card. **Open:** there is no completion trigger, and no `${1|a,b|}` choices.
+  - **Result (2026-11-30):** both halves shipped and were re-verified. A pack's `[keys]` layer
+    parses with no `preset`, applies above the built-in table and below the profile's
+    `keymap.toml`, and is re-read when that file or the activation list is saved. Each layer is
+    checked as it lands, so a key taken twice is refused with both verbs and the pack named.
+    `acpilot keys check` builds the same table and refuses the same conflict, so the command and
+    the screen cannot disagree. Snippet sets load from per-language JSON, `:snippet <prefix>`
+    inserts one, and `:snippet` with no prefix opens a filtering picker. `Tab`/`Shift-Tab` walk
+    the stops, a body is one undo step, and a live activation save replaces the set. The formats
+    are documented on the manifest page and the command on the CLI page. Tests, run on
+    2026-11-30: `a_pack_layer_sits_under_the_users_file`,
+    `a_pack_that_takes_a_key_names_both_verbs_and_itself`,
+    `a_snippet_selects_its_default_and_walks_its_stops`,
+    `a_colon_snippet_command_inserts_the_active_packs_template`,
+    `the_snippet_picker_lists_the_open_files_templates_and_inserts_one`,
+    `esc_closes_the_snippet_picker_without_touching_the_buffer` and
+    `a_snippet_update_replaces_the_active_set`; `acpilot keys check` printed the merged table from
+    a clean checkout. **Open:** none for this task; the completion trigger and `${1|a,b|}`
+    choices landed later the same day (below).
+  - **Progress (2026-11-30, later):** the two Opens are closed. `Ctrl-Space` in insert mode opens
+    the picker filtered by the word behind the caret and replaces that word with the chosen
+    template; a caret behind no word opens the whole list. `${1|one,two|}` expands to its first
+    option and keeps the rest, and `Tab`/`Shift-Tab` walk the options before they walk on. A
+    choice may hold a literal comma or pipe behind a backslash. Tests:
+    `a_choice_inserts_its_first_option_and_keeps_the_rest`,
+    `a_choice_can_hold_the_characters_that_separate_it`,
+    `an_unterminated_choice_stays_literal`,
+    `a_choice_stop_cycles_its_options_and_moves_what_follows`,
+    `the_completion_trigger_fires_on_the_word_behind_the_caret` and
+    `tab_walks_a_choices_options_and_then_the_stops`. `acpilot keys check | head` no longer panics: the
+    CLI prints through a writer that treats a closed reader as the end of the page.
 
 - [x] **P4.6-10 · API and CLI** (1d) — done: `acpilotd::extensions`, `extension.*` frames on
   `/v1/events`, and `--json` on every `acpilot ext` verb
@@ -2019,15 +2092,41 @@ v0.1 (D18).
     editor can be repaired when its daemon is the broken thing. Their `--json` documents are
     built from the same rows the routes serve.
 
-- [ ] **P4.6-11 · Tests** (1d)
+- [x] **P4.6-11 · Tests** (1d)
   - Manifest matrix (missing fields, unknown keys, path traversal, id collision); checksum mismatch
     → `Blocked` and invisible; signature failure; install→activate→use→deactivate→use cycle;
     precedence snapshots; theme contrast; a grammar that fails to parse degrades visibly.
   - **DoD:** `acpilot ext add acpilot.night-flight-pack`, activate it in `work`, and both themes
     plus the Rust preset appear in the TUI with no config edit; `acpilot ext why rust-analyzer`
     names the extension and the manifest version; a tampered extension is refused by name.
-  - Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, and the CLI
-    verbs are covered; signature failure arrives with task P4.6-4, grammar degradation with task P4.6-8.
+  -     Status: manifest matrix, checksum/store, activation cycle, precedence, contrast, the CLI
+    verbs, signature failure (P4.6-4), a grammar that fails to load degrading visibly (P4.6-8),
+    snippet insertion and keymap-layer precedence and conflicts (P4.6-9) are covered.
+  - **Result (2026-11-30):** the DoD is met end to end. A local `acpilot.night-flight-pack`
+    (a `night-flight-syntax` theme that extends the built-in, a `rust-analyzer` preset, and Rust
+    snippets) was linked, activated in `work`, and launched in the real TUI under a temporary
+    `XDG_DATA_HOME`/`XDG_CONFIG_HOME`: the status bar read `theme · Night flight syntax`, the
+    snippet picker offered the pack's `fn` template and inserted it, and changing `theme` to
+    `acpilot.night-flight` recoloured the running client. `acpilot ext why rust-analyzer` named
+    `extension acpilot.night-flight-pack 0.1.0` and the built-in it overrides. A checksummed
+    theme tampered after install was refused by name: `blocked acpilot.tamper@1.0.0: checksum
+    mismatch`. **Progress (2026-11-30):** the store follows `ACPILOT_HOME` with the rest of
+    Acpilot's state. `Store::default_root` and `activation::config_root` ask `acpilot-profile`,
+    the one crate that reads the variable, so a portable install keeps `extensions/` and
+    `profiles/` in one directory; `the_default_roots_follow_acpilot_home` proves it through the
+    CLI with only the variable set. **Progress (2026-12-01):** the DoD runs through the signed
+    index now, not a checkout. `the_dod_pack_installs_from_a_signed_index_into_the_default_roots`
+    serves the archive over HTTP, signs an index with a throwaway key the config trusts, and
+    installs `acpilot.night-flight-pack` with `--activate work` under one `ACPILOT_HOME`. It then
+    reads `ext why rust-analyzer` back as `extension acpilot.night-flight-pack 0.1.0`, finds the
+    pack's theme in `ext themes`, and tampers with the installed theme to prove
+    `blocked acpilot.night-flight-pack@0.1.0: checksum mismatch`. No `--from` and no `--store`:
+    the default roots are the ones a portable install uses.
+    `the_tui_writes_nothing_outside_its_portable_directory` launches the real TUI on a pty with
+    `ACPILOT_HOME` set and `HOME`/`XDG_*` pointed at a second tree. The launch writes the default
+    profile and its session store under `ACPILOT_HOME`, and the second tree holds exactly what the
+    test created. **Open:** a signed registry release still needs the maintainer's key. The test
+    signs a private registry the way `cargo xtask ext-index` signs the shipped one.
     The stale-pidfile test names the discard port rather than a port it bound and dropped: a released
     ephemeral port can be handed to a neighbouring test's listener, which made that test answer for a
     daemon it had declared dead.
@@ -2038,6 +2137,122 @@ v0.1 (D18).
     work: importing a code-bearing extension means either translating its declarative parts or
     growing a runtime, which is the decision in ADR 0003. Start with VS Code themes, which are
     data, and keep the curated list reviewed by pull request.
+  - **Checked 2026-12-01:** VS Code JSON themes are the right start. A theme file's `tokenColors`
+    has the same `{scope, settings: {foreground}}` shape that `from_tmtheme` already maps, so the
+    syntax half is `apply_scope` unchanged. What is new is a `colors` table resolved into
+    `UiToken` (`editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
+    `sideBar.background`, `focusBorder`, `terminal.ansiGreen`, `ansiYellow`, `ansiRed`), an
+    appearance taken from the file's `type` rather than from the background's luminance, and a
+    `scope` that may be an array. The work is one `from_vscode` beside the plist parser plus a
+    format sniff in `ext import-theme`. It needs no runtime and no network. A directory install
+    (a `package.json` naming `contributes.themes`) is a second step, and code-bearing VS Code
+    extensions stay future work.
+  - **Progress (2026-12-01):** VS Code JSON themes import. `from_vscode` reads the `colors` table
+    into ten interface tokens and passes `tokenColors` through the TextMate scope map, with a
+    scope allowed to be a string or an array. The theme's `type` decides light or dark before the
+    background's luminance is consulted, because a theme that calls itself light and paints one
+    dark panel is still a light theme. `acpilot ext import-theme` picks the reader from the
+    document's first character, so one command takes either format. The reader accepts comments
+    and trailing commas because VS Code writes both, and a `tokenColors` that names another file
+    comes back as a warning rather than an empty syntax map with no explanation. Tests:
+    `a_vs_code_theme_maps_its_colours_and_scopes`,
+    `a_vs_code_light_theme_is_light_because_it_says_so`,
+    `a_vs_code_theme_without_a_type_reads_its_background`,
+    `a_vs_code_theme_naming_a_file_for_token_colors_inherits_syntax`,
+    `a_vs_code_document_that_names_no_known_colour_is_refused`,
+    `a_vs_code_document_is_read_through_comments_and_trailing_commas`, and the CLI's
+    `import_theme_reads_a_vs_code_json_theme` and
+    `import_theme_refuses_a_file_that_is_neither_format`.
+  - **Progress (2026-12-01, folder install):** a VS Code theme folder installs through the
+    `package.json` it carries. `vscode_theme_entries` reads `contributes.themes`, drops the
+    leading `./` a real package writes, and refuses a path that leaves the folder before a file
+    is opened. One theme keeps the id the command was given. Several install under
+    `<id>.<label>`, with the label reduced to a lowercase id segment and a collision refused
+    before anything is written. Tests: `a_package_names_the_themes_it_contributes`,
+    `a_theme_without_a_label_takes_its_file_name`,
+    `a_package_path_that_leaves_the_folder_is_refused`, `a_package_with_no_themes_is_refused`,
+    the CLI's `import_theme_installs_every_theme_a_folder_contributes`,
+    `a_folder_with_one_theme_keeps_the_id_it_was_given` and
+    `a_folder_without_a_package_json_is_refused`, and
+    `an_imported_vs_code_theme_reaches_the_tui`, which imports the folder, names the theme in a
+    profile's `config.toml`, launches the real TUI on a pty, and finds the imported accent on
+    screen while the built-in accent is absent.
+    **Progress (2026-12-01, `uiTheme` hint):** a package's `uiTheme` is an appearance hint for
+    each theme it contributes. The file's own `type` still wins, because the theme is saying it
+    about itself, and a disagreement is printed as a warning rather than picked silently. With
+    no `type`, `vs-dark`, `hc` and `hc-black` mean dark and `vs` and `hc-light` mean light; a
+    value the importer does not know leaves the background to decide. Tests:
+    `a_package_ui_theme_decides_when_the_file_is_silent`,
+    `the_files_type_wins_over_the_packages_ui_theme`,
+    `a_ui_theme_that_names_no_appearance_leaves_the_background_to_decide`,
+    `a_package_names_the_themes_it_contributes`, and the CLI's
+    `a_folder_theme_takes_its_appearance_from_the_package_ui_theme`.
+    **Progress (2026-12-01, named syntax file):** a `tokenColors` that names a file is followed.
+    `token_colors_reference` reports the path with the `./` a package writes stripped. The caller
+    reads the file beside the theme, and `from_vscode_with_sources` maps it in either format: a
+    TextMate plist, a JSON list of rules, or a JSON object holding `tokenColors`. A named theme's
+    globals are skipped, because its interface colours are not this theme's. A path that leaves
+    the theme's directory is refused, and a named file that is absent leaves the syntax inherited
+    behind a warning. Tests: `a_vs_code_theme_follows_the_syntax_file_it_names`,
+    `a_named_syntax_file_may_be_a_textmate_theme`,
+    `a_named_syntax_file_that_is_not_syntax_is_refused`,
+    `a_syntax_reference_comes_back_without_its_leading_dot`, and the CLI's
+    `import_theme_follows_a_syntax_file_beside_the_theme`.
+    **Progress (2026-12-01, nested syntax file):** a named syntax file that names its own file
+    is followed to the end. `syntax_reference` reports the file a syntax document names, and the
+    CLI resolves each hop against the directory of the file that named it. A chain that repeats
+    a path, or nests past eight files, is refused by name before anything is installed. A file
+    that is absent at any depth still leaves the syntax inherited behind a warning. Tests: the
+    CLI's `import_theme_follows_a_nested_syntax_file` and
+    `import_theme_refuses_a_loop_of_syntax_files`, and the crate's
+    `a_syntax_reference_comes_from_any_document_that_names_one`.
+    **Progress (2026-12-01, Zed themes):** a Zed theme family imports every variant beside the
+    others. `from_zed` reads the family's `themes` array, maps each variant's `style` table onto
+    the interface tokens and its `syntax` table onto the syntax tokens, and takes light or dark
+    from the variant's own `appearance`. One variant keeps the given id; several install under
+    `<id>.<name>`. `theme_format` reads the format from the document, so `import-theme` takes a
+    plist, a VS Code theme, or a Zed file without a flag. Zed's eight-digit colours report a
+    partial alpha only, because an opaque `ff` loses nothing. A pty test opens a file in the real
+    TUI and finds the keyword colour that a theme's named `syntax.json` supplies. Tests:
+    `a_zed_family_imports_one_theme_per_variant`,
+    `a_zed_theme_with_one_variant_keeps_the_id_it_was_given`,
+    `a_zed_variant_without_an_appearance_reads_its_background`,
+    `a_zed_appearance_that_names_neither_half_is_reported`,
+    `a_zed_document_with_no_themes_is_refused`, `two_zed_variants_with_one_name_are_refused`,
+    `a_document_is_read_as_the_format_it_is`, the CLI's
+    `import_theme_installs_every_variant_of_a_zed_family` and
+    `a_named_syntax_files_colour_reaches_the_tui`.
+    **Progress (2026-12-02, theme folders):** a folder with no `package.json` is a set of theme
+    files, so a Zed `themes/` directory imports in one command. Every JSON file under it is read
+    by its own format. One file keeps the given id. Several install under `<id>.<file name>`,
+    and a collision is refused before anything is written. The walk skips `package.json`, a
+    hidden entry and a linked directory, so it cannot loop. A pty test imports a Zed family,
+    names one variant in a profile's `config.toml`, and finds that variant's accent on screen.
+    The built-in accent is asserted absent, so a silent fallback cannot pass. Tests: the CLI's
+    `import_theme_installs_every_theme_in_a_folder`,
+    `a_folder_with_one_theme_file_keeps_the_id_it_was_given`,
+    `a_folder_with_no_theme_files_is_refused`, and `a_zed_variants_accent_reaches_the_tui`.
+    **Progress (2026-12-02, folder formats):** a folder import reads TextMate `.tmTheme` files
+    beside JSON themes, each by its own format. Every other file it leaves alone is named in a
+    warning, with its path relative to the folder. A hidden entry is neither read nor reported.
+    A Zed family's light variant paints its own panel background on a pty. Tests: the CLI's
+    `a_folder_imports_tmtheme_files_beside_json_themes`,
+    `a_folder_reports_the_files_it_does_not_import`, and
+    `a_zed_light_variant_paints_a_light_background`.
+    **Progress (2026-12-02, syntax and undeclared files):** a `.tmTheme` that a JSON theme in the
+    same folder names as its syntax document is part of that theme, not a second one; it neither
+    installs alone nor reads as skipped. A VS Code package names the theme files it does not
+    declare, after the same exclusion, and `package.json` is not one of them. A folder with a
+    theme file that does not parse fails before any of its themes install, which the CLI test
+    `a_folder_with_a_broken_theme_installs_none_of_the_others` proves against an empty store.
+    Tests: the CLI's `a_folder_does_not_import_a_file_another_theme_names_as_syntax`,
+    `a_package_reports_the_theme_files_it_does_not_declare`, and
+    `a_folder_with_a_broken_theme_installs_none_of_the_others`.
+    **Closed 2026-12-02:** a theme file from TextMate, VS Code or Zed imports, including a
+    folder of JSON and `.tmTheme` files, a `tokenColors` chain and a Zed family. **Open:** every code-bearing
+    extension, which stays future work under ADR 0003. That is Zed's marketplace server with
+    WASM code extensions and VS Code's node extensions. The curated list still carries themes
+    only.
 
 - **Planned shelf (2026-10-24)** — the component-system packs (`acpilot.web-components`, `.svelte`, `.vue`, `.lit`, `.solid`, `.react`, `.angular`) and `acpilot.blog`, written up on the docs site's *planned extensions* page
   (`site/src/content/docs/mod-shop/planned.md`). Each pack's first two layers — a grammar and a

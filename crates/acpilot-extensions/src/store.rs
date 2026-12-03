@@ -340,11 +340,13 @@ impl Store {
     }
 
     /// The platform default: `<data dir>/acpilot/extensions`.
+    ///
+    /// `ACPILOT_HOME` moves it with the rest of Acpilot's state, so a portable
+    /// install keeps its packs inside the directory it owns. The data root comes
+    /// from `acpilot-profile`, the one crate that reads the variable and calls
+    /// `directories`.
     pub fn default_root() -> Result<PathBuf, ExtensionError> {
-        let base = directories::BaseDirs::new().ok_or_else(|| ExtensionError::NotFound {
-            what: "a home directory to put the extension store in".to_owned(),
-        })?;
-        Ok(base.data_dir().join("acpilot").join("extensions"))
+        Ok(acpilot_profile::data_dir().join("extensions"))
     }
 
     /// Open the platform default store.

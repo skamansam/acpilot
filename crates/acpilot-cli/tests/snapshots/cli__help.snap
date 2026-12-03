@@ -9,7 +9,7 @@ Usage: acpilot [OPTIONS] [COMMAND]
 Commands:
   version    Print version and protocol information
   update     Say how this copy was installed, and replace it when it is yours to replace
-  ext        Install, verify, and approve extensions
+  ext        Install, check, and approve extensions
   secret     Store, list, and remove credentials in the OS keyring
   token      Show and rotate the token a TCP daemon requires
   auth       Create the local account a TCP daemon requires (ADR 0013)
@@ -32,9 +32,9 @@ Options:
           Profile name, or a profile directory.
           
           Accepted before or after the subcommand, because every verb that has an opinion about
-          identity reads one choice. A single segment is a profile name under `<config>/profiles`; a
-          path opens that directory. `tui` and `serve` use it only when they start the daemon: a
-          daemon already running keeps the profile it was started with, and naming a different one
+          identity reads one choice. A single segment is a profile name under `<config>/profiles`. A
+          path opens that directory. `tui` and `serve` use it only when they launch the daemon: a
+          daemon already running keeps the profile it was launched with. Naming a different one
           there is an error rather than a silent mismatch. A name that does not resolve is an error,
           never a quieter fallback: guessing sends a work prompt with a personal key.
           

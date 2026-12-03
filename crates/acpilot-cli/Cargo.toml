@@ -17,23 +17,25 @@ acpilot-agent = { workspace = true }
 acpilot-client = { workspace = true }
 acpilot-core = { workspace = true }
 # `tui` on a machine with no daemon runs the daemon's own core in this process
-# (P6-11): the router, the sessions and the broker, not a second implementation of
-# them. It is also what makes `acpilot` a client that needs nothing installed.
+# (P6-11): the router, the sessions and the broker. A second implementation of
+# them would be the fork this crate exists to prevent. It is also what makes
+# `acpilot` a client that needs nothing installed.
 acpilotd = { workspace = true }
 acpilot-extensions = { workspace = true }
 # Where the daemon put the token a TCP endpoint needs, and the runtime directory
-# its socket lives in: platform paths belong in the crate that owns them, not in a
-# third spelling here.
+# its socket lives in. Platform paths belong in the crate that owns them, not in
+# a third spelling here.
 acpilot-host = { workspace = true }
-# Which root a launch is about, and which profile its settings name: one resolver
-# for the CLI and the GUI, so `acpilot <path>` and `acpilot-gui <path>` cannot open
-# two different projects.
+# Which root a launch is about, and which profile its settings name. One resolver
+# for the CLI and the GUI, so `acpilot <path>` and `acpilot-gui <path>` cannot
+# open two different projects.
 acpilot-profile = { workspace = true }
 acpilot-proto = { workspace = true }
-# `profile rm` removes the profile's index rows with the same crate that owns the
-# schema, instead of a second SQLite connection and a second spelling of the table.
+# `profile rm` removes the profile's index rows with the crate that owns the
+# schema. A second SQLite connection and a second spelling of the table are the
+# alternative.
 acpilot-store = { workspace = true }
-# `acpilot tui` starts in this binary rather than as a second executable: one
+# `acpilot tui` runs in this binary rather than as a second executable: one
 # process per surface, and the TUI inherits the same argument surface. With the
 # daemon's crate above, that process is also the daemon when none is running.
 acpilot-tui = { workspace = true }
@@ -41,36 +43,40 @@ acpilot-tui = { workspace = true }
 acpilot-demo = { workspace = true }
 clap = { workspace = true }
 # `acpilot update` is the one command that fetches: the release asset for this
-# platform, over the same client the daemon's API client is built on. The checksum
-# beside it is checked before anything is written, so a truncated or substituted
-# download ends the update rather than becoming the new binary.
+# platform, over the same client the daemon's API client uses. It checks the
+# checksum beside the asset before it writes anything. A truncated or
+# substituted download ends the update instead of becoming the new binary.
 reqwest = { workspace = true }
 flate2 = { workspace = true }
 tar = { workspace = true }
 zip = { workspace = true }
 sha2 = { workspace = true }
-# The signature beside each published checksum: an encrypted hash only says the bytes
-# match what was published, and the signature is what says the release published it.
+# The signature beside each published checksum. A hash alone only says the bytes
+# match the file somebody published. The signature says who published that file.
 ed25519-dalek = { workspace = true }
 # `acpilot recipes run` prints the run's frames as they arrive, and polling a
-# `BoxStream` needs `StreamExt`; the workspace already pins futures for the
+# `BoxStream` needs `StreamExt`. The workspace already pins futures for the
 # daemon's SSE, so this declares the half the CLI calls rather than a new crate.
 futures = { workspace = true }
-# `profile export` is a structured document with file bodies in it; JSON keeps
+# `profile export` is a structured document with file bodies in it. JSON keeps
 # both the envelope and the contents unambiguous without a new format to parse.
 serde = { workspace = true }
 serde_json = { workspace = true }
 # `acpilot serve` hosts the daemon in this process, so it needs the runtime the
-# daemon's `serve` future runs on; the client's blocking helper only starts the
-# embedded loopback listener, which cannot take the address a browser is given.
+# daemon's `serve` future runs on. The client's blocking helper only opens the
+# embedded loopback listener, which cannot take the address a browser asks for.
 tokio = { workspace = true }
-# The OS trash is a platform API; this is the one dependency that knows how to
+# The OS trash is a platform API. This is the one dependency that knows how to
 # reach it on Linux, macOS and Windows without the workspace taking on `unsafe`.
 trash = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
 tempfile = { workspace = true }
+# `tests/portable.rs` runs the real TUI. A launch needs a terminal, because raw
+# mode, a size and the quit key only behave as they do for a person on a pty. The
+# workspace already uses this crate for the TUI's own pty test.
+portable-pty = { workspace = true }
 
 [lints]
 workspace = true

@@ -96,21 +96,73 @@ pub fn install_of(exe: &Path) -> Option<Install> {
 /// this copy already has.
 #[must_use]
 pub fn install_at(exe: &Path) -> Option<(PathBuf, Install)> {
-    markers(exe)
+    install_at_with(exe, &Roots::system())
+}
+
+/// The same, searching only the roots the caller names.
+///
+/// A test binary sits in `target/debug/deps/`, but the machine under it may hold
+/// an installation of acpilot in `/usr/share` or the user's data directory. The
+/// production search is right to find that — a shell installer puts the marker
+/// there and the binary elsewhere — and a test that means "this path has no
+/// installation" has to be able to say so without lying about the machine.
+#[must_use]
+pub fn install_at_with(exe: &Path, roots: &Roots) -> Option<(PathBuf, Install)> {
+    markers_with(exe, roots)
         .into_iter()
         .find_map(|path| read(path.clone()).map(|install| (path, install)))
 }
 
-/// The places [`install_of`] looks, in order.
+/// The places an installation may have left a marker, beyond the program itself.
+///
+/// Separated from [`markers`] so the machine-wide answer and the answer about one
+/// directory are two questions. [`Roots::system`] is ADR 0010's list;
+/// [`Roots::beside`] is what a test or an embedded caller means when it asks about
+/// a binary it just wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Roots {
+    /// Shared prefixes a system package writes under, in order.
+    pub shared: Vec<PathBuf>,
+    /// The per-user state directory that holds a marker, when there is one.
+    pub state: Option<PathBuf>,
+}
+
+impl Roots {
+    /// The machine-wide places ADR 0010 names.
+    #[must_use]
+    pub fn system() -> Self {
+        Self {
+            shared: vec![
+                PathBuf::from("/usr/local/share/acpilot"),
+                PathBuf::from("/usr/share/acpilot"),
+            ],
+            state: user_state(),
+        }
+    }
+
+    /// Only the directory the program is in.
+    #[must_use]
+    pub fn beside() -> Self {
+        Self::default()
+    }
+}
+
+/// The places [`install_at`] looks, in order.
 #[must_use]
 pub fn markers(exe: &Path) -> Vec<PathBuf> {
+    markers_with(exe, &Roots::system())
+}
+
+/// The places [`install_at_with`] looks, in order: beside the program first, then
+/// the caller's shared prefixes, then its per-user state.
+#[must_use]
+pub fn markers_with(exe: &Path, roots: &Roots) -> Vec<PathBuf> {
     let mut places = Vec::new();
     if let Some(directory) = exe.parent() {
         places.push(directory.join(MARKER));
     }
-    places.push(PathBuf::from("/usr/local/share/acpilot").join(MARKER));
-    places.push(PathBuf::from("/usr/share/acpilot").join(MARKER));
-    if let Some(state) = user_state() {
+    places.extend(roots.shared.iter().map(|prefix| prefix.join(MARKER)));
+    if let Some(state) = &roots.state {
         places.push(state.join(MARKER));
     }
     places
@@ -137,12 +189,17 @@ fn read(path: PathBuf) -> Option<Install> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Install, Replaces, install_of, replaces};
+    use super::{Install, Replaces, Roots, install_at_with, replaces};
 
     fn write_marker(directory: &Path, body: &str) -> PathBuf {
         let marker = directory.join(super::MARKER);
         std::fs::write(&marker, body).expect("the marker is written");
         marker
+    }
+
+    /// The answer about one directory, not about the machine running the test.
+    fn beside(exe: &Path) -> Option<Install> {
+        install_at_with(exe, &Roots::beside()).map(|(_, install)| install)
     }
 
     #[test]
@@ -153,7 +210,7 @@ mod tests {
             r#"{ "method": "cargo", "version": "0.4.0" }"#,
         );
         let exe = directory.path().join("acpilotd");
-        let install = install_of(&exe).expect("the marker is found");
+        let install = beside(&exe).expect("the marker is found");
         assert_eq!(install.method, "cargo");
         assert_eq!(install.version.as_deref(), Some("0.4.0"));
         assert_eq!(install.replaces(), Replaces::SelfOwned);
@@ -164,7 +221,7 @@ mod tests {
     fn a_package_manager_is_the_one_asked() {
         let directory = tempfile::tempdir().expect("temp dir");
         write_marker(directory.path(), r#"{ "method": "apt" }"#);
-        let install = install_of(&directory.path().join("acpilot")).expect("the marker");
+        let install = beside(&directory.path().join("acpilot")).expect("the marker");
         assert_eq!(install.replaces(), Replaces::PackageManager);
         assert_eq!(
             install.update_command(),
@@ -198,7 +255,8 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let marker = write_marker(directory.path(), r#"{ "method": "script" }"#);
         let (path, install) =
-            super::install_at(&directory.path().join("acpilot")).expect("the marker");
+            super::install_at_with(&directory.path().join("acpilot"), &Roots::beside())
+                .expect("the marker");
         assert_eq!(path, marker);
         assert_eq!(install.method, "script");
     }
@@ -207,15 +265,10 @@ mod tests {
     fn no_marker_and_a_broken_marker_both_answer_nothing() {
         let directory = tempfile::tempdir().expect("temp dir");
         let exe = directory.path().join("acpilotd");
-        // The shared prefixes on this machine may hold a real marker, so the question
-        // asked here is about this directory's answer, not about the machine's.
-        let beside = install_of(&exe);
-        if beside.is_some() {
-            // A machine with an installation in `/usr/share` or `~/.local/share` is a
-            // machine whose answer is that installation, which is the fallback working.
-            return;
-        }
+        // Beside the program only: the machine this test runs on may have a real
+        // installation, and the question is what this directory says.
+        assert_eq!(beside(&exe), None, "nothing has been written yet");
         write_marker(directory.path(), "{ not json");
-        assert_eq!(install_of(&exe), None, "a broken marker is not an answer");
+        assert_eq!(beside(&exe), None, "a broken marker is not an answer");
     }
 }

@@ -67,6 +67,20 @@ fn acpilot(args: &[&str]) -> Output {
         .expect("run acpilot")
 }
 
+/// Run the CLI with one directory as the whole of Acpilot's state.
+///
+/// No `--store` and no `--config`: the default roots are what a portable install
+/// uses, so the DoD is proved through them rather than through two test paths.
+fn acpilot_under(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_acpilot"))
+        .args(args)
+        .env("ACPILOT_HOME", home)
+        .env_remove("ACPILOT_PROFILE")
+        .env_remove("ACPILOT_API_URL")
+        .output()
+        .expect("run acpilot")
+}
+
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -129,14 +143,66 @@ fn config_trusting(directory: &Path, key_id: &str, public_key: &str) -> PathBuf 
 /// The workspace's night-flight extension, packed the way a release would be.
 fn pack_fixture() -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/acpilot.night-flight");
+    pack_directory(&root)
+}
+
+/// A directory as a gzip tarball with the extension at its root.
+fn pack_directory(root: &Path) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     let mut builder = tar::Builder::new(encoder);
-    append_tree(&mut builder, &root, &root);
+    append_tree(&mut builder, root, root);
     builder
         .into_inner()
         .expect("finish tar")
         .finish()
         .expect("finish gzip")
+}
+
+/// The pack P4.6-11's DoD names: a theme, a Rust preset and Rust snippets.
+fn write_dod_pack(directory: &Path) {
+    fs::create_dir_all(directory.join("snippets")).expect("pack directories");
+    fs::write(
+        directory.join("extension.toml"),
+        "schema_version = 1\n\
+         id = \"acpilot.night-flight-pack\"\n\
+         name = \"Night flight pack\"\n\
+         version = \"0.1.0\"\n\
+         publisher = \"acpilot\"\n\
+         description = \"A theme, a preset and Rust snippets.\"\n\n\
+         [[contributes]]\nkind = \"theme\"\npath = \"theme.toml\"\n\n\
+         [[contributes]]\nkind = \"language_servers\"\npath = \"lsp.toml\"\n\n\
+         [[contributes]]\nkind = \"snippets\"\npath = \"snippets/rust.json\"\n",
+    )
+    .expect("pack manifest");
+    fs::write(
+        directory.join("theme.toml"),
+        "schema_version = 1\n\
+         id = \"acpilot.night-flight-syntax\"\n\
+         name = \"Night flight syntax\"\n\
+         appearance = \"dark\"\n\
+         extends = \"acpilot.night-flight\"\n\n\
+         [ui]\naccent = \"#ffd98a\"\n",
+    )
+    .expect("pack theme");
+    fs::write(
+        directory.join("lsp.toml"),
+        "schema_version = 1\n\n\
+         [[servers]]\nid = \"rust-analyzer\"\nname = \"rust-analyzer\"\n\
+         command = \"pack-analyzer\"\nargs = []\n\
+         languages = [\"rust\"]\nroot_markers = [\"Cargo.toml\"]\n",
+    )
+    .expect("pack preset");
+    fs::write(
+        directory.join("snippets/rust.json"),
+        r#"{
+  "language": "rust",
+  "snippets": [
+    { "prefix": "fn", "body": ["fn $1() {", "    $0", "}"], "description": "A function." }
+  ]
+}
+"#,
+    )
+    .expect("pack snippets");
 }
 
 fn append_tree<W: Write>(builder: &mut tar::Builder<W>, root: &Path, directory: &Path) {
@@ -211,6 +277,120 @@ impl Drop for OneFile {
             let _ = thread.join();
         }
     }
+}
+
+/// P4.6-11's DoD, from a signed listing rather than a checkout.
+///
+/// The pack arrives as the archive the index names, and the only root the test
+/// sets is `ACPILOT_HOME`. Install, approval, the preset lookup and the theme
+/// list all go through the default roots. Nothing but the signature and the
+/// checksum made this pack visible.
+#[test]
+fn the_dod_pack_installs_from_a_signed_index_into_the_default_roots() {
+    let directory = TempDir::new();
+    let home = directory.path().join("portable");
+    fs::create_dir_all(&home).expect("home");
+    let pack = directory.path().join("pack");
+    write_dod_pack(&pack);
+
+    let bytes = pack_directory(&pack);
+    let server = OneFile::serve(bytes.clone());
+    let (key, public) = signing(21);
+    let entry = format!(
+        r#"{{ "id": "acpilot.night-flight-pack", "version": "0.1.0", "kind": "theme", "publisher": "acpilot", "checksum": "sha256:{}", "size": {}, "download": {:?} }}"#,
+        sha256_hex(&bytes),
+        bytes.len(),
+        server.url
+    );
+    let registry = directory.path().join("registry");
+    fs::create_dir_all(&registry).expect("registry dir");
+    let index = write_index(&registry, &entry, &key, "test-key");
+    // The trust root is the global file, which the default config root holds.
+    fs::write(
+        home.join("config.toml"),
+        format!("[[registry.trusted_keys]]\nid = \"test-key\"\npublic_key = {public:?}\n"),
+    )
+    .expect("the trust root");
+
+    let added = acpilot_under(
+        &home,
+        &[
+            "ext",
+            "add",
+            "acpilot.night-flight-pack",
+            "--index",
+            index.to_str().expect("index path"),
+            "--activate",
+            "work",
+        ],
+    );
+    assert!(
+        added.status.success(),
+        "stdout: {}\nstderr: {}",
+        stdout(&added),
+        stderr(&added)
+    );
+    let out = stdout(&added);
+    assert!(
+        out.contains("installed acpilot.night-flight-pack@0.1.0"),
+        "{out}"
+    );
+    assert!(
+        out.contains("activated acpilot.night-flight-pack in profile work"),
+        "{out}"
+    );
+
+    let version = home.join("extensions/acpilot.night-flight-pack/0.1.0");
+    assert!(version.join("theme.toml").is_file(), "the theme unpacked");
+    assert!(
+        version.join("snippets/rust.json").is_file(),
+        "the snippets unpacked"
+    );
+    assert!(
+        home.join("extensions/acpilot.night-flight-pack/0.1.0.sha256")
+            .is_file(),
+        "a copy with a checksum, not a link to a checkout"
+    );
+    let activation = fs::read_to_string(home.join("profiles/work/extensions.toml"))
+        .expect("the approval was written under ACPILOT_HOME");
+    assert!(
+        activation.contains("acpilot.night-flight-pack"),
+        "{activation}"
+    );
+
+    // The preset lookup names the extension and the manifest's own version.
+    let why = acpilot_under(&home, &["ext", "why", "rust-analyzer", "--profile", "work"]);
+    assert!(why.status.success(), "{}", stderr(&why));
+    let why = stdout(&why);
+    assert!(
+        why.contains("extension acpilot.night-flight-pack 0.1.0"),
+        "{why}"
+    );
+    assert!(why.contains("pack-analyzer"), "{why}");
+
+    // And the theme list resolves the pack's theme through the same roots.
+    let themes = acpilot_under(&home, &["ext", "themes", "--profile", "work"]);
+    assert!(themes.status.success(), "{}", stderr(&themes));
+    let themes = stdout(&themes);
+    assert!(
+        themes.contains(
+            "acpilot.night-flight-syntax  Night flight syntax (from acpilot.night-flight-pack)"
+        ),
+        "{themes}"
+    );
+
+    // The DoD's last line: a tampered extension is refused by name.
+    let installed_theme = version.join("theme.toml");
+    let mut text = fs::read_to_string(&installed_theme).expect("the installed theme");
+    text.push('\n');
+    fs::write(&installed_theme, text).expect("tamper with the installed bytes");
+    let verified = acpilot_under(&home, &["ext", "verify", "--all"]);
+    assert_eq!(verified.status.code(), Some(1), "{}", stdout(&verified));
+    let verified = format!("{}{}", stdout(&verified), stderr(&verified));
+    assert!(
+        verified.contains("blocked acpilot.night-flight-pack@0.1.0: checksum mismatch"),
+        "{verified}"
+    );
 }
 
 #[test]

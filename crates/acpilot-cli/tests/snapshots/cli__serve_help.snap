@@ -4,14 +4,14 @@ expression: stdout(&serve)
 ---
 Serve the daemon and the web UI over HTTP, printing its address and token.
 
-One process, serving the same state `/v1` answers from: a browser at the printed URL talks to the
+One process, serving the same state `/v1` answers from. A browser at the printed URL talks to the
 daemon a TUI would attach to, not to a copy of it. Every request needs `Authorization: Bearer
 <token>` except the page itself, which a browser cannot give a header to when the address is typed.
 
 A loopback port is picked by the operating system unless `--bind` names one, and a token is
 generated when `--token` does not supply one. Both are printed when the listener is up, in one
-panel, because a URL without the token stops at the page's token field and a token without the port
-names nothing.
+panel. A URL without the token stops at the page's token field, and a token without the port names
+nothing.
 
 Usage: acpilot serve [OPTIONS]
 
@@ -20,9 +20,9 @@ Options:
           Profile name, or a profile directory.
           
           Accepted before or after the subcommand, because every verb that has an opinion about
-          identity reads one choice. A single segment is a profile name under `<config>/profiles`; a
-          path opens that directory. `tui` and `serve` use it only when they start the daemon: a
-          daemon already running keeps the profile it was started with, and naming a different one
+          identity reads one choice. A single segment is a profile name under `<config>/profiles`. A
+          path opens that directory. `tui` and `serve` use it only when they launch the daemon: a
+          daemon already running keeps the profile it was launched with. Naming a different one
           there is an error rather than a silent mismatch. A name that does not resolve is an error,
           never a quieter fallback: guessing sends a work prompt with a personal key.
           

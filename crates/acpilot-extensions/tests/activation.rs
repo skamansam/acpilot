@@ -542,3 +542,29 @@ fn a_profile_may_use_the_whole_agent_manifest() {
     assert_eq!(agent.value.definition.transport.name(), "pty");
     assert_eq!(agent.value.extension_id, "profile");
 }
+
+#[test]
+fn active_extensions_hand_a_packs_theme_to_a_client() {
+    let store_root = TempDir::new();
+    let store = Store::new(store_root.path());
+    install_theme_pack(
+        &store,
+        "acpilot.pack",
+        "1.0.0",
+        "acpilot.pack-night",
+        "extends = \"acpilot.night-flight\"\n\n[ui]\naccent = \"#ffd98a\"",
+    );
+    let profile_dir = TempDir::new();
+    let mut profile = open(&store, &profile_dir);
+    profile.activate("acpilot.pack").expect("activates");
+
+    let active = acpilot_extensions::active_extensions_in(profile_dir.path(), &store);
+    assert_eq!(active.len(), 1, "the profile activates one pack");
+
+    let mut extensions = acpilot_extensions::builtin::load_all().expect("the built-ins load");
+    extensions.extend(active);
+    let resolved = acpilot_extensions::ThemeRegistry::new(&extensions)
+        .complete("acpilot.pack-night")
+        .expect("the activated theme resolves beside the built-ins");
+    assert_eq!(resolved.extension_id, "acpilot.pack");
+}

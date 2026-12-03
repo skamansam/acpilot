@@ -1,7 +1,7 @@
 //! The TUI's state: what is on screen, and what a key press means.
 //!
 //! There is no domain logic here. Sessions, permissions and events arrive from
-//! the daemon; this module only decides how they read and which request a
+//! the daemon. This module only decides how they read and which request a
 //! keystroke turns into. Keeping that boundary sharp is what lets the same app
 //! state be driven by a test with no daemon and no terminal.
 
@@ -24,12 +24,13 @@ use crate::lab::{FIELDS, Lab, Pane};
 use crate::layout::{Layout, MAX_FILES, MAX_SIDEBAR, MIN_FILES, MIN_SIDEBAR};
 use crate::theme::Theme;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 /// How long the open buffer has to stop changing before its problems are asked about.
 ///
-/// Four frames at the loop's 120 ms: long enough that a sentence of typing is one
-/// request rather than eighty, short enough that somebody who stops to read finds the
-/// gutter already caught up. Shorter than this is a request per word; longer is a
+/// Four frames at the loop's 120 ms. That is long enough that a sentence of typing
+/// is one request rather than eighty. It is short enough that somebody who stops
+/// to read finds the gutter caught up. Shorter than this is a request per word. Longer is a
 /// gutter that trails the person's eyes.
 const PROBLEMS_QUIET: std::time::Duration = std::time::Duration::from_millis(480);
 
@@ -45,7 +46,7 @@ pub enum Focus {
     /// The open session's transcript, when it is being read.
     ///
     /// A pane like the others: it takes the keyboard with `Tab` (or `F3` from
-    /// anywhere), and while it has it the keys scroll and select instead of being
+    /// anywhere). While it has it the keys scroll and select instead of being
     /// typed.
     Transcript,
     /// The prompt composer.
@@ -80,9 +81,9 @@ impl Focus {
 
 /// A pane the shell can put on either side of the editor.
 ///
-/// The editor is not one: it is the middle, and a shell whose text could be moved
+/// The editor is not one: it is the middle. A shell whose text could be moved
 /// off the centre would be a shell that had lost the argument about what the window
-/// is for. These are the two the person arranges — where the workspace is read and
+/// is for. These are the two the person arranges. Where the workspace is read and
 /// where the agent is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -134,7 +135,7 @@ impl Side {
 
 /// Where the two movable panels are.
 ///
-/// Two sides rather than two panes: a panel that moved has to be *somewhere*, and
+/// Two sides rather than two panes. A panel that moved has to be *somewhere*, and
 /// a shell that could only swap them would have three arrangements for two panes.
 /// Both on one side is allowed and stacks them, which is what makes the answer a
 /// place rather than a choice between two fixed columns.
@@ -156,7 +157,7 @@ impl Default for Panels {
     fn default() -> Self {
         Self {
             files: Side::Left,
-            // Beside the tree it describes, and already closed on a first launch:
+            // Beside the tree it describes, and already closed on a first start:
             // `show_outline` is what puts it on screen.
             outline: Side::Left,
             references: Side::Left,
@@ -196,7 +197,7 @@ impl Panels {
         }
     }
 
-    /// The panels on one side, in the order they are stacked: the workspace above
+    /// The panels on one side, in the order they are stacked. The workspace above
     /// the agent, because a person opens a file to show it to an agent.
     #[must_use]
     pub fn stack(&self, side: Side) -> Vec<Panel> {
@@ -224,17 +225,21 @@ pub struct Palette {
 
 /// The snippet picker, while it is up.
 ///
-/// `:snippet` with no prefix asks which template to insert. This is a list, not a
-/// second command. The templates belong to the active packs, and a person need not
-/// remember every prefix one of them declares. The filter matches the prefix and
-/// the description, because a person who does not remember the prefix can search
-/// by the description.
+/// `:snippet` with no prefix and `Ctrl-Space` both ask which template to insert.
+/// This is a list, not a second command. The templates belong to the active packs,
+/// and a person need not remember every prefix one of them declares. The filter
+/// matches the prefix and the description, because a person who does not remember
+/// the prefix can search by the description.
 #[derive(Debug, Clone, Default)]
 pub struct SnippetPicker {
     /// The query that filters it.
     pub query: String,
     /// The index of the marked row, in the filtered list.
     pub selected: usize,
+    /// The word a completion trigger fired on. Choosing a row replaces it, so
+    /// `Ctrl-Space` after `fn` writes the template instead of appending to the
+    /// prefix a person already typed.
+    pub replace: Option<Range<usize>>,
 }
 
 /// The skills a new external-agent session will receive.
@@ -254,7 +259,7 @@ pub struct SkillPicker {
 
 /// What a menu row does.
 ///
-/// Every variant is an existing path — a focus move, a pane toggle, a request — so
+/// Every variant is an existing path. A focus move, a pane toggle, a request. So
 /// a menu row cannot become a second implementation of a command the palette and
 /// the keys already have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,8 +298,8 @@ pub enum MenuAction {
     AnswerPermission,
     /// Put a panel on a side of the editor.
     ///
-    /// One row per panel per side rather than a toggle, because the row is a place: a
-    /// person reading a menu can see where the pane will land, and a row that said
+    /// One row per panel per side rather than a toggle, because the row is a place. A
+    /// person reading a menu can see where the pane will land. A row that said
     /// "move" would be a row that only made sense once it had been used.
     MovePanel(Panel, Side),
     /// Show the outline panel, or put it away.
@@ -406,7 +411,7 @@ pub const MENUS: &[MenuDef] = &[
         mnemonic: 'p',
         items: &[
             // Where each panel goes, not where it is: the same row moves it whether or
-            // not it is already there, so a person who forgets does not have to look.
+            // not it is already there. A person who forgets does not have to look.
             MenuRow {
                 label: "File manager on the left",
                 keys: "",
@@ -479,8 +484,8 @@ pub const MENUS: &[MenuDef] = &[
         mnemonic: 's',
         items: &[
             // Choosing the agent is the row that makes the assistant exist: the
-            // window opens as an editor, and a session list is a place a person
-            // asked for rather than one the launch assumed.
+            // window opens as an editor. A session list is a place a person
+            // asked for rather than one the start assumed.
             MenuRow {
                 label: "Select Agent…",
                 keys: "",
@@ -500,7 +505,7 @@ pub const MENUS: &[MenuDef] = &[
                 action: MenuAction::CloseAssistant,
             },
             // The lab is P4.5: the row is the way to it, not a promise that it is
-            // here, and a profile with no `agents.toml` finds it from this menu.
+            // here. A profile with no `agents.toml` finds it from this menu.
             MenuRow {
                 label: "Build an Agent in the Model Lab…",
                 keys: "",
@@ -540,7 +545,7 @@ pub const MENUS: &[MenuDef] = &[
 
 /// Everything the About card says, in one place a test can read.
 ///
-/// The same four rows the desktop's About prints — the facts a bug report asks for —
+/// The same four rows the desktop's About prints. The facts a bug report asks for —
 /// from the same version constant the CLI and the daemon report.
 #[must_use]
 pub fn about_lines() -> Vec<(&'static str, &'static str)> {
@@ -567,7 +572,7 @@ pub struct MenuState {
 ///
 /// The task id is the point: "not implemented" is a dead end, "P6-6" is a
 /// sentence someone can act on. It lives in the app rather than as a `Request`
-/// because both backends — daemon and design pass — answer the same way, and a
+/// because both backends. Daemon and design pass — answer the same way, and a
 /// round trip to say "no" would be a round trip for nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
@@ -618,7 +623,7 @@ pub struct Entry {
     pub tool: Option<ToolCall>,
     /// Whether a foldable entry's detail is hidden.
     ///
-    /// A tool call is folded by default: the header says which tool ran, and a
+    /// A tool call is folded by default: the header says which tool ran. A
     /// transcript that printed every result in full is a conversation nobody can
     /// find the reply in. A thought starts open, because it is what the agent
     /// said, and is folded when its length is in the way. `Enter` in the
@@ -653,7 +658,7 @@ pub struct ToolCall {
 /// One drawn line of the transcript.
 ///
 /// The pane, a yank and a find all read this list, so the cells a person
-/// highlights and the text they copy cannot disagree — and the markdown is
+/// highlights and the text they copy cannot disagree. And the markdown is
 /// rendered once, in the one place that owns the rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptRow {
@@ -679,7 +684,7 @@ impl TranscriptRow {
 /// The `@path` completion the composer is showing.
 ///
 /// The rows are the daemon's answer to a walk, not a local listing: the files
-/// are where the workspace is, and an `@` that offered what this process could
+/// are where the workspace is. An `@` that offered what this process could
 /// see would be a prompt about a different machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completion {
@@ -694,7 +699,7 @@ pub struct Completion {
 /// How many lines of history a pane keeps behind its live screen.
 ///
 /// A pane is where a build prints a thousand lines and the one that matters
-/// scrolled past; the visible screen alone is what sends a person back to their
+/// scrolled past. The visible screen alone is what sends a person back to their
 /// own terminal. Ten thousand lines is a few megabytes of grid and more than a
 /// session's worth of output.
 const SCROLLBACK: usize = 10_000;
@@ -716,17 +721,17 @@ pub enum PaneMode {
 
 /// A pane being read: where the cursor is, what is selected, how far back.
 ///
-/// The terminal and the transcript are different media — cells parsed from a
-/// program's bytes, lines folded from the agent's events — but reading them is one
-/// gesture, so it is one type. Nothing here knows what it is reading: the pane that
-/// owns it answers how big the view is and how much history there is, which is what
+/// The terminal and the transcript are different media. One holds cells parsed from
+/// a program's bytes, the other lines folded from the agent's events. Reading them
+/// is one gesture. It is one type. Nothing here knows what it is reading. The pane that
+/// owns it answers how big the view is and how much history there is. That is what
 /// makes the same keys, the same corners and the same yank work in both.
 ///
-/// A line here is absolute — counted from the oldest line the pane still holds, not
+/// A line here is absolute. Counted from the oldest line the pane still holds, not
 /// from the top of the screen. That is what lets a selection keep the text it was
-/// put on while output arrives, the wheel scrolls, or a drag at an edge reads
-/// further back than one screen: only [`CopyView::scroll`] says which lines are on
-/// screen, and the yank can take lines the screen no longer shows.
+/// put on. Output arrives, the wheel scrolls, or a drag at an edge reads further
+/// back than one screen. Only [`CopyView::scroll`] says which lines are on
+/// screen. The yank can take lines the screen no longer shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CopyView {
     /// Where the cursor is: its line counted from the oldest line the pane keeps,
@@ -738,7 +743,7 @@ pub struct CopyView {
     /// two ends.
     ///
     /// `V` rather than a second pane: a build's output and an agent's answer are
-    /// read in lines, and marking one character at a time to reach the end of a
+    /// read in lines. Marking one character at a time to reach the end of a
     /// path or a timestamp is work the pane can do.
     pub line: bool,
     /// How many lines behind the live view the pane sits. Zero is live.
@@ -780,7 +785,7 @@ impl CopyView {
     /// Whether a cell is inside the selection.
     ///
     /// A line-wise selection covers every cell of its rows, including the blanks
-    /// past the end of a line: a row that was marked is a row the yank takes.
+    /// past the end of a line. A row that was marked is a row the yank takes.
     #[must_use]
     pub fn selected(&self, line: usize, col: u16) -> bool {
         if self.line {
@@ -794,7 +799,7 @@ impl CopyView {
 
     /// Start a selection at the cursor, or drop the one in progress.
     ///
-    /// `v` is the character-wise one, so it also leaves a line-wise selection: the
+    /// `v` is the character-wise one. It also leaves a line-wise selection: the
     /// keys are two answers to "what am I marking", not two modes to remember.
     fn toggle_anchor(&mut self) {
         self.anchor = match self.anchor {
@@ -818,8 +823,8 @@ impl CopyView {
     /// Move the cursor in a `grid` whose history is `max_scroll` lines deep.
     ///
     /// Scrolling at the edges is what lets one set of keys reach the whole of a
-    /// pane's history: a cursor that could walk off the screen would be a cursor
-    /// nobody can see, and a cursor kept in screen rows would forget which line it
+    /// pane's history. A cursor that could walk off the screen would be a cursor
+    /// nobody can see. A cursor kept in screen rows would forget which line it
     /// was on as soon as output scrolled past it.
     fn move_by(&mut self, rows: i32, cols: i32, grid: (u16, u16), max_scroll: usize) {
         let (height, width) = grid;
@@ -868,7 +873,7 @@ impl CopyView {
     /// Put the view on `line`, with the line at the top and the cursor at `col`.
     ///
     /// A match at the bottom of a full screen is a match with three lines of
-    /// context and no more; the top of the view is where a person looks after
+    /// context and no more. The top of the view is where a person looks after
     /// asking for something.
     fn jump_to(&mut self, line: usize, col: u16, max_scroll: usize, grid: (u16, u16)) {
         let last_line = max_scroll
@@ -895,9 +900,9 @@ impl CopyView {
 
 /// One place a search found its query.
 ///
-/// The line is absolute — counted from the oldest line the history still holds —
-/// rather than a row on screen, because the view moves independently of the match
-/// and a hit has to stay on the same line while it does.
+/// The line is absolute. It is counted from the oldest line the history still
+/// holds, not from a row on screen. The view moves independently of the match, and
+/// a hit has to stay on the same line while it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
     /// The line, counted from the oldest line the scrollback kept.
@@ -935,9 +940,9 @@ enum QueryKey {
 /// A pane being read: the cursor, the selection, and the find.
 ///
 /// The terminal and the transcript are different media, but reading them is one
-/// gesture, so the motions, the corners and the search live here once. A pane that
+/// gesture. The motions, the corners and the search live here once. A pane that
 /// owns a reader only has to say how big its view is, how many lines of history
-/// there are, and how it produces the text a search reads.
+/// there are. How it produces the text a search reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reader {
     /// Where the cursor and the selection are.
@@ -965,7 +970,7 @@ impl Reader {
     /// Feed a key to the query line, if one is open.
     ///
     /// `Enter` leaves the query where it is for the caller to run, because only the
-    /// pane knows what to search through; `Esc` gives the line up.
+    /// pane knows what to search through. `Esc` gives the line up.
     fn type_key(&mut self, key: KeyEvent) -> QueryKey {
         if self.typing.is_none() {
             return QueryKey::Ignored;
@@ -988,7 +993,7 @@ impl Reader {
                 }
                 QueryKey::Typed
             }
-            // While a query is open every key is the query's: a search box that let
+            // While a query is open every key is the query's. A search box that let
             // motions through would move the view out from under the pattern.
             _ => QueryKey::Typed,
         }
@@ -997,9 +1002,9 @@ impl Reader {
     /// Find `query` through `lines`, oldest first, and put the cursor on the match a
     /// person most likely means.
     ///
-    /// That is the newest match at or before where they were reading, and the
-    /// newest of all when there is nothing before it: reading back through a build's
-    /// output or an agent's answer is the question a search here answers, and the
+    /// That is the newest match at or before where they were reading. The
+    /// newest of all when there is nothing before it. Reading back through a build's
+    /// output or an agent's answer is the question a search here answers. The
     /// line under the cursor is the first place to look. Returns how many matches
     /// there were.
     ///
@@ -1022,9 +1027,9 @@ impl Reader {
                     continue;
                 }
                 for start in 0..=haystack.len() - needle.len() {
-                    // Character at a time rather than lowercased strings: a fold can
-                    // change a string's length (`İ` is two characters lowercased), and
-                    // the column a match is found at has to be the column it is drawn
+                    // Character at a time rather than lowercased strings. A fold can
+                    // change a string's length (`İ` is two characters lowercased).
+                    // The column a match is found at has to be the column it is drawn
                     // at.
                     let found = haystack[start..start + needle.len()]
                         .iter()
@@ -1115,8 +1120,8 @@ impl Reader {
 /// A terminal a person is looking at.
 ///
 /// The screen is parsed here rather than in the daemon's frames because a pane is
-/// a view: the bytes are the truth, and the cells are what a person can read. The
-/// parser is also where a resize takes effect, so the pane and the program agree
+/// a view: the bytes are the truth. The cells are what a person can read. The
+/// parser is also where a resize takes effect. The pane and the program agree
 /// on how wide a line is.
 pub struct TerminalPane {
     /// What the daemon says it is: id, command, size, and whether it is running.
@@ -1134,7 +1139,7 @@ pub struct TerminalPane {
 }
 
 impl std::fmt::Debug for TerminalPane {
-    // The parser holds a grid of cells and prints as nothing useful; a debug dump
+    // The parser holds a grid of cells and prints as nothing useful. A debug dump
     // that showed it would bury the fields a failure is actually about.
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -1193,9 +1198,9 @@ impl TerminalPane {
 
     /// Read back through the program's output, starting where its cursor is.
     ///
-    /// The bottom line would be the obvious place to start, but a pane is usually
+    /// The bottom line would be the obvious place to start. A pane is usually
     /// a program that printed its answer and a prompt that has not echoed anything
-    /// yet: the thing worth copying is at the cursor, not under it.
+    /// yet. The thing worth copying is at the cursor, not under it.
     fn begin_copy(&mut self) {
         let (rows, cols) = self.grid_size();
         let (row, col) = self.parser.screen().cursor_position();
@@ -1216,12 +1221,12 @@ impl TerminalPane {
 
     /// Start a selection at the cell under the pointer, entering copy mode.
     ///
-    /// A pointer has no key to press first, so the press is also what enters copy
+    /// A pointer has no key to press first. The press is also what enters copy
     /// mode: a person dragging across a shell's output means the output, not the
-    /// program. The view stays where it is — a click on a scrolled pane selects
-    /// the cells it landed on, not the live ones behind them — and the anchor and
-    /// the cursor are the same cell until the pointer moves, which is what lets a
-    /// plain click be told from a drag.
+    /// program. The view stays where it is. A click on a scrolled pane selects
+    /// the cells it landed on, not the live ones behind them. The anchor and the
+    /// cursor are the same cell until the pointer moves. That is what lets a plain
+    /// click be told from a drag.
     pub fn select_at(&mut self, cell: (u16, u16)) {
         let cell = self.absolute(self.cell_between(cell));
         let scroll = self.reader.view.scroll;
@@ -1235,10 +1240,10 @@ impl TerminalPane {
     /// Grow the selection to the cell under the pointer.
     ///
     /// A pointer that has left the pane still extends the selection, to the edge
-    /// it left by: a drag that overshoots is a person marking everything to the
-    /// end of the screen, not one giving up. The view does not scroll — a drag
-    /// that scrolled at the edges would be a drag that changed what its own
-    /// earlier cells meant, which is the one thing a selection must not do.
+    /// it left by. A drag that overshoots is a person marking everything to the
+    /// end of the screen, not one giving up. The view does not scroll. A drag
+    /// that scrolled at the edges would change what its own earlier cells meant.
+    /// That is the one thing a selection must not do.
     pub fn extend_to(&mut self, cell: (u16, u16)) {
         if self.reader.view.anchor.is_none() {
             return;
@@ -1324,9 +1329,9 @@ impl TerminalPane {
     /// Scroll the view a wheel's worth, which is what a terminal emulator does.
     ///
     /// Positive is older output. The copy cursor stays where it is: a wheel is not
-    /// a motion key, and a selection must not move under a hand that is only
+    /// a motion key. A selection must not move under a hand that is only
     /// reading. The offset is the one the view, the yank and the find all read, so
-    /// what is scrolled is what would be copied, and it clamps at the oldest line
+    /// what is scrolled is what would be copied. It clamps at the oldest line
     /// rather than scrolling into blank rows.
     pub fn wheel(&mut self, lines: i32) {
         let scroll = if lines >= 0 {
@@ -1346,10 +1351,10 @@ impl TerminalPane {
     /// Scroll the view under a drag that is holding a selection.
     ///
     /// Positive is older output, the same way the wheel reads. The selection is
-    /// kept in lines of the history and columns of cells, so scrolling the view
+    /// kept in lines of the history and columns of cells. Scrolling the view
     /// under it cannot move what it marks: the two ends travel with the text they
-    /// were put on, and a drag at an edge can read back past the screen it began
-    /// on. Returns whether the view actually moved, so a drag at the oldest line
+    /// were put on. A drag at an edge can read back past the screen it started
+    /// on. Returns whether the view actually moved. A drag at the oldest line
     /// stops rather than redrawing for a scroll there is no more of.
     pub fn scroll_selection(&mut self, lines: i32) -> bool {
         if self.reader.view.anchor.is_none() || lines == 0 {
@@ -1362,7 +1367,7 @@ impl TerminalPane {
 
     /// Back to the newest line, which is where answering a program puts the view.
     ///
-    /// Reading behind a program is not a mode here, so the first keystroke is also
+    /// Reading behind a program is not a mode here. The first keystroke is also
     /// the one that ends it: a command typed into a scrolled pane would otherwise
     /// print its answer out of sight.
     pub fn follow(&mut self) {
@@ -1373,7 +1378,7 @@ impl TerminalPane {
     ///
     /// The parser only exposes the screen it is showing, so reading an arbitrary
     /// line is one temporary scroll. `line` is absolute, so the offset is how many
-    /// lines the history holds above it; a line on the live screen is read at
+    /// lines the history holds above it. A line on the live screen is read at
     /// offset zero. The view's own offset is put back, because a yank must not
     /// move the screen it was taken from.
     fn line_cells(&mut self, line: usize, from: u16, to: u16) -> String {
@@ -1402,13 +1407,13 @@ impl TerminalPane {
     /// selected.
     ///
     /// A selection is held in lines of the history, so it can cover lines the
-    /// screen has scrolled past; each of those is read at the offset it is visible
-    /// at, which is what lets a drag at an edge take more than one screen.
+    /// screen has scrolled past. Each of those is read at the offset it is visible
+    /// at. That is what lets a drag at an edge take more than one screen.
     #[must_use]
     pub fn yank(&mut self) -> String {
         let (_, width) = self.grid_size();
         // Whole lines take the row from the left edge to the last non-blank cell:
-        // a line is what a person marked, and the padding after it is not.
+        // a line is what a person marked. The padding after it is not.
         if self.reader.view.line
             && let Some((start, end)) = self.reader.view.line_selection()
         {
@@ -1448,9 +1453,9 @@ impl TerminalPane {
     /// The history as text, oldest line first.
     ///
     /// `vt100` exposes the visible screen, and the scrollback offset is the one
-    /// handle on the lines behind it — each offset reveals one line that was not in
+    /// handle on the lines behind it. Each offset reveals one line that was not in
     /// view before, at the top. So the whole history is one pass of offsets rather
-    /// than a screen read per line; offset zero is the live screen and contributes
+    /// than a screen read per line. Offset zero is the live screen and contributes
     /// all of it. The parser is left where it was.
     fn lines(&mut self) -> Vec<String> {
         let (rows, cols) = self.grid_size();
@@ -1473,8 +1478,8 @@ impl TerminalPane {
     /// Find `query` in the history, and put the view on the match a person most
     /// likely means.
     ///
-    /// It is at most [`SCROLLBACK`] rows — about 50 ms unoptimised over ten thousand
-    /// of them, and an order of magnitude less in a release build — and it happens
+    /// It is at most [`SCROLLBACK`] rows. About 50 ms unoptimised over ten thousand
+    /// of them, and an order of magnitude less in a release build. And it happens
     /// when Enter is pressed, not on every frame. Returns how many matches there
     /// were.
     fn search(&mut self, query: &str) -> usize {
@@ -1504,13 +1509,13 @@ impl TerminalPane {
 /// How many lines one notch of the wheel scrolls.
 ///
 /// Three, which is what a terminal gives a page-down key in some of them and what
-/// a person expects from a notch: one line at a time reads as a wheel that is
+/// a person expects from a notch. One line at a time reads as a wheel that is
 /// broken, a page at a time as one that jumped.
 const WHEEL_LINES: i32 = 3;
 
 /// The columns the two dividers are drawn at.
 ///
-/// A drag has to become a width, and a width is measured from the body's edges — so
+/// A drag has to become a width, and a width is measured from the body's edges. So
 /// the drawing hands back where the edges and the dividers are instead of the app
 /// repeating the layout arithmetic and getting it subtly wrong.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1537,8 +1542,8 @@ pub enum Divider {
 /// What the left button is holding, between pressing it and letting go.
 ///
 /// Two gestures, because a pointer is better at two things a key cannot do: aim at
-/// a width, and mark a run of cells. Which one a press began is decided once, at
-/// the press, so a drag that wanders off the thing it started on keeps doing what
+/// a width, and mark a run of cells. Which one a press started is decided once, at
+/// the press. A drag that wanders off the thing it started on keeps doing what
 /// it was doing rather than turning into the other gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drag {
@@ -1554,7 +1559,7 @@ pub enum Drag {
 ///
 /// The box is the pane's inner cells, border excluded, in the window's coordinates.
 /// The drawing code hands it back rather than the mouse repeating the layout
-/// arithmetic: a pane's cell and the window's cell are one subtraction apart, and a
+/// arithmetic: a pane's cell and the window's cell are one subtraction apart. A
 /// second copy of that subtraction is a bug waiting for the first split.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PaneArea {
@@ -1584,7 +1589,7 @@ impl PaneArea {
 /// Where the editor's text was drawn, in cells, for the mouse.
 ///
 /// `pane` is the box and `gutter` is how many of its cells are numbers and markers:
-/// a click in the text is a caret, and a click on the numbers is the pane's
+/// a click in the text is a caret. A click on the numbers is the pane's
 /// furniture. A wheel anywhere in the box scrolls, because a wheel is pointed at a
 /// pane rather than aimed at a character.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1627,7 +1632,7 @@ pub struct MenuList {
 /// Where the menu bar and its list were drawn, so a click can be answered.
 ///
 /// The same shape as [`Dividers`]: the drawing is the only thing that knows where
-/// anything is, so it says, rather than the keys repeating the layout arithmetic.
+/// anything is. It says, rather than the keys repeating the layout arithmetic.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MenuAreas {
     /// The bar's row.
@@ -1639,7 +1644,7 @@ pub struct MenuAreas {
 /// The cells a menu's title takes on the bar: where it starts and how wide it is.
 ///
 /// The bar is one string of fixed labels, so this is arithmetic rather than a second
-/// layout pass — and it is here, next to [`MENUS`], because the drawing, the
+/// layout pass. And it is here, next to [`MENUS`], because the drawing, the
 /// dropdown and the mouse all have to agree about it.
 #[must_use]
 pub fn menu_title(index: usize) -> (u16, u16) {
@@ -1666,7 +1671,7 @@ fn menu_for_mnemonic(letter: char) -> Option<usize> {
 
 /// The menu whose title is at a column on the bar, if any.
 ///
-/// The gaps between titles are not targets: a click on the chrome between two menus
+/// The gaps between titles are not targets. A click on the chrome between two menus
 /// is a click on the bar, not a guess at which one it was near.
 #[must_use]
 fn menu_index_at(column: u16) -> Option<usize> {
@@ -1690,7 +1695,7 @@ fn row_at(list: MenuList, column: u16, row: u16) -> Option<usize> {
 /// The sizes the panes were drawn at this frame.
 ///
 /// Two panes need to know: the terminal, which tells its program so the program and
-/// the parser agree on the width, and the transcript, whose copy cursor walks lines
+/// the parser agree on the width. The transcript, whose copy cursor walks lines
 /// of a viewport it cannot measure itself. The dividers are here for the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Viewports {
@@ -1721,10 +1726,10 @@ pub struct Viewports {
 /// A diff review: the agent's edit, hunk by hunk, before the write is answered.
 ///
 /// P6-9 asks for a review that can disagree with part of an edit. What an answer
-/// can say is coarser than that: the agent asked to write one file, and the
+/// can say is coarser than that: the agent asked to write one file. The
 /// permission protocol offers allow or deny, not "these hunks but not those". A
-/// file written in part would be a file nobody asked for, so the decision is per
-/// hunk and the answer is read off the hunks — every hunk accepted allows the
+/// file written in part would be a file nobody asked for. The decision is per
+/// hunk and the answer is read off the hunks. Every hunk accepted allows the
 /// write, one rejected declines it, and the status line names the hunk that did
 /// it. The per-hunk part is still the review's real work: it is how the one wrong
 /// hunk is found without re-reading the whole edit.
@@ -1743,7 +1748,7 @@ pub struct Review {
 impl Review {
     /// A review of `diff` with nothing objected to yet.
     ///
-    /// Every hunk starts accepted, because the common answer is yes and a review
+    /// Every hunk starts accepted, because the common answer is yes. A review
     /// that starts by refusing would make the person argue for the write rather
     /// than against it.
     fn new(diff: Diff) -> Self {
@@ -1811,7 +1816,7 @@ pub struct App {
     pub workspace: String,
     /// Whether the daemon answered a health check.
     pub connected: bool,
-    /// The workspace tree, flattened. Empty until the daemon's listing arrives; the
+    /// The workspace tree, flattened. Empty until the daemon's listing arrives. The
     /// design pass seeds it.
     pub files: Vec<FileNode>,
     /// Which row of the tree is selected.
@@ -1819,22 +1824,22 @@ pub struct App {
     /// Whether the tree draws the paths an ignore rule hides.
     ///
     /// A toggle rather than a second setting: `tree_respect_gitignore` is what a
-    /// tree normally is, and this is the exception for one look. The daemon is asked
-    /// for the same directories with `include_ignored`, and the rows come back marked
+    /// tree normally is. This is the exception for one look. The daemon is asked
+    /// for the same directories with `include_ignored`. The rows come back marked
     /// so the pane can draw them as the hidden ones they are.
     pub show_ignored: bool,
     /// Where the two movable panels are.
     ///
     /// The shell's arrangement rather than a preference: it is one row away in the
-    /// Panels menu, and a window that opened with the panes somewhere other than
+    /// Panels menu. A window that opened with the panes somewhere other than
     /// where they were left would be a window that hid itself.
     pub panels: Panels,
     /// Whether the assistant's panes are on screen.
     ///
-    /// A launch opens as an editor, so the session list, the transcript and the
+    /// A start opens as an editor, so the session list, the transcript and the
     /// composer do not exist until a person chooses an agent. [`Panels`] still says
     /// where the assistant would go: an arrangement and a decision to show it are
-    /// different questions, and closing the agent must not move it.
+    /// different questions. Closing the agent must not move it.
     pub show_assistant: bool,
     /// Whether the agent picker is asking which declared agent to run.
     pub agent_picker: bool,
@@ -1854,18 +1859,18 @@ pub struct App {
     /// The agent whose pin question is up, if one is.
     ///
     /// An id rather than a row: the roster is re-read while the question is on
-    /// screen, and an index would answer about whatever moved into that place.
+    /// screen. An index would answer about whatever moved into that place.
     pub agent_pin: Option<String>,
     /// The language servers the daemon listed, when one of them needs an answer.
     pub lsp_servers: Vec<acpilot_proto::lsp::LspServerSummary>,
     /// The language whose server's program changed, while that question is up.
     ///
     /// A language id rather than a row: the question has to survive the list being
-    /// read again, and an index would answer about whatever moved into that place.
+    /// read again. An index would answer about whatever moved into that place.
     pub lsp_pin: Option<String>,
     /// Whether the outline panel is on screen.
     ///
-    /// Apart from the side it is on: a panel that is put away has not moved, and the
+    /// Apart from the side it is on: a panel that is put away has not moved. The
     /// Panels menu can put it back where it was.
     pub show_outline: bool,
     /// The open buffer's definitions, as the outline panel lists them.
@@ -1875,7 +1880,7 @@ pub struct App {
     /// The document revision the outline was parsed from.
     ///
     /// A number rather than a flag: the panel re-parses when the text has changed since
-    /// the read, and a comparison is cheaper than remembering which keys edit.
+    /// the read. A comparison is cheaper than remembering which keys edit.
     pub outline_revision: u64,
     /// Whether the references panel is on screen.
     pub show_references: bool,
@@ -1887,22 +1892,22 @@ pub struct App {
     pub references_selected: usize,
     /// The document revision the list was last asked about.
     ///
-    /// A revision rather than a flag: an edit can add or remove a use of the name the
-    /// caret is resting on without the name itself changing, and a panel that follows
+    /// A revision rather than a flag. An edit can add or remove a use of the name the
+    /// caret is resting on without the name itself changing. A panel that follows
     /// the text has to re-list for that too.
     pub references_revision: u64,
-    /// What the caret said at the previous frame: the word it was on, and the revision
+    /// What the caret said at the previous frame: the word it was on. The revision
     /// it was on it at, whether or not that was asked about.
     ///
-    /// A question has to be the same on two frames running before it is sent, which is
-    /// what keeps typing from costing a workspace walk per keystroke: a word that
-    /// changes every frame is a word still being typed, and a buffer that changes every
+    /// A question has to be the same on two frames running before it is sent.
+    /// That is what keeps typing from costing a workspace walk per keystroke. A
+    /// word that changes every frame is a word still being typed. A buffer that changes every
     /// frame is a buffer still being written.
     pub references_seen: Option<(String, u64)>,
     /// Whether the project map panel is on screen.
     ///
     /// Apart from the side it is on, like the other panels: a map that is put away has
-    /// not moved, and the Panels menu can put it back where it was.
+    /// not moved. The Panels menu can put it back where it was.
     pub show_map: bool,
     /// The map the agent wrote, once the daemon has read it.
     pub map: Option<acpilot_proto::project::ProjectMap>,
@@ -1910,9 +1915,9 @@ pub struct App {
     pub map_selected: usize,
     /// Whether the daemon has been asked for the map since the panel came up.
     ///
-    /// A flag rather than asking every frame: the map is a file on disk, and a panel
-    /// that re-read it each frame would be a file read per 120 ms for a document that
-    /// changes when somebody asks the agent to rewrite it. `r` in the panel clears it.
+    /// A flag rather than asking every frame: the map is a file on disk. A panel
+    /// that re-read it each frame would read the file every 120 milliseconds. The
+    /// map changes only when somebody asks the agent to rewrite it. `r` clears it.
     pub map_asked: bool,
     /// The rows a workspace search found, when one is up.
     pub found: Vec<FileNode>,
@@ -1921,7 +1926,7 @@ pub struct App {
     /// Requests the last key press asked for beyond the one it returned.
     ///
     /// A toggle has to re-list the root and every open directory, and one return
-    /// value cannot say that; the loop drains this after each event.
+    /// value cannot say that. The loop drains this after each event.
     pub pending: Vec<Request>,
     /// Tokens the conversations behind the sessions hold, summed.
     ///
@@ -1933,42 +1938,42 @@ pub struct App {
     /// What the daemon's language server said about the open buffer.
     ///
     /// [`None`] is "nobody has checked", which is not a clean file: the answer itself
-    /// says whether a server answered, and the gutter draws nothing either way while
+    /// says whether a server answered. The gutter draws nothing either way while
     /// the status line says which of the two it is.
     pub diagnostics: Option<acpilot_proto::file::FileDiagnostics>,
     /// The file that answer is about.
     pub diagnostics_path: String,
     /// Whether a question about the buffer has been asked and not yet answered.
     ///
-    /// The status line says `checking` while this is true. Not derivable from the
-    /// revision: a first question can wait on a server being started and an index
-    /// being built, which is seconds during which the text is already the version
-    /// that was sent.
+    /// The status line says `checking` while this is true. It is not derivable
+    /// from the revision. A first question can wait on a server being started and
+    /// an index being built. That takes seconds, during which the text is already
+    /// the version that was sent.
     pub diagnostics_pending: bool,
     /// The buffer revision the last diagnostics request was about.
     ///
     /// The text that has an answer, or is owed one. A buffer whose revision differs
     /// from this has been edited since the last question and is a question again once
-    /// it stops moving — that is the whole of [`App::refresh_problems`].
+    /// it stops moving. That is the whole of [`App::refresh_problems`].
     diagnostics_revision: u64,
     /// The revision the last frame saw, which is how an edit is noticed.
     ///
     /// Separate from [`Self::diagnostics_revision`] because a frame that sees a new
-    /// revision only restarts the pause: nothing is asked until a frame finds the
+    /// revision only restarts the pause. Nothing is asked until a frame finds the
     /// buffer unchanged and the pause ended.
     diagnostics_seen: u64,
     /// When the pause after the last edit ends, while one is running.
     diagnostics_due: Option<std::time::Instant>,
     /// The editor pane's document, when a file is open.
     ///
-    /// A real [`acpilot_text::Document`] rather than a mock: the rope, the caret
-    /// set and the undo history the desktop app and the browser will edit
-    /// through, with the pane's viewport arithmetic on top of it (P6-4).
+    /// A real [`acpilot_text::Document`] rather than a mock. It has the rope, the
+    /// caret set and the undo history the desktop app and the browser will edit
+    /// through. The pane's own viewport arithmetic sits on top of it (P6-4).
     pub editor: Option<EditorPane>,
     /// The grammars this session has compiled, one per language.
     ///
     /// Held by the app rather than by a pane: compiling a tree-sitter query is
-    /// the expensive half of highlighting, and a second editor tab on a `.rs`
+    /// the expensive half of highlighting. A second editor tab on a `.rs`
     /// file should reuse the first one's.
     pub grammars: Grammars,
     /// The snippets active packs provide, by language id.
@@ -1981,15 +1986,15 @@ pub struct App {
     /// The diff review, when one is up.
     ///
     /// Apart from [`App::diff`] because the diff is what the agent asked for and
-    /// the review is what a person has said about it so far: answering a hunk must
+    /// the review is what a person has said about it so far. Answering a hunk must
     /// not rewrite the diff the gutter's marks were parsed from.
     pub review: Option<Review>,
     /// The workspace content search, when one is up.
     pub grep: Option<GrepSearch>,
     /// The model lab, when it is over the panes.
     ///
-    /// A page rather than a pane: a recipe is about the model, not the workspace,
-    /// and a pane that opened a settings screen would be a fourth column that is
+    /// A page rather than a pane. A recipe is about the model, not the workspace.
+    /// A pane that opened a settings screen would be a fourth column, and that is
     /// not part of the three-panel model every frontend shares.
     pub lab: Option<Lab>,
     /// The source-control pane, when one is up.
@@ -1998,7 +2003,7 @@ pub struct App {
     pub commit: Option<CommitComposer>,
     /// The line a jump list's row named, waiting for the file to arrive.
     ///
-    /// A list answers with a line before the text exists, so the line is held here
+    /// A list answers with a line before the text exists. The line is held here
     /// rather than being forgotten between the answer and the read.
     pub pending_line: Option<u32>,
     /// The palette, when it is up.
@@ -2016,7 +2021,7 @@ pub struct App {
     /// The daemon reads the same cascade this client does, so its `prefs` frame
     /// and a local settings edit usually say the same thing. Where they differ,
     /// the daemon is right: it may be reading files this client cannot see (a
-    /// remote host, another user's config), and a stale local copy must not
+    /// remote host, another user's config). A stale local copy must not
     /// override it.
     theme_from_daemon: bool,
     /// Whether the About card is up.
@@ -2029,18 +2034,18 @@ pub struct App {
     pub sidebar_width: u16,
     /// The notice the last planned action raised.
     pub toast: Option<Toast>,
-    /// Whether the launch's "no agent required" card is on screen.
+    /// Whether the start's "no agent required" card is on screen.
     ///
-    /// Shown once per launch, when the first roster is empty, and dismissed by the
+    /// Shown once per start, when the first roster is empty, and dismissed by the
     /// next key or click. Not a setting and not a memory: it says what the window
     /// already is, and nothing is written to remember that it was read.
     pub first_run: bool,
-    /// Whether this launch has already offered that card.
+    /// Whether this start has already offered that card.
     first_run_seen: bool,
     /// The stats bar's rows, measured for drawing.
     ///
     /// `acpilot_stats::Row` rather than the wire type: the ratio and the words are
-    /// computed once, for every surface, and a keypress must not be able to change
+    /// computed once, for every surface. A keypress must not be able to change
     /// what the bar says.
     pub integrations: Vec<Row>,
     /// Whether the bar is showing where each figure came from instead of the figure.
@@ -2057,9 +2062,9 @@ pub struct App {
     pub selected: usize,
     /// Whether the selection was moved at least once.
     ///
-    /// Kept apart from `selected`: index 0 is the default, not a choice, and
-    /// opening a transcript should need a key press rather than happening
-    /// because a daemon happened to be running.
+    /// Kept apart from `selected`. Index 0 is the default, not a choice. Opening a
+    /// transcript should need a key press, rather than happening because a daemon
+    /// happened to be running.
     pub chose: bool,
     /// The open session's id, when one is open.
     pub open: Option<String>,
@@ -2074,7 +2079,7 @@ pub struct App {
     /// Which pending request the card is showing.
     ///
     /// An index rather than always the first: an agent can have two questions
-    /// waiting, and a card that only ever answered the oldest would be a queue
+    /// waiting. A card that only ever answered the oldest would be a queue
     /// nobody could see the end of.
     pub permission_at: usize,
     /// The prompt being composed.
@@ -2082,7 +2087,7 @@ pub struct App {
     /// The caret in [`App::input`], counted in characters from the start.
     ///
     /// A character index rather than a byte offset: the composer is a text field
-    /// that takes whatever a person can type, and an offset that split a `日`
+    /// that takes whatever a person can type. An offset that split a `日`
     /// would be an edit nobody meant.
     pub cursor: usize,
     /// The `@path` completion, when one is open.
@@ -2101,15 +2106,15 @@ pub struct App {
     pub terminal: Option<TerminalPane>,
     /// The transcript's reader: the cursor, the selection and the find.
     ///
-    /// The terminal's copy mode over the agent's words — the same motions, the same
+    /// The terminal's copy mode over the agent's words. The same motions, the same
     /// corners, the same yank — on lines that arrived as events instead of bytes.
     /// Which pane has the keyboard decides whether it is being read: see
     /// [`Focus::Transcript`].
     pub transcript: Reader,
     /// The size the transcript was last drawn at.
     ///
-    /// A copy cursor walks lines of a viewport, so it needs the viewport rather
-    /// than the window: the transcript is one pane among several, and the number of
+    /// A copy cursor walks lines of a viewport. It needs the viewport rather
+    /// than the window: the transcript is one pane among several. The number of
     /// lines it can scroll back is the number that are above the box.
     pub transcript_size: Option<TerminalSize>,
     /// Whether the picker for a session's terminals is up.
@@ -2122,7 +2127,7 @@ pub struct App {
     /// Text waiting for the terminal's clipboard.
     ///
     /// The app cannot write it: OSC 52 is an escape for the terminal a person is
-    /// looking at, and only the event loop owns that stream.
+    /// looking at. Only the event loop owns that stream.
     pub clipboard: Option<String>,
     /// Where the editor's text was last drawn, for the mouse.
     pub editor_area: Option<EditorArea>,
@@ -2139,30 +2144,30 @@ pub struct App {
     /// Where the pointer was at the last press or drag.
     ///
     /// A drag only arrives while the pointer moves, so a pointer resting on a
-    /// pane's edge sends nothing at all — and resting on the edge is exactly what
+    /// pane's edge sends nothing at all. And resting on the edge is exactly what
     /// asks for the view to scroll. The last cell is kept so the loop can keep
     /// asking, rather than waiting for a hand to twitch.
     pub drag_at: Option<(u16, u16)>,
     /// Whether the last autoscroll moved the view.
     ///
     /// The loop reads it to decide how long to wait for input: a drag resting at
-    /// an edge wants the next line now, and a drag that has run out of file does
+    /// an edge wants the next line now. A drag that has run out of file does
     /// not want a faster clock for nothing.
     pub drag_scroll: bool,
     /// Where the divider widths are remembered, when this client has somewhere to
     /// write them.
     ///
-    /// [`None`] for the design pass and for every test: a demo that wrote to a
+    /// [`None`] for the design pass and for every test. A demo that wrote to a
     /// person's data directory would be a screenshot that edited the machine it was
     /// taken on.
     pub layout_path: Option<std::path::PathBuf>,
-    /// The widths last read or written, so a launch that changed nothing writes
+    /// The widths last read or written, so a start that changed nothing writes
     /// nothing.
     pub layout_saved: Layout,
     /// The keys in force: a preset, with `keymap.toml`'s overrides on top.
     ///
     /// On the app rather than in a `static` because a test and the design pass must
-    /// be able to run a table nobody's file chose, and because `?` lists what this
+    /// be able to run a table nobody's file chose. Because `?` lists what this
     /// app actually answers to rather than what the crate used to.
     pub keymap: Keymap,
     /// The preferences the panes apply.
@@ -2175,7 +2180,7 @@ pub struct App {
     /// The size the terminal pane was last drawn at.
     ///
     /// The event loop tells the app every frame and the program only when this
-    /// changes, so a window resize reaches the shell once rather than sixty times
+    /// changes. A window resize reaches the shell once rather than sixty times
     /// a second.
     pub pane_size: Option<TerminalSize>,
     /// Which pane has the keyboard.
@@ -2190,9 +2195,9 @@ pub struct App {
 /// the keyboard is on.
 ///
 /// A jump list rather than a pane: the only thing a person does with a result is go
-/// there, so `Enter` opens the file at that line and closes the list. It lives
+/// there. `Enter` opens the file at that line and closes the list. It lives
 /// beside the panes rather than in one of them because the answer spans the whole
-/// workspace — the tree lists directories, and this lists lines.
+/// workspace. The tree lists directories, and this lists lines.
 #[derive(Debug, Default)]
 pub struct GrepSearch {
     /// The query, as typed.
@@ -2206,7 +2211,7 @@ pub struct GrepSearch {
 /// A row the source-control pane draws: a section heading or one diff line.
 ///
 /// The two halves are kept apart because only the unstaged half is a valid base for
-/// `git apply --cached`. A heading is not a diff line, and the selected hunk is a
+/// `git apply --cached`. A heading is not a diff line. The selected hunk is a
 /// header rather than its body so the eye can find the one `S` would stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceLine {
@@ -2224,8 +2229,8 @@ pub struct SourceLine {
 /// open buffer, and the writes it can lead to are decisions. It reads status and
 /// both diff halves, and `s`/`u` move a path across the index while `h`/`l` choose
 /// an unstaged hunk and `S` stages it through the daemon. `loading` is what
-/// separates "the index is empty" from "the daemon has not answered yet", which is
-/// the difference between a clean tree and a pane that has not looked.
+/// separates "the index is empty" from "the daemon has not answered yet". That
+/// is the difference between a clean tree and a pane that has not looked.
 #[derive(Debug)]
 pub struct SourceControl {
     /// Branch state and every changed path.
@@ -2268,7 +2273,7 @@ impl Restore {
     }
 }
 
-/// A restore that has been asked for but not confirmed.
+/// A restore the person armed but has not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingRestore {
     /// Which reset `y` will run.
@@ -2521,7 +2526,7 @@ impl SourceControl {
 
     /// The rows the diff area draws: each non-empty half under its own heading.
     ///
-    /// The headings are part of the scroll, so a person can tell a staged hunk from
+    /// The headings are part of the scroll. A person can tell a staged hunk from
     /// an unstaged one without reading the status marks back on the left.
     #[must_use]
     pub fn source_lines(&self) -> Vec<SourceLine> {
@@ -2581,9 +2586,9 @@ fn staged_kind(kind: acpilot_proto::git::GitChangeKind) -> bool {
 /// A commit message being written or generated.
 ///
 /// The message is one string, because that is what git takes and what the daemon
-/// commits: splitting it into a subject field and a body field would let the two
-/// disagree. `confirming` is the point of the whole composer — `Ctrl-S` asks, `y`
-/// commits, and nothing writes before that.
+/// commits. Splitting it into a subject field and a body field would let the two
+/// disagree. `confirming` is the point of the whole composer. `Ctrl-S` asks, `y`
+/// commits. Nothing writes before that.
 #[derive(Debug, Default)]
 pub struct CommitComposer {
     /// The whole message.
@@ -2635,7 +2640,7 @@ impl CommitComposer {
         self.error = None;
     }
 
-    /// Delete the character before the caret.
+    /// Remove the character before the caret.
     pub fn backspace(&mut self) {
         if self.cursor == 0 {
             return;
@@ -2648,7 +2653,7 @@ impl CommitComposer {
         }
     }
 
-    /// Delete the character under the caret.
+    /// Remove the character under the caret.
     pub fn delete(&mut self) {
         if self.cursor >= self.text.chars().count() {
             return;
@@ -2725,7 +2730,7 @@ impl CommitComposer {
 /// The first row a pane of `height` rows shows when `selected` is chosen.
 ///
 /// A pure function of the selection rather than a scroll offset the pane remembers:
-/// the tree has no scroll of its own, and one that could disagree with the cursor
+/// the tree has no scroll of its own. One that could disagree with the cursor
 /// would be a second answer to “which row is where”. The mouse reads a click back
 /// through the same function the drawing placed the rows with.
 #[must_use]
@@ -2741,14 +2746,14 @@ impl App {
     /// The whole shell, pointed at `daemon`, with nothing loaded yet.
     ///
     /// Every pane exists here, which is what the design pass and the tests drive.
-    /// `acpilot tui` starts with [`App::editor_first`] instead: a launch is an
+    /// `acpilot tui` starts with [`App::editor_first`] instead: a start is an
     /// editor before it is an agent client.
     #[must_use]
     pub fn new(daemon: impl Into<String>) -> Self {
         Self::assembled(daemon, true)
     }
 
-    /// A launch: the text has the keyboard and the assistant is not on screen.
+    /// A start: the text has the keyboard and the assistant is not on screen.
     ///
     /// The assistant is not hidden by a setting — it is absent until a person
     /// chooses an agent, and [`App::start_agent`] is what brings it into being.
@@ -2862,7 +2867,7 @@ impl App {
             preferences: acpilot_profile::prefs::defaults().expect("the shipped defaults load"),
             pane_size: None,
             // The assistant's panes are the shell's other half, and a state built
-            // with them is a state that starts in them; a launch starts in the text.
+            // with them is a state that starts in them. A start starts in the text.
             focus: if assistant {
                 Focus::Sessions
             } else {
@@ -2878,7 +2883,7 @@ impl App {
     /// The transcript is folded through the same [`App::apply_event`] the daemon's
     /// events go through, so what a reviewer sees is what real events would
     /// produce. A fixture that drew its own transcript would be a picture of the
-    /// fixture, and the layout would be argued about against something the product
+    /// fixture. The layout would be argued about against something the product
     /// can never show.
     pub fn demo(demo: &acpilot_demo::Demo) -> Self {
         let mut app = Self::new(demo.daemon.clone());
@@ -2897,13 +2902,13 @@ impl App {
             .collect();
         app.files = demo.files.clone();
         // The gutter's markers are git's answer about the diff the permission
-        // card is showing, not a list of line numbers the fixture also keeps:
-        // the review and the marks are then the same edit, parsed once.
+        // card is showing. They are not a list of line numbers the fixture also
+        // keeps. The review and the marks are then the same edit, parsed once.
         let marks = acpilot_git::line_changes(&demo.diff.patch(), &demo.editor.path);
         app.editor = Some(EditorPane::seeded(&demo.editor, marks, &mut app.grammars));
         app.apply_vim_mode();
         app.diff = Some(demo.diff.clone());
-        // The seeded rows go through the same conversion the daemon's do: a design
+        // The seeded rows go through the same conversion the daemon's do. A design
         // pass that drew a different bar from the product's would be a screenshot
         // of something nobody will see.
         app.note_tokens(&demo.integrations);
@@ -2923,9 +2928,9 @@ impl App {
 
     /// Learn how big the terminal pane is this frame.
     ///
-    /// The parser is resized with it, not after it: a program told it has 100
-    /// columns while the pane still parses 80 would have its long lines cut off
-    /// at the edge of a screen nobody can see the rest of.
+    /// The parser is resized with it, not after it. A program told it has 100
+    /// columns while the pane parses 80 would clip its long lines at the edge. The
+    /// rest of that line is on a screen nobody can see.
     pub fn set_pane_size(&mut self, size: TerminalSize) {
         self.pane_size = Some(size);
         if let Some(pane) = &mut self.terminal {
@@ -2933,7 +2938,7 @@ impl App {
             if (cols.get(), rows.get()) != (size.cols.max(1), size.rows.max(1)) {
                 pane.parser
                     .set_size(screen_rows(size.rows), screen_cols(size.cols));
-                // A resize reflows the grid; the offset the view was read at is
+                // A resize reflows the grid. The offset the view was read at is
                 // reapplied so a person scrolled back does not land somewhere
                 // else because the window changed shape.
                 let scroll = pane.reader.view.scroll;
@@ -2944,14 +2949,14 @@ impl App {
 
     /// Learn the sizes the panes were drawn at this frame.
     ///
-    /// The terminal's size is what its program is told, and the transcript's is
-    /// what its copy cursor walks: the number of lines a person can scroll back is
+    /// The terminal's size is what its program is told. The transcript's is
+    /// what its copy cursor walks. The number of lines a person can scroll back is
     /// the number above the box, which only the drawing knows.
     /// Draw with these colours from now on.
     ///
     /// A setter rather than a constructor argument because a theme is a paint
-    /// choice, not state: the demo, the tests and a client that resolved no theme
-    /// all start from the terminal's own colours and are told otherwise when
+    /// choice, not state. The demo, the tests and a client that resolved no theme
+    /// all start from the terminal's own colours. They are told otherwise when
     /// someone knows.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
@@ -3006,7 +3011,7 @@ impl App {
 
     /// Take the text copy mode put on the clipboard, if any.
     ///
-    /// The event loop writes it as OSC 52: the clipboard belongs to the terminal
+    /// The event loop writes it as OSC 52. The clipboard belongs to the terminal
     /// the person is looking at, which over SSH is a different computer.
     pub fn take_clipboard(&mut self) -> Option<String> {
         self.clipboard.take()
@@ -3016,7 +3021,7 @@ impl App {
     /// styles it.
     ///
     /// The view and a yank read the same list, so the cells a person highlights and
-    /// the text they copy cannot disagree — the same reason the terminal yanks from
+    /// the text they copy cannot disagree. The same reason the terminal yanks from
     /// the screen at the offset it is drawn at.
     #[must_use]
     pub fn transcript_rows(&self) -> Vec<TranscriptRow> {
@@ -3074,7 +3079,7 @@ impl App {
 
     /// How many screen lines the transcript holds, without building them.
     ///
-    /// A key press needs the length to clamp a scroll, not the lines; counting
+    /// A key press needs the length to clamp a scroll, not the lines. Counting
     /// newlines is the same answer without the allocation. A folded tool call is
     /// one row whatever its result holds, which is what makes the fold a fold.
     fn transcript_len(&self) -> usize {
@@ -3103,7 +3108,7 @@ impl App {
     /// Whether the open session is in the middle of a turn.
     ///
     /// Read off the session list rather than kept as a flag: the daemon already
-    /// says `busy`, and a client that guessed from the last event it saw would
+    /// says `busy`. A client that guessed from the last event it saw would
     /// lose the end of a turn to a dropped connection.
     #[must_use]
     pub fn streaming(&self) -> bool {
@@ -3118,7 +3123,7 @@ impl App {
     /// How many rows the composer needs for its text.
     ///
     /// Grows with the lines a person wrote and stops at six: a prompt is not the
-    /// document, and a composer that took the window would hide the transcript it
+    /// document. A composer that took the window would hide the transcript it
     /// is a reply to.
     #[must_use]
     pub fn composer_height(&self) -> u16 {
@@ -3143,8 +3148,8 @@ impl App {
 
     /// The `@path` being typed, as where its `@` starts and what follows it.
     ///
-    /// Only the word the caret is in counts, and only when it began at the start
-    /// of a word: an email address is not a file, and a completion that opened
+    /// Only the word the caret is in counts. Only when it started at the start
+    /// of a word: an email address is not a file. A completion that opened
     /// on one would be a popup nobody asked for.
     fn mention(&self) -> Option<(usize, String)> {
         let before: Vec<char> = self.input.chars().take(self.cursor).collect();
@@ -3164,7 +3169,7 @@ impl App {
     /// Ask the daemon about the `@path` being typed, when it has changed.
     ///
     /// The question is what the popup is showing, not what was typed most
-    /// recently: a query already answered is not asked twice, and a word that
+    /// recently: a query already answered is not asked twice. A word that
     /// stopped being a mention closes the popup.
     fn refresh_completion(&mut self) -> Option<Request> {
         let query = self
@@ -3281,7 +3286,7 @@ impl App {
 
     /// Open or close the tool call under the transcript's cursor.
     ///
-    /// A tool call or a thought is a row until it is asked about, and detail
+    /// A tool call or a thought is a row until it is asked about. Detail
     /// nobody can open is detail a person scrolls past without knowing it is there.
     fn toggle_fold(&mut self) {
         let (height, _) = self.transcript_grid();
@@ -3313,8 +3318,8 @@ impl App {
             })
             .unwrap_or(false);
         // The entries under the cursor changed height, so the row that was there
-        // may no longer exist. Put the cursor on the entry's new first row — its
-        // folded header, or its first line when it opens — before clamping, or a
+        // may no longer exist. Put the cursor on the entry's new first row. Its
+        // folded header, or its first line when it opens. Before clamping, or a
         // second `Enter` would act on a blank row and the fold could not be undone.
         let row = self
             .transcript_rows()
@@ -3337,7 +3342,7 @@ impl App {
     /// Whether the transcript is a pane that can be read right now.
     ///
     /// It needs a session to have something in it, and the terminal covers it when
-    /// one is attached, so a keyboard aimed at a transcript behind a terminal would
+    /// one is attached. A keyboard aimed at a transcript behind a terminal would
     /// be aimed at something nobody can see.
     #[must_use]
     pub fn readable_transcript(&self) -> bool {
@@ -3364,12 +3369,12 @@ impl App {
     /// Move the keyboard, and put the transcript back on the live tail when it is no
     /// longer the pane being read.
     ///
-    /// Focus is the transcript's mode, so the two cannot disagree: a view left
+    /// Focus is the transcript's mode. The two cannot disagree: a view left
     /// scrolled where nobody is reading would be live output that stopped
     /// following the conversation.
     fn set_focus(&mut self, focus: Focus) {
         // The assistant's panes are not on screen until an agent is chosen, and an
-        // update that arrives first — a session opening for another client, a
+        // update that arrives first. A session opening for another client, a
         // permission — must not put the keyboard in a pane nobody can see.
         if !self.show_assistant
             && matches!(focus, Focus::Sessions | Focus::Transcript | Focus::Prompt)
@@ -3385,9 +3390,9 @@ impl App {
 
     /// Put the keyboard in the transcript, with the cursor on its newest line.
     ///
-    /// A transcript is written a paragraph at a time and read the same way, so the
+    /// A transcript is written a paragraph at a time and read the same way. The
     /// pane is scrolled and selected by line, and the cursor starts where a session
-    /// was left — at the end of it.
+    /// was left. At the end of it.
     fn focus_transcript(&mut self) {
         if !self.show_assistant {
             self.notice("choose an agent before reading its transcript");
@@ -3416,7 +3421,7 @@ impl App {
             return self.transcript_search_key(key);
         }
         // `Enter` opens or folds the tool call or thought under the cursor: a
-        // read-only pane has the key free, and detail a person can see is the
+        // read-only pane has the key free. Detail a person can see is the
         // difference between a call they can judge and a line they scroll past.
         if key.code == KeyCode::Enter {
             self.toggle_fold();
@@ -3526,8 +3531,8 @@ impl App {
     /// The transcript text under the copy cursor.
     ///
     /// The sibling of the terminal's yank: the same corners, over lines of prose
-    /// instead of cells of a grid. With nothing selected it takes the cursor's line,
-    /// and trailing blanks are dropped because a yank is pasted into a prompt more
+    /// instead of cells of a grid. With nothing selected it takes the cursor's line.
+    /// Trailing blanks are dropped, because a yank is pasted into a prompt more
     /// often than into a file.
     fn transcript_yank(&self, view: &CopyView) -> String {
         let lines = self.transcript_rows();
@@ -3735,8 +3740,8 @@ impl App {
                 }
                 if self.agents.is_empty() {
                     self.agent_picker = false;
-                    // The first answer of a launch that declares nothing is the
-                    // moment to say what to do next. Once per launch: a roster
+                    // The first answer of a start that declares nothing is the
+                    // moment to say what to do next. Once per start: a roster
                     // that empties later is not a first run.
                     if !self.first_run_seen && !self.demo && !self.show_assistant {
                         self.first_run = true;
@@ -3755,7 +3760,7 @@ impl App {
             }
             Update::Sessions(sessions) => {
                 // Keep pointing at the same session when the list is reordered by
-                // a new one arriving; an index alone would jump to a stranger.
+                // a new one arriving. An index alone would jump to a stranger.
                 let current = self.selected_session().map(|session| session.id.clone());
                 self.sessions = sessions;
                 if let Some(id) = current
@@ -3782,7 +3787,7 @@ impl App {
             }
             Update::Terminals(terminals) => {
                 self.terminals = terminals;
-                // The list can shrink under a picker that is already up — a program
+                // The list can shrink under a picker that is already up. A program
                 // ended and the daemon dropped it — and a selection past the end
                 // would be an index nothing opens.
                 if self.picker_selected >= self.terminals.len() {
@@ -3815,14 +3820,14 @@ impl App {
                     pane.parser.process(&bytes);
                     // A reader keeps the line they were on. Lines that scroll off
                     // the screen join the history behind them, so the offset grows
-                    // by as many as left; otherwise the text under the cursor — and
+                    // by as many as left. Otherwise the text under the cursor — and
                     // the cells a selection was put on — would slide by one line per
                     // line of output. Live output follows the program, or a command's
                     // answer would print above the fold.
                     let delta = pane.history().saturating_sub(before);
                     if delta > 0 && (pane.mode == PaneMode::Copy || pane.reader.view.scroll > 0) {
                         // Absolute lines are stable as output appends below them, so
-                        // only the window moves: growing the offset by as many lines
+                        // only the window moves. Growing the offset by as many lines
                         // as left the screen keeps the same text under the cursor
                         // and the same cells in the selection.
                         pane.reader.view.scroll = pane.reader.view.scroll.saturating_add(delta);
@@ -3865,9 +3870,9 @@ impl App {
             Update::Event(event) => self.apply_event(event),
             Update::Permissions(pending) => {
                 let was_empty = self.permissions.is_empty();
-                // Point at the same request when the list is re-polled under it: a
+                // Point at the same request when the list is re-polled under it. A
                 // refresh must not move the card to a stranger while it is being
-                // read. The one that was answered is gone, so the next takes its
+                // read. The one that was answered is gone. The next takes its
                 // place.
                 let current = self
                     .permissions
@@ -3905,7 +3910,7 @@ impl App {
             }
             Update::Found { query, entries } => {
                 // An answer to the query before this one is an answer to a question
-                // nobody is asking: a person types faster than a walk finishes, and
+                // nobody is asking. A person types faster than a walk finishes, and
                 // the words on screen are the newest question.
                 if self.search.as_deref() == Some(query.as_str()) {
                     let total = entries.len();
@@ -4030,7 +4035,7 @@ impl App {
             Update::DiagnosticsPushed(notice) => {
                 // A push is not the answer to the question this pane asked, so
                 // `checking` is left alone: the two are about different versions of the
-                // text, and a frame that cleared it would claim a check that is still
+                // text. A frame that cleared it would claim a check that is still
                 // running.
                 if self
                     .editor
@@ -4046,7 +4051,7 @@ impl App {
             }
             Update::DiagnosticsUnanswered { path, message } => {
                 // The question is over either way. What the gutter already holds stays:
-                // an answer from before is still the newest thing anybody knows, and a
+                // an answer from before is still the newest thing anybody knows. A
                 // transport failure is not evidence the file is clean.
                 if self
                     .editor
@@ -4078,7 +4083,7 @@ impl App {
             } => {
                 let lines = text.lines().count();
                 // The gutter is the daemon's git, answered with the text: the client is
-                // not where the repository is, and a `git` run here would be a second
+                // not where the repository is. A `git` run here would be a second
                 // opinion about a workspace this process may not even be on.
                 let marks: acpilot_git::LineChanges = marks
                     .iter()
@@ -4112,7 +4117,7 @@ impl App {
                 if let Some(line) = self.pending_line.take()
                     && let Some(editor) = &mut self.editor
                 {
-                    // The line is a place in a file, and the file arrives after the
+                    // The line is a place in a file. The file arrives after the
                     // row that named it: the jump is taken here, once there is text
                     // to take it into.
                     editor.goto_line(line);
@@ -4132,8 +4137,8 @@ impl App {
                     self.status = format!("saved {path}");
                     saved_this = true;
                 }
-                // A save is a version even when the text did not change since the open:
-                // the file on disk is what other files are compiled against, so the
+                // A save is a version even when the text did not change since the open.
+                // The file on disk is what other files are compiled against. The
                 // server's opinion of it is worth asking for again.
                 if saved_this {
                     self.ask_about_problems();
@@ -4150,7 +4155,7 @@ impl App {
                     && editor.path() == path
                 {
                     // The formatter's text is what was written: replacing the buffer
-                    // keeps the pane and the file the same version, and the undo
+                    // keeps the pane and the file the same version. The undo
                     // history can still take the pre-format text back.
                     if editor.replace_all(&text, std::time::Instant::now()) {
                         editor.settle();
@@ -4165,7 +4170,7 @@ impl App {
                 }
             }
             Update::LspServers(servers) => {
-                // Only one reading of this list arrives: the daemon sends it when a row
+                // Only one reading of this list arrives. The daemon sends it when a row
                 // is waiting for an answer, because every other list is a status line.
                 let untrusted = servers
                     .iter()
@@ -4235,7 +4240,7 @@ impl App {
             Update::Theme(theme) => {
                 // A settings file this client could read itself changed. Once the
                 // daemon has said what the preferences are, this is the weaker of
-                // two answers — a local file the daemon does not read (a machine
+                // two answers. A local file the daemon does not read (a machine
                 // it cannot see, a stale copy) must not overwrite it.
                 if self.theme_from_daemon {
                     return;
@@ -4252,7 +4257,7 @@ impl App {
     /// Fold one session event into the transcript.
     ///
     /// Duplicates and out-of-order events are dropped rather than appended: a
-    /// reconnecting stream replays from the last sequence it saw, and an
+    /// reconnecting stream replays from the last sequence it saw. An
     /// overlapping replay must not repeat a paragraph.
     pub fn apply_event(&mut self, event: SessionEvent) {
         if let Some(open) = &self.open
@@ -4346,9 +4351,9 @@ impl App {
 
     /// Fold one tool-call event into its row, or start a row for it.
     ///
-    /// The agent names the call, so `pending` and `completed` for the same id are
-    /// one row whose status moved rather than two rows saying the same thing —
-    /// and the result is kept for the fold rather than printed under every call.
+    /// The agent names the call. `pending` and `completed` for the same id are
+    /// one row whose status moved, not two rows saying the same thing. The result
+    /// is kept for the fold rather than printed under every call.
     fn push_tool(&mut self, id: &str, status: &str, title: &str, detail: &str) {
         let header = format!("[{status}] {title}");
         if !id.is_empty()
@@ -4393,7 +4398,7 @@ impl App {
         // read and the person moved on.
         self.toast = None;
         // The first-run card is a note, not a modal: the key that dismisses it
-        // still does its job, so ignoring the card never costs a keystroke.
+        // still does its job. Ignoring the card never costs a keystroke.
         self.first_run = false;
 
         // The About card is a page, not a question: any key turns it. It comes
@@ -4404,7 +4409,7 @@ impl App {
         }
 
         // The palette is the outermost question. `Ctrl-P` asks it and dismisses it,
-        // and while it is up it owns the keyboard: it is drawn over every pane, so a
+        // and while it is up it owns the keyboard: it is drawn over every pane. A
         // key reaching one of them would be a key acting on something invisible.
         if self.action(Context::App, key) == Some(Action::Palette) {
             self.toggle_palette();
@@ -4422,10 +4427,10 @@ impl App {
         }
 
         // The content search is the next question out: it is drawn over every pane
-        // and its keys are text, so letting a key through to a pane would be a key
+        // and its keys are text. Letting a key through to a pane would be a key
         // acting on something nobody can see.
         // The model lab is a page over every pane, drawn rather than put beside
-        // them, so while it is up a key belongs to it and to nothing behind it.
+        // them. While it is up a key belongs to it and to nothing behind it.
         if self.lab.is_some() {
             return self.lab_key(key);
         }
@@ -4435,7 +4440,7 @@ impl App {
         }
 
         // The menu bar. `F9` is the key terminals have kept for menus since before
-        // windows, and while the bar is up it owns the keyboard: a row drawn over a
+        // windows. While the bar is up it owns the keyboard: a row drawn over a
         // pane is still the menu's key.
         if self.action(Context::App, key) == Some(Action::Menu) {
             self.toggle_menu();
@@ -4446,7 +4451,7 @@ impl App {
         }
 
         // The key list is a reminder, not a mode: the key that dismisses it is also
-        // handled, so `?` then `j` scrolls rather than merely closing a panel.
+        // handled. `?` then `j` scrolls rather than merely closing a panel.
         if self.which_key {
             self.which_key = false;
             if self.action(Context::App, key) == Some(Action::KeyList) {
@@ -4454,10 +4459,10 @@ impl App {
             }
         }
 
-        // The review owns the keyboard while it is up, and it is checked above
+        // The review owns the keyboard while it is up. It is checked above
         // the terminal for the same reason the picker is: it is a question with a
-        // decision in it, and a keystroke aimed at a pane nobody can see would be
-        // lost. Above the terminal on purpose — a review that could not be left
+        // decision in it. A keystroke aimed at a pane nobody can see would be
+        // lost. Above the terminal on purpose. A review that could not be left
         // while a shell was behind it would be a mode with no exit.
         if self.review.is_some() {
             return self.review_key(key);
@@ -4476,7 +4481,7 @@ impl App {
             return self.source_key(key);
         }
 
-        // Ctrl-T is the way in and out of the terminal pane, and it outranks the
+        // Ctrl-T is the way in and out of the terminal pane. It outranks the
         // permission card: a shell that could not be left because an agent was
         // waiting would be a pane that traps the session.
         if self.action(Context::App, key) == Some(Action::Terminal) {
@@ -4495,10 +4500,10 @@ impl App {
             return self.lsp_pin_key(key);
         }
 
-        // `Ctrl-D` is the review, and the review is how the diff behind a card is
-        // answered: while the card is up it outranks the card and the pickers the
-        // card is drawn over. A terminal still keeps `Ctrl-D` — end-of-file is a
-        // byte a shell can want — so this stands aside for one.
+        // `Ctrl-D` is the review. The review is how the diff behind a card is
+        // answered. While the card is up it outranks the card and the pickers the
+        // card is drawn over. A terminal still keeps `Ctrl-D`. End-of-file is a
+        // byte a shell can want. So this stands aside for one.
         if self.terminal.is_none()
             && self.permission_card
             && !self.permissions.is_empty()
@@ -4508,10 +4513,10 @@ impl App {
             return None;
         }
 
-        // Choosing an agent is a question with a list of answers, and the panes it
+        // Choosing an agent is a question with a list of answers. The panes it
         // would reveal are not on screen yet: every key belongs to the answer. The
         // permission card is drawn over this picker too, and answers a request an
-        // agent is waiting on, so it keeps the keyboard first. The picker is still
+        // agent is waiting on. It keeps the keyboard first. The picker is still
         // behind the card when the card closes.
         if self.agent_picker && !(self.permission_card && !self.permissions.is_empty()) {
             return self.agent_picker_key(key);
@@ -4528,9 +4533,9 @@ impl App {
         }
 
         // The picker is modal in the same way the permission card is: it is a
-        // question with a list of answers, and a keystroke aimed at a program that
+        // question with a list of answers. A keystroke aimed at a program that
         // is not on screen yet would be lost. The card is drawn over this list too
-        // and answers a request an agent is waiting on, so it keeps the keyboard
+        // and answers a request an agent is waiting on. It keeps the keyboard
         // while it is up.
         if self.terminal_picker && !(self.permission_card && !self.permissions.is_empty()) {
             return self.picker_key(key);
@@ -4538,9 +4543,9 @@ impl App {
 
         // `F4` is the bar's provenance: the same rows with where each figure came
         // from, and the same key back. A function key for the same reason `F2` and
-        // `F3` are — a pane whose keys are text gives up nothing printable for it —
-        // and handled before the terminal takes the keyboard, because a bar is the
-        // client's and a shell has no use for a function key that prints nothing.
+        // `F3` are. A pane whose keys are text gives up nothing printable for it.
+        // It is handled before the terminal takes the keyboard. A bar is the
+        // client's, and a shell has no use for a function key that prints nothing.
         if self.action(Context::App, key) == Some(Action::StatsSources) {
             self.stats_sources = !self.stats_sources;
             return None;
@@ -4576,9 +4581,9 @@ impl App {
         // Ctrl-C included: a person typing into a shell means the shell, not
         // "quit the client". The way out is Ctrl-T, which is why the pane says so.
         if self.terminal.is_some() {
-            // F2 is the way into copy mode, and a function key on purpose: every
-            // printable key and every Ctrl chord is a byte a program can want, and
-            // an escape the shell never needed is the only kind the pane can keep.
+            // F2 is the way into copy mode. A function key on purpose. Every
+            // printable key and every Ctrl chord is a byte a program can want. An
+            // escape the shell never needed is the only kind the pane can keep.
             if key.code == KeyCode::F(2) {
                 if let Some(pane) = &mut self.terminal {
                     pane.begin_copy();
@@ -4593,7 +4598,7 @@ impl App {
                 self.notice("ctrl-t leaves the terminal before the transcript");
                 return None;
             }
-            // Answering a program puts the view back at the newest line: a shell
+            // Answering a program puts the view back at the newest line. A shell
             // whose prompt is about to print below the fold should not be typed
             // into while the screen shows yesterday's output.
             if let Some(pane) = &mut self.terminal {
@@ -4603,17 +4608,17 @@ impl App {
         }
 
         // `Ctrl-D` is the review. It comes after the terminal has had its chance
-        // to swallow it, because `Ctrl-D` in a shell is end-of-file and a pane
-        // being typed into must keep it; from behind a terminal the review is one
-        // `Ctrl-P` away instead. The card's own `Ctrl-D` was answered above, before
-        // the pickers the card is drawn over.
+        // to swallow it. `Ctrl-D` in a shell is end-of-file, and a pane being typed
+        // into must keep it. From behind a terminal the review is one `Ctrl-P`
+        // away instead. The card's own `Ctrl-D` was answered above, before the
+        // pickers the card is drawn over.
         if self.action(Context::App, key) == Some(Action::Review) {
             self.toggle_review();
             return None;
         }
 
         // F3 is the transcript's way in, the sibling of the terminal's F2, and the
-        // way back out: a function key on purpose, so no pane whose keys are text
+        // way back out: a function key on purpose. No pane whose keys are text
         // has to give one up. `Tab` reaches the same pane without it.
         if self.action(Context::App, key) == Some(Action::Transcript) {
             if self.focus == Focus::Transcript {
@@ -4625,7 +4630,7 @@ impl App {
         }
 
         // The divider keys. A chord rather than a mode, because a layout is adjusted
-        // once and then read; the pane with the keyboard is the one that changes.
+        // once and then read. The pane with the keyboard is the one that changes.
         match self.action(Context::App, key) {
             Some(Action::Narrower) => {
                 self.resize(false);
@@ -4639,7 +4644,7 @@ impl App {
         }
 
         // The chords the client owns. Anything else with a Ctrl in it falls through
-        // to the focused pane, because a pane has chords of its own — Ctrl-S in the
+        // to the focused pane, because a pane has chords of its own. Ctrl-S in the
         // editor, Ctrl-F in a terminal's copy mode.
         match self.action(Context::App, key) {
             Some(Action::Quit) => {
@@ -4658,7 +4663,7 @@ impl App {
                 });
             }
             // `Ctrl-F` is the editor's find box, which is why the content search
-            // takes the shift; a file can move either, and the table is where the
+            // takes the shift. A file can move either, and the table is where the
             // two are kept apart now.
             Some(Action::Grep) => {
                 self.open_grep();
@@ -4672,10 +4677,10 @@ impl App {
         }
 
         // `Alt` plus the letter underlined in a title opens that menu with its list
-        // showing: the bar's own accelerators, the way a menu bar has named its keys
-        // since before a terminal could report a mouse. It sits below the terminal and
-        // the permission card on purpose — `Alt-F` is a word to a shell, and the card
-        // is a question nothing else may answer over.
+        // showing. These are the bar's own accelerators, the way a menu bar has named
+        // its keys since before a terminal could report a mouse. It sits below the
+        // terminal and the permission card on purpose. `Alt-F` is a word to a shell.
+        // The card is a question nothing else may answer over.
         if key.modifiers.contains(KeyModifiers::ALT)
             && let KeyCode::Char(letter) = key.code
             && let Some(index) = menu_for_mnemonic(letter)
@@ -4688,8 +4693,8 @@ impl App {
             return None;
         }
 
-        // An editor prompt takes every key while it is up, `?` and `Tab` included:
-        // a find box that opened the key list on a question mark would be a box
+        // An editor prompt takes every key while it is up, `?` and `Tab` included.
+        // A find box that opened the key list on a question mark would be a box
         // nothing could be typed into.
         if self.focus == Focus::Editor && self.editor.as_ref().is_some_and(EditorPane::is_prompting)
         {
@@ -4712,7 +4717,7 @@ impl App {
         // Global from here down: the pane cycle and the key list. Everything else
         // belongs to the pane that has the keyboard. `?` is a question mark in the
         // composer, though — it is the one pane whose keys are text.
-        // The files pane's find is a text box too: `?` is a character in a path, and a
+        // The files pane's find is a text box too: `?` is a character in a path. A
         // box that opened the key list on one would be a box nobody could type into.
         let editing_a_query = self.search.is_some() && self.focus == Focus::Files;
         if self.action(Context::App, key) == Some(Action::KeyList)
@@ -4770,12 +4775,12 @@ impl App {
 
     /// The file tree's keys.
     ///
-    /// Movement is local; what the rows mean is the daemon's. `Enter` on a directory
+    /// Movement is local. What the rows mean is the daemon's. `Enter` on a directory
     /// asks for its children and on a file reads it, `H` shows what an ignore rule
-    /// hides, and `/` searches the whole workspace by path.
+    /// hides. `/` searches the whole workspace by path.
     fn files_key(&mut self, key: KeyEvent) -> Option<Request> {
         // A search is a text field while it is up: `j` is a letter in a path and `H`
-        // is a capital, so every printable key belongs to the query.
+        // is a capital. Every printable key belongs to the query.
         if self.search.is_some() {
             return self.search_key(key);
         }
@@ -4792,7 +4797,7 @@ impl App {
             Some(Action::Expand) => return self.set_expanded(true),
             Some(Action::Activate) => return self.activate_row(),
             // The workspace's paths are the daemon's to walk, for the same reason its
-            // directories are: the ignore rules and the disk are on that side, and a
+            // directories are: the ignore rules and the disk are on that side. A
             // find here must not see what the tree cannot.
             Some(Action::Find) => self.find_file(),
             // The other answer to `tree_respect_gitignore`, for one look: every open
@@ -4827,7 +4832,7 @@ impl App {
     /// Open or close the directory the tree's selection is on.
     ///
     /// Opening asks the daemon, because the children are not in the client: the
-    /// client is not where the files are, and a tree that read a disk would be a
+    /// client is not where the files are. A tree that read a disk would be a
     /// tree that cannot show a workspace on another machine. Closing is local —
     /// a row nobody is looking at costs nothing to forget.
     fn set_expanded(&mut self, expanded: bool) -> Option<Request> {
@@ -4868,10 +4873,10 @@ impl App {
 
     /// Put a listing into the tree.
     ///
-    /// The root replaces every row; a subdirectory is spliced in under its own, with
-    /// the parent's depth plus one, because the list is flat and `depth` is the only
+    /// The root replaces every row. A subdirectory is spliced in under its own,
+    /// with the parent's depth plus one. The list is flat, and `depth` is the only
     /// thing the renderer indents by. A directory that was already open is closed
-    /// first, so a second listing of the same place does not double its rows.
+    /// first. A second listing of the same place does not double its rows.
     fn apply_listing(&mut self, path: &str, entries: Vec<acpilot_proto::file::FileEntry>) {
         let mut rows = Self::rows_from(entries);
 
@@ -4913,7 +4918,7 @@ impl App {
                 expanded: false,
                 ignored: entry.ignored,
                 // Git's own answer, asked in the daemon: the client is not where
-                // the files are, and a second `git` here would be a second opinion
+                // the files are. A second `git` here would be a second opinion
                 // about a workspace this process may not even be on.
                 status: entry.status,
             })
@@ -4928,7 +4933,7 @@ impl App {
     /// and the tree otherwise.
     ///
     /// One accessor because the pane, the keys and the mouse all have to agree on
-    /// which list is on screen, and an index into the wrong one is a file opened by
+    /// which list is on screen. An index into the wrong one is a file opened by
     /// accident.
     #[must_use]
     pub fn visible_files(&self) -> &[FileNode] {
@@ -4941,8 +4946,8 @@ impl App {
 
     /// Note what the conversations behind the sessions cost.
     ///
-    /// The readings are one per agent — the newest conversation that agent had —
-    /// which is what `GET /v1/stats` reports, so the status line and the bar are the
+    /// The readings are one per agent. The newest conversation that agent had —
+    /// which is what `GET /v1/stats` reports. The status line and the bar are the
     /// same figures rather than two counts that drift apart.
     fn note_tokens(&mut self, stats: &[acpilot_proto::stats::IntegrationStats]) {
         let readings: Vec<&acpilot_proto::stats::ContextStats> = stats
@@ -4959,7 +4964,7 @@ impl App {
     /// Ask for the tree again, with the rows the current toggle allows.
     ///
     /// The root first, then every open directory in tree order: the worker answers in
-    /// the order it was asked, so each listing is spliced under a parent that is
+    /// the order it was asked. Each listing is spliced under a parent that is
     /// already there. That is what keeps the tree's shape across a toggle, and a
     /// toggle is exactly when a person wants to see what appeared.
     fn relist(&mut self) {
@@ -4988,7 +4993,7 @@ impl App {
 
     /// The files pane's search, while it is being typed.
     ///
-    /// Letters are text here, so movement is the arrows and nothing else — a query
+    /// Letters are text here, so movement is the arrows and nothing else. A query
     /// that could not contain a `j` would be a query nobody could type. `Esc` puts the
     /// tree back exactly as the toggle left it.
     fn search_key(&mut self, key: KeyEvent) -> Option<Request> {
@@ -5048,8 +5053,8 @@ impl App {
 
     /// Open the tree's find, the box `/` opens in the pane.
     ///
-    /// The palette row cannot type into a pane, so it moves the keyboard there
-    /// first: a text field that appeared in a pane nobody was looking at would take
+    /// The palette row cannot type into a pane. It moves the keyboard there
+    /// first. A text field that appeared in a pane nobody was looking at would take
     /// the next keystroke from the one they were in.
     fn find_file(&mut self) {
         self.set_focus(Focus::Files);
@@ -5067,7 +5072,7 @@ impl App {
 
     /// The content search's keys: text, a row to choose, and a jump.
     ///
-    /// Every printable key is a character, the same rule the path find keeps: a
+    /// Every printable key is a character, the same rule the path find keeps. A
     /// query that could not contain a `j` would be a query nobody could type.
     fn grep_key(&mut self, key: KeyEvent) -> Option<Request> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -5149,9 +5154,9 @@ impl App {
     /// Re-read the open buffer's definitions.
     ///
     /// The parse tree is the outline, so this runs when a buffer arrives and whenever
-    /// the text has changed since the last read — not per keystroke: [`App::tick`] is
-    /// the clock that debounces a burst of typing into one parse, and the frame is
-    /// 120 ms, so the list is at most one frame behind the text.
+    /// the text has changed since the last read. Not per keystroke: [`App::tick`] is
+    /// the clock that debounces a burst of typing into one parse. The frame is
+    /// 120 ms. The list is at most one frame behind the text.
     fn refresh_outline(&mut self) {
         let Some(editor) = &self.editor else {
             self.outline.clear();
@@ -5170,7 +5175,7 @@ impl App {
     /// Catch up on work that is deferred rather than done on the key that caused it.
     ///
     /// The event loop calls this once a frame, after the daemon's answers have been
-    /// folded in and before the frame is painted, so the screen shows the list the text
+    /// folded in and before the frame is painted. The screen shows the list the text
     /// it is drawn beside implies.
     pub fn tick(&mut self) {
         self.tick_at(std::time::Instant::now());
@@ -5179,7 +5184,7 @@ impl App {
     /// [`App::tick`], with the clock handed in.
     ///
     /// The pause [`App::refresh_problems`] keeps is measured in time rather than in
-    /// frames, so a test has to be able to say what time it is; the loop says `now`.
+    /// frames, so a test has to be able to say what time it is. The loop says `now`.
     fn tick_at(&mut self, now: std::time::Instant) {
         self.refresh_outline_if_stale();
         self.follow_references();
@@ -5191,7 +5196,7 @@ impl App {
     ///
     /// Three moments are versions: the open, the save, and a pause in typing.
     /// [`App::refresh_problems`] owns the last of those, because it is the one with a
-    /// clock; this is the ask itself, and it remembers which revision it was for so a
+    /// clock. This is the ask itself, and it remembers which revision it was for so a
     /// frame does not repeat it.
     fn ask_about_problems(&mut self) {
         let Some(editor) = &self.editor else {
@@ -5210,16 +5215,16 @@ impl App {
     /// Ask about the buffer once it has stopped changing.
     ///
     /// Diagnostics are the one answer worth a request per version of a buffer, and
-    /// typing makes a version per key; the daemon may have to start a server on the
-    /// first question, and the language-intelligence phase's rule is that the editing
+    /// typing makes a version per key. The daemon may have to start a server on the
+    /// first question. The language-intelligence phase's rule is that the editing
     /// path never waits on one. So the text is asked about only after
-    /// [`PROBLEMS_QUIET`] with no edit, measured on the loop's clock rather than on the
-    /// key that typed: a burst of typing costs one request when it ends, and the gutter
-    /// is at most a frame behind the pause.
+    /// [`PROBLEMS_QUIET`] with no edit. The pause is measured on the loop's clock
+    /// rather than on the key that typed. A burst of typing costs one request when
+    /// it ends. The gutter is at most a frame behind the pause.
     ///
-    /// The pause restarts on every edit, because a frame that sees a new revision
-    /// pushes the deadline out instead of letting an old one come due. A buffer the
-    /// last ask already covered is left alone: the revision is the question, and a
+    /// The pause restarts on every edit. A frame that sees a new revision pushes
+    /// the deadline out, instead of letting an old one come due. A buffer the
+    /// last ask already covered is left alone: the revision is the question. A
     /// tick with nothing new to say is silent.
     fn refresh_problems(&mut self, now: std::time::Instant) {
         let Some(editor) = &self.editor else {
@@ -5246,7 +5251,7 @@ impl App {
     /// re-read.
     ///
     /// The map is a document rather than a view of state that moves, so it is read
-    /// when somebody asks — the panel coming up, or `r` in it — and not once a frame
+    /// when somebody asks. The panel coming up, or `r` in it — and not once a frame
     /// the way the outline follows a buffer that is being typed into.
     fn ask_for_map(&mut self) {
         if !self.show_map || self.map_asked {
@@ -5278,18 +5283,18 @@ impl App {
     /// The panel is about a word, and the caret is how a person points at one, so the
     /// list follows rather than waiting for `Shift-F12` again. It also follows the
     /// buffer: a use typed while the caret rests on the name is a use the list is
-    /// missing, so a changed revision is a new question even when the word is the same.
+    /// missing. A changed revision is a new question even when the word is the same.
     ///
     /// Four rules keep that from being one workspace walk per frame: the question is
-    /// only asked while the buffer holds the keys; a word about the revision already
-    /// listed is not asked about again; the question has to be the same on two frames
-    /// running before it is sent; and between two words nothing is asked at all. The
-    /// frame is the clock, so a word that changes every frame is a word still being
+    /// only asked while the buffer holds the keys. A word about the revision already
+    /// listed is not asked about again. The question has to be the same on two frames
+    /// running before it is sent. And between two words nothing is asked at all. The
+    /// frame is the clock. A word that changes every frame is a word still being
     /// typed and a buffer that changes every frame is a buffer still being written.
     ///
     /// Between words the list goes rather than lying about a word nobody is pointing
-    /// at. Clearing is local and free, so it happens on the frame the caret leaves the
-    /// word, while the old rows stay up until the next answer arrives rather than
+    /// at. Clearing is local and free. It happens on the frame the caret leaves
+    /// the word. The old rows stay up until the next answer arrives, rather than
     /// blinking empty in between.
     fn follow_references(&mut self) {
         if !self.show_references || self.focus != Focus::Editor {
@@ -5335,9 +5340,9 @@ impl App {
 
     /// The outline's keys: choose a definition, and go to it.
     ///
-    /// A row is a place, like every other list in this client: `Enter` puts the caret
-    /// on the line the definition starts at and gives the keys back to the buffer,
-    /// because the reason to pick a definition is to read or edit it.
+    /// A row is a place, like every other list in this client. `Enter` puts the
+    /// caret on the line the definition starts at and gives the keys back to the
+    /// buffer. The reason to pick a definition is to read or edit it.
     fn outline_key(&mut self, key: KeyEvent) -> Option<Request> {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
@@ -5372,7 +5377,7 @@ impl App {
 
     /// Ask where the name under the caret is used.
     ///
-    /// The word is read here rather than in the daemon: the caret is this pane's, and a
+    /// The word is read here rather than in the daemon: the caret is this pane's. A
     /// request naming a line and a column would make the daemon open the file to find
     /// out what the person meant. The answer arrives as [`Update::References`], and the
     /// panel is put up first so the list has somewhere to land.
@@ -5410,8 +5415,8 @@ impl App {
 
     /// The project map's keys: choose an area, and read what it says.
     ///
-    /// A map is a document, not a list of places: `Enter` puts the area's summary on
-    /// the status line rather than opening anything, because the row is already the
+    /// A map is a document, not a list of places. `Enter` puts the area's summary
+    /// on the status line rather than opening anything. The row is already the
     /// answer to "what is this for". `r` asks the daemon again, which is how a map the
     /// agent has just rewritten appears without hiding and showing the panel.
     fn map_key(&mut self, key: KeyEvent) -> Option<Request> {
@@ -5448,7 +5453,7 @@ impl App {
 
     /// The references panel's keys: choose a use, and go to it.
     ///
-    /// A row is a place, like the outline's: `Enter` opens the file at the line the name
+    /// A row is a place, like the outline's. `Enter` opens the file at the line the name
     /// was found on and gives the keys back to the buffer. The list stays up, because
     /// reading the other uses is what a person does next.
     fn references_key(&mut self, key: KeyEvent) -> Option<Request> {
@@ -5479,17 +5484,17 @@ impl App {
     /// Write the open buffer back through the daemon.
     ///
     /// The buffer is not written here: the daemon serialises writes per file with the
-    /// `if_match` token the read came with, and a client that wrote the disk itself
+    /// `if_match` token the read came with. A client that wrote the disk itself
     /// would be the second writer that token exists to prevent. A buffer with nothing
     /// to save says so rather than sending a write that would replace a file with what
     /// it already contains.
     /// Run a `:` command the editor handed back.
     ///
     /// Deliberately short: `:w` and `:q` are the two a person reaches for while
-    /// editing, `:N` is the go-to-line box without opening it, and `:e path` is the
+    /// editing, `:N` is the go-to-line box without opening it. `:e path` is the
     /// tree's open without leaving the keyboard. Anything else is refused by name
-    /// rather than silently doing nothing, because a command line that swallows a
-    /// typo is a command line that looks broken.
+    /// rather than silently doing nothing. A command line that swallows a typo
+    /// is a command line that looks broken.
     fn ex_command(&mut self, command: &str) -> Option<Request> {
         let command = command.trim();
         match command {
@@ -5540,7 +5545,7 @@ impl App {
                 if prefix.is_empty() {
                     self.open_snippets();
                 } else {
-                    self.insert_snippet(prefix);
+                    self.insert_snippet(prefix, None);
                 }
                 None
             }
@@ -5569,6 +5574,36 @@ impl App {
         }
         self.snippet_picker = Some(SnippetPicker::default());
         self.status = format!("snippets · {count} for {language} · type to filter");
+    }
+
+    /// `Ctrl-Space`: the picker, narrowed to the word behind the caret.
+    ///
+    /// This is the completion trigger the list lacked. It behaves like
+    /// `:snippet` with no prefix — the list still filters and `Esc` still writes
+    /// nothing — except that choosing a row replaces the typed word. A caret
+    /// that is not behind a word opens the whole list, the way a completion key
+    /// does when there is nothing to complete.
+    fn complete_snippet(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            self.notice("no file is open · nothing to insert into");
+            return;
+        };
+        let language = self.grammars.language_for_path(editor.path());
+        let count = self.snippets.get(&language).map_or(0, Vec::len);
+        if count == 0 {
+            self.notice(&format!("no snippets for {language}"));
+            return;
+        }
+        let (replace, word) = match editor.word_before_caret() {
+            Some((range, word)) => (Some(range), word),
+            None => (None, String::new()),
+        };
+        self.snippet_picker = Some(SnippetPicker {
+            query: word,
+            selected: 0,
+            replace,
+        });
+        self.status = format!("snippets · {count} for {language} · Enter inserts");
     }
 
     /// The snippets the picker lists, filtered by the query.
@@ -5640,9 +5675,13 @@ impl App {
             }
             KeyCode::Enter => {
                 let chosen = self.snippet_matches().get(selected).cloned();
+                let replace = self
+                    .snippet_picker
+                    .as_ref()
+                    .and_then(|picker| picker.replace.clone());
                 self.snippet_picker = None;
                 if let Some(snippet) = chosen {
-                    self.insert_snippet(&snippet.prefix);
+                    self.insert_snippet(&snippet.prefix, replace);
                 }
             }
             KeyCode::Char(character) if !control => {
@@ -5657,7 +5696,10 @@ impl App {
     }
 
     /// Insert the active pack's template for a prefix into the open buffer.
-    fn insert_snippet(&mut self, prefix: &str) {
+    ///
+    /// `replace` is the word a completion trigger fired on. `:snippet` names a
+    /// prefix and inserts at the caret, so it passes none.
+    fn insert_snippet(&mut self, prefix: &str, replace: Option<Range<usize>>) {
         let Some(editor) = self.editor.as_ref() else {
             self.notice("no file is open · nothing to insert into");
             return;
@@ -5676,7 +5718,12 @@ impl App {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
-        if editor.insert_snippet(&body, std::time::Instant::now()) {
+        let now = std::time::Instant::now();
+        let inserted = match replace {
+            Some(range) => editor.insert_snippet_over(&body, range, now),
+            None => editor.insert_snippet(&body, now),
+        };
+        if inserted {
             self.status = editor.message().to_owned();
         } else {
             self.status = format!("snippet `{prefix}` inserted nothing");
@@ -5715,31 +5762,45 @@ impl App {
     /// The editor's keys, over the document the pane holds.
     ///
     /// A prompt takes every key while it is up, because a find box is text and
-    /// nothing else; `Enter` ends it and `Esc` takes back what it did. The rest is
-    /// the pane's: movement with no goal column (that is a key sequence's
-    /// business, P6-5), `/` and `Ctrl-F` for a search that runs as it is typed,
-    /// `Ctrl-G` for a line, `n`/`N` to walk the matches.
+    /// nothing else. `Enter` ends it and `Esc` takes back what it did. The rest is
+    /// the pane's. Movement has no goal column (that is a key sequence's business,
+    /// P6-5). `/` and `Ctrl-F` run a search as it is typed, `Ctrl-G` goes to a
+    /// line, and `n`/`N` walk the matches.
     ///
     /// Insert mode is the other half: `i`, `a`, `I`, `A`, `o` and `O` enter it,
-    /// every printable key is text once there, and `Esc` comes back. Undo is `u` or
-    /// `Ctrl-Z` and redo is `Ctrl-Y` — not vim's `Ctrl-R`, which is the client's
+    /// every printable key is text once there. `Esc` comes back. Undo is `u` or
+    /// `Ctrl-Z` and redo is `Ctrl-Y`. Not vim's `Ctrl-R`, which is the client's
     /// refresh from every pane, and a chord that means two things is a bug report.
     ///
-    /// What is still not here is not here on purpose: a save goes through the
+    /// What is still not here is not here on purpose. A save goes through the
     /// daemon's files API rather than writing the file from a UI (P7-10 serialises
-    /// writes per file), so an edited buffer says so and `Ctrl-S` names the task.
+    /// writes per file). An edited buffer says so and `Ctrl-S` names the task.
     fn editor_key(&mut self, key: KeyEvent) -> Option<Request> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        // A completion trigger asks the app rather than the pane: the picker and
+        // the active packs are the app's. It is answered before the editable pane
+        // is borrowed, because that borrow and a second one are the same editor.
+        // A prompt is a text field, so `Ctrl-Space` inside one is not a trigger.
+        if key.code == KeyCode::Char(' ')
+            && control
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.mode() == Mode::Insert && !editor.is_prompting())
+        {
+            self.complete_snippet();
+            return None;
+        }
         // A save is the pane's rather than the buffer's: the write goes through the
-        // daemon, so the key is answered before the document is borrowed. The key is
-        // the keymap's like every other verb, so moving it off `Ctrl-S` moves the
+        // daemon. The key is answered before the document is borrowed. The key is
+        // the keymap's like every other verb. Moving it off `Ctrl-S` moves the
         // request with it rather than leaving a chord nobody can find.
         if self.action(Context::App, key) == Some(Action::Save) {
             return self.save();
         }
         // What the key means is decided before the document is borrowed: the table
-        // is the app's and the pane is the editor's, and a lookup while the pane is
+        // is the app's and the pane is the editor's. A lookup while the pane is
         // held is two borrows of one thing.
         let visual = self.action(Context::Visual, key);
         let editing = self.action(Context::Editor, key);
@@ -5758,8 +5819,8 @@ impl App {
                 KeyCode::Char(character) if !control => editor.prompt_insert(character),
                 _ => {}
             }
-            // `:` is a mode of the box, not of the pane: the pane hands the parsed
-            // line back and the app is the end that knows how to save or leave.
+            // `:` is a mode of the box, not of the pane. The pane hands the parsed
+            // line back, and the app is the end that knows how to save or leave.
             let command = editor.take_command();
             let message = editor.message().to_owned();
             self.status = message;
@@ -5770,7 +5831,7 @@ impl App {
         }
 
         // Insert mode: the keys are text, and the ones that are not are the ones
-        // that mean something to a text field — a new line, a character gone, an
+        // that mean something to a text field. A new line, a character gone, an
         // indent, a caret moved. Everything else is a character, including the
         // keys that are commands in normal mode.
         if editor.mode() == Mode::Insert {
@@ -5787,13 +5848,13 @@ impl App {
                 }
                 // A live snippet owns Tab: it walks its stops before it indents.
                 KeyCode::Tab if editor.in_snippet() => {
-                    editor.snippet_next(true);
+                    editor.snippet_next(true, std::time::Instant::now());
                 }
                 KeyCode::BackTab if editor.in_snippet() => {
-                    editor.snippet_next(false);
+                    editor.snippet_next(false, std::time::Instant::now());
                 }
                 // One level is four spaces because nothing in this build reads a
-                // tab width yet; the settings cascade's answer is P4-7's.
+                // tab width yet. The settings cascade's answer is P4-7's.
                 KeyCode::Tab => {
                     editor.indent(
                         acpilot_text::edit::IndentMode::In,
@@ -5836,7 +5897,7 @@ impl App {
 
         // Visual mode: the motions extend the run instead of moving a bare caret,
         // and only the three commands that are about the run are offered. `y`
-        // copies it, `d`/`x` delete it, and `v`, `Esc` or a click leave it.
+        // copies it, `d`/`x` remove it, and `v`, `Esc` or a click leave it.
         if editor.mode() == Mode::Visual {
             let mut copied = None;
             match visual {
@@ -5867,7 +5928,7 @@ impl App {
         }
 
         // A key that asks the daemon a question rather than moving the caret: the pane
-        // is borrowed for the whole match, so the request is made after it ends.
+        // is borrowed for the whole match. The request is made after it ends.
         let mut asked = false;
         let mut planned = false;
         match editing {
@@ -5884,7 +5945,7 @@ impl App {
             Some(Action::NextMatch) => editor.step_match(true),
             Some(Action::PrevMatch) => editor.step_match(false),
             // A selection is marked first and copied second, the same contract the
-            // terminal's copy mode keeps: a gesture that only moved a pointer does not
+            // terminal's copy mode keeps. A gesture that only moved a pointer does not
             // put anything on a clipboard.
             Some(Action::Yank) => {
                 if let Some(text) = editor.yank() {
@@ -5894,7 +5955,7 @@ impl App {
             Some(Action::Visual) => editor.toggle_visual(),
             Some(Action::Command) => editor.open_command(),
             Some(Action::Cancel) => editor.clear_selection(),
-            // The way into insert mode, and where the caret lands when it does:
+            // The way into insert mode. Where the caret lands when it does:
             // `i` here, `a` after it, `I` and `A` at the ends of the line, `o` and
             // `O` on a line of their own. Six keys for one mode because a caret is
             // a position and a person has an opinion about which one to start at.
@@ -5916,7 +5977,7 @@ impl App {
             Some(Action::DeleteChar) => {
                 editor.delete_forward(std::time::Instant::now());
             }
-            // `u` is vim's undo and `Ctrl-Z` is everyone else's; `Ctrl-Z` typed in
+            // `u` is vim's undo and `Ctrl-Z` is everyone else's. `Ctrl-Z` typed in
             // insert mode reaches the same place, so the hand that learned one
             // editor is not the hand that has to learn this one.
             Some(Action::Undo) => {
@@ -5928,8 +5989,8 @@ impl App {
             _ => {}
         }
         // `Shift-F12` is where a references list lives in the editors people came
-        // from, and it is free beside the planned go-to-definition. Not in the table:
-        // one of the two raises a task marker, and a task marker is not a verb a
+        // from. It is free beside the planned go-to-definition. Not in the table:
+        // one of the two raises a task marker. A task marker is not a verb a
         // person should be able to move onto a key that works.
         if key.code == KeyCode::F(12) {
             if shift {
@@ -5993,7 +6054,7 @@ impl App {
     ///
     /// A click is a focus move as well as a caret: a pane you can click into is one
     /// you expect to be typing in. The numbers and the frame are not text, so a
-    /// click on them is not a caret — it falls through to the divider drag, which
+    /// click on them is not a caret. It falls through to the divider drag, which
     /// is what a click on a pane's edge is for.
     fn press_editor(&mut self, column: u16, row: u16, shift: bool) -> bool {
         let Some(area) = self.editor_area else {
@@ -6018,8 +6079,8 @@ impl App {
     /// Grow the editor's selection to where the pointer is.
     ///
     /// Counted from the pane's corner and clamped to it, the same way the terminal's
-    /// is: a drag that left the pane selects to the edge it left by rather than
-    /// dropping the gesture. The gutter is not text, so the cell the pointer is on
+    /// is. A drag that left the pane selects to the edge it left by rather than
+    /// dropping the gesture. The gutter is not text. The cell the pointer is on
     /// is the cell of the text, which starts after the numbers.
     fn drag_editor(&mut self, column: u16, row: u16) {
         let Some(area) = self.editor_area else {
@@ -6050,7 +6111,7 @@ impl App {
     ///
     /// A click that selected nothing leaves the caret where it was put and says
     /// nothing, because that is all a click is. A real selection stays highlighted
-    /// and the status line names the two keys that finish it — nothing goes to the
+    /// and the status line names the two keys that finish it. Nothing goes to the
     /// clipboard until the person says `y`, the same contract the terminal's copy
     /// mode keeps.
     fn release_editor(&mut self) {
@@ -6067,9 +6128,9 @@ impl App {
 
     /// Focus the tree, on the row a click landed on.
     ///
-    /// The tree is a list of one cell per row and a click is that row: the marker and
-    /// the indentation are drawn inside the row, so the row the pointer is over is the
-    /// row it means. A click past the last file is still the pane's — it takes the
+    /// The tree is a list of one cell per row and a click is that row. The marker and
+    /// the indentation are drawn inside the row. The row the pointer is over is the
+    /// row it means. A click past the last file is still the pane's. It takes the
     /// keyboard and moves nothing.
     fn click_files(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
         let area = self.files_area?;
@@ -6078,7 +6139,7 @@ impl App {
         }
         self.set_focus(Focus::Files);
         // The row a cell is, through the same window the drawing used: the pane shows
-        // the selection and the rows around it, so a click's own row is the drawn one
+        // the selection and the rows around it. A click's own row is the drawn one
         // plus the row it was drawn at.
         let height = usize::from(area.height).max(1);
         let len = self.visible_files().len();
@@ -6089,7 +6150,7 @@ impl App {
         }
         self.file_selected = index;
         // A click runs the row's own verb, the same one `Enter` runs: a pointer is a
-        // second way to say what the keyboard says, and a click that only moved the
+        // second way to say what the keyboard says. A click that only moved the
         // cursor would be half of a file manager's job.
         Some(self.activate_row())
     }
@@ -6097,8 +6158,8 @@ impl App {
     /// Focus the session list, on the session a click landed on, and open it.
     ///
     /// [`None`] means the click was not the list's. A click that lands inside the
-    /// pane but past the last session takes the keyboard and opens nothing: the list
-    /// is a list of sessions, not a grid, and the empty rows under it are not one.
+    /// pane but past the last session takes the keyboard and opens nothing. The list
+    /// is a list of sessions, not a grid. The empty rows under it are not one.
     fn click_sessions(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
         let area = self.sessions_area?;
         if !area.holds(column, row) {
@@ -6117,9 +6178,9 @@ impl App {
     /// Scroll the pane under the wheel: `up` is towards the start of what it shows.
     ///
     /// A wheel is pointed rather than aimed, so it moves no caret, no copy cursor
-    /// and no focus — it scrolls whatever it is over, and it does not have to be
+    /// and no focus. It scrolls whatever it is over, and it does not have to be
     /// over the pane holding the keyboard. The editor and the terminal are the two
-    /// panes with something to scroll; over anything else it is a no-op rather than
+    /// panes with something to scroll. Over anything else it is a no-op rather than
     /// a guess.
     fn scroll_under_pointer(&mut self, column: u16, row: u16, up: i32) {
         if self.scroll_files(column, row, up) {
@@ -6135,8 +6196,8 @@ impl App {
     ///
     /// The pane is a list of rows rather than a document, so the wheel moves what is
     /// chosen and the window follows it. That keeps one answer to "where is the
-    /// cursor": a remembered scroll offset could disagree with the selection it is
-    /// drawn around, which is how a tree ends up with a highlighted row nobody can
+    /// cursor". A remembered scroll offset could disagree with the selection it is
+    /// drawn around. That is how a tree ends up with a highlighted row nobody can
     /// see.
     fn scroll_files(&mut self, column: u16, row: u16, up: i32) -> bool {
         let Some(area) = self.files_area else {
@@ -6159,18 +6220,18 @@ impl App {
     ///
     /// A pointer cannot leave the screen, so a drag alone can only ever mark what
     /// one screen holds. Resting on the top or bottom row of the pane the drag
-    /// began in is the ask for the rest: the view moves a line and the selection
-    /// keeps growing, which is how a selection reaches past the edge it is being
-    /// dragged against. Like the wheel, the gesture is the pointer's, and it is
+    /// started in is the ask for the rest. The view moves a line, and the selection
+    /// keeps growing. That is how a selection reaches past the edge it is dragged
+    /// against. Like the wheel, the gesture is the pointer's, and it is
     /// also a key: `Ctrl-U`/`Ctrl-D` and Page Up/Down reach the same lines.
     ///
-    /// Returns whether the view actually moved, so the loop knows whether to keep
-    /// a faster clock: a drag resting at the top of a file has run out of file and
-    /// should not redraw thirty times a second to prove it.
+    /// Returns whether the view actually moved. The loop knows whether to keep
+    /// a faster clock. A drag resting at the top of a file has run out of file,
+    /// and should not redraw thirty times a second to prove it.
     ///
     /// What stays put is the part already marked. The editor's selection is a
-    /// buffer offset, so scrolling the view under it cannot move it; the terminal's
-    /// is a cell of the view, so the pane shifts it with its text — a drag across a
+    /// buffer offset. Scrolling the view under it cannot move it. The terminal's
+    /// is a cell of the view, so the pane shifts it with its text. A drag across a
     /// shell's output must not quietly reassign the cells it covered.
     pub fn autoscroll(&mut self) -> bool {
         let step = self.edge_step();
@@ -6194,7 +6255,7 @@ impl App {
                 moved
             }
             Some(Drag::Terminal) => {
-                // The editor's step is a direction in the file; the terminal's is
+                // The editor's step is a direction in the file. The terminal's is
                 // a scroll, and older output is positive.
                 let moved = self
                     .terminal
@@ -6215,7 +6276,7 @@ impl App {
     /// the bottom, nothing for a pointer that is over the pane.
     ///
     /// Rows are what an edge is here. A drag that has wandered sideways is still
-    /// at the top of the pane if it is on the pane's top row or above it, and a
+    /// at the top of the pane if it is on the pane's top row or above it. A
     /// drag that left the window upward is asking for more of the same.
     fn edge_step(&self) -> Option<i32> {
         let area = match self.drag {
@@ -6239,7 +6300,7 @@ impl App {
 
     /// Whether the loop should keep the fast clock for a drag at an edge.
     ///
-    /// Asked after [`App::autoscroll`], so it is the last move's answer rather than
+    /// Asked after [`App::autoscroll`]. It is the last move's answer rather than
     /// a guess: true only while there is more view in the direction the pointer is
     /// pulling.
     #[must_use]
@@ -6426,7 +6487,7 @@ impl App {
 
     /// The menu bar's keys: walk the titles, open one, run a row.
     ///
-    /// `Esc` steps out one level at a time — the list first, then the bar — so a
+    /// `Esc` steps out one level at a time. The list first, then the bar — so a
     /// person who opened a menu by mistake is one key from where they were.
     fn menu_key(&mut self, key: KeyEvent) -> Option<Request> {
         let mut menu = self.menu?;
@@ -6533,7 +6594,7 @@ impl App {
             }
             MenuAction::ToggleProjectMap => {
                 self.show_map = !self.show_map;
-                // Either way the next frame may ask: opened, it has no map yet;
+                // Either way the next frame may ask: opened, it has no map yet.
                 // closed and opened again, the file on disk may have been rewritten.
                 self.map_asked = false;
                 self.status = if self.show_map {
@@ -6564,7 +6625,7 @@ impl App {
     /// There are two dividers: the tree and the editor trade columns against each
     /// other, and the sidebar trades against both. The arrow follows the pane that
     /// has the keyboard rather than the divider, because the pane is what a person
-    /// is looking at — so growing the editor is shrinking the tree.
+    /// is looking at. So growing the editor is shrinking the tree.
     fn resize(&mut self, wider: bool) {
         const STEP: u16 = 2;
         let grow = if self.focus == Focus::Editor {
@@ -6601,14 +6662,14 @@ impl App {
         );
     }
 
-    /// Open with the widths a previous launch left, and remember where they live.
+    /// Open with the widths a previous start left, and remember where they live.
     ///
-    /// Only the clients that have somewhere to keep them call this: a width is
+    /// Only the clients that have somewhere to keep them call this. A width is
     /// remembered per machine and not per project, because the window is the same
     /// window whatever workspace is in it.
-    /// Read the keymap a previous launch left, or the default table.
+    /// Read the keymap a previous start left, or the default table.
     ///
-    /// A file that does not parse is reported and the preset is used: refusing to
+    /// A file that does not parse is reported and the preset is used. Refusing to
     /// start over a key file would be worse than starting on the keys it describes
     /// everywhere else. The caller says where the problem is, because the screen is
     /// not up yet when this runs.
@@ -6630,7 +6691,7 @@ impl App {
     /// Apply the preferences that change how the editor behaves.
     ///
     /// The theme is a separate answer because it has to be resolved through the
-    /// extension registry first; these are values the pane reads directly.
+    /// extension registry first. These are values the pane reads directly.
     pub fn apply_preferences(&mut self) {
         if let Some(editor) = &mut self.editor {
             editor.set_preferences(&self.preferences);
@@ -6677,11 +6738,11 @@ impl App {
     /// Write the widths on the way out, when they are not the ones that were read.
     ///
     /// Once, at the end, rather than on every frame of a drag: a remembered column
-    /// is not worth a file write per mouse move, and nothing is worth keeping until
+    /// is not worth a file write per mouse move. Nothing is worth keeping until
     /// the dragging has stopped.
     ///
-    /// The error is handed back rather than swallowed or printed here: the screen
-    /// has to be the person's again before anything can be said to them, and only
+    /// The error is handed back rather than swallowed or printed here. The screen
+    /// has to be the person's again before anything can be said to them. Only
     /// the caller is in a position to know that it is.
     pub fn save_layout(&mut self) -> Option<std::io::Error> {
         let path = self.layout_path.clone()?;
@@ -6706,11 +6767,11 @@ impl App {
 
     /// What a mouse event means: a menu, a divider, or a selection.
     ///
-    /// Those are the three things a pointer is better at than a key: a menu bar with
-    /// a list is a target a person can see and hit, a width has no key that can aim,
+    /// Those are the three things a pointer is better at than a key. A menu bar with
+    /// a list is a target a person can see and hit. A width has no key that can aim,
     /// and a run of cells is one drag rather than eighty motions. Every one of them
     /// is also a key: the mouse is a second way to do what the keyboard already
-    /// does, and never the only way.
+    /// does. Never the only way.
     pub fn handle_mouse(&mut self, event: MouseEvent) -> Option<Request> {
         if matches!(event.kind, MouseEventKind::Down(_)) {
             self.first_run = false;
@@ -6734,8 +6795,8 @@ impl App {
                     self.drag_at = Some((event.column, event.row));
                     return None;
                 }
-                // A divider is a cell and a half wide, so it is looked for before
-                // the panes beside it: a click on the tree's inner edge is still a
+                // A divider is a cell and a half wide. It is looked for before
+                // the panes beside it. A click on the tree's inner edge is still a
                 // grab, which is what makes them easy to hit.
                 if let Some(divider) = self.divider_at(event.column) {
                     self.drag = Some(Drag::Divider(divider));
@@ -6753,7 +6814,7 @@ impl App {
                 None
             }
             // The wheel scrolls the pane under the pointer and nothing else: it is
-            // a thing you point at, so it does not have to be focused first.
+            // a thing you point at. It does not have to be focused first.
             MouseEventKind::ScrollUp => {
                 self.scroll_under_pointer(event.column, event.row, WHEEL_LINES);
                 None
@@ -6794,12 +6855,12 @@ impl App {
         }
     }
 
-    /// Begin the terminal's selection where a click landed.
+    /// Start the terminal's selection where a click landed.
     ///
-    /// A click in a shell's output means the output, so the pane enters copy mode
+    /// A click in a shell's output means the output. The pane enters copy mode
     /// with a selection anchored on the cell under the pointer and lets a drag grow
-    /// it. Nothing is taken that was not already taken — a terminal that is up has
-    /// the keyboard — and nothing is copied yet: a selection is marked first and
+    /// it. Nothing is taken that was not already taken. A terminal that is up has
+    /// the keyboard. And nothing is copied yet: a selection is marked first and
     /// yanked when the person says so, which is the same contract `v` has.
     ///
     /// A query being typed owns the keyboard, so a click does not move the
@@ -6823,7 +6884,7 @@ impl App {
 
     /// Grow the terminal's selection to where the pointer is.
     ///
-    /// Counted from the pane's own corner, and clamped to it: a drag that left the
+    /// Counted from the pane's own corner. Clamped to it: a drag that left the
     /// pane selects to the edge it left by rather than dropping the gesture.
     fn drag_terminal(&mut self, column: u16, row: u16) {
         let Some(area) = self.terminal_area else {
@@ -6844,10 +6905,10 @@ impl App {
     /// What letting go of the button does: keep a selection, or give the keys back.
     ///
     /// A click that selected nothing must not leave the pane in copy mode. Copy mode
-    /// is the state in which a keystroke goes nowhere near the program, and a person
+    /// is the state in which a keystroke goes nowhere near the program. A person
     /// who clicked a shell and went back to typing would be typing at a pane that had
-    /// quietly stopped listening — so a click that marked one cell or none ends what
-    /// it began. A real selection stays, and the status line says how to take it.
+    /// quietly stopped listening. So a click that marked one cell or none ends what
+    /// it started. A real selection stays, and the status line says how to take it.
     fn release_terminal(&mut self) {
         let Some(pane) = self.terminal.as_mut() else {
             return;
@@ -6864,8 +6925,8 @@ impl App {
     ///
     /// [`None`] means the click was not the menu's and belongs to whatever is under
     /// it. A click on a title opens that menu, closes it if it is the one already
-    /// open, and switches to it otherwise; a click on a row runs it; a click anywhere
-    /// else dismisses what is open, because a list drawn over the panes would
+    /// open, and switches to it otherwise. A click on a row runs it. A click
+    /// anywhere else dismisses what is open. A list drawn over the panes would
     /// otherwise let a click land on something the person cannot see.
     fn click_menu(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
         let areas = self.menu_areas;
@@ -6893,14 +6954,14 @@ impl App {
             .and_then(|at| MENUS[state.open].items.get(at))
             .map(|row| row.action);
         self.menu = None;
-        // A row that only changes the screen returns nothing, and a click that ran it
+        // A row that only changes the screen returns nothing. A click that ran it
         // is still the menu's click: the bar must not also start a drag underneath.
         Some(action.and_then(|action| self.run_menu(action)))
     }
 
     /// The title, or the row, a pointer is over.
     ///
-    /// A menu that is open follows a pointer onto another title — the bar is a row of
+    /// A menu that is open follows a pointer onto another title. The bar is a row of
     /// targets and sliding along it is how every menu bar since windows has been
     /// used. A menu that is not open is not: nothing lights up under a pointer that
     /// is only passing over the chrome.
@@ -7110,8 +7171,8 @@ impl App {
                 self.palette = Some(Palette::default());
                 None
             }
-            // The servers are the daemon's processes, so the report is a request like
-            // the references list is: the status line says what it answered rather
+            // The servers are the daemon's processes. The report is a request like
+            // the references list is. The status line says what it answered rather
             // than this window guessing from a list it does not own.
             Run::LspStatus => Some(Request::LspStatus),
             Run::Quit => {
@@ -7145,8 +7206,8 @@ impl App {
     /// The model lab's keys.
     ///
     /// A page over every pane, so it owns the keyboard the way the palette does.
-    /// `Esc` backs out one step at a time — the prompt, the inspector, then the
-    /// page — because the first `Esc` out of a half-typed prompt meaning "close"
+    /// `Esc` backs out one step at a time. The prompt, the inspector, then the
+    /// page. Because the first `Esc` out of a half-typed prompt meaning "close"
     /// would lose the prompt to the key that means "not that".
     fn lab_key(&mut self, key: KeyEvent) -> Option<Request> {
         let mut lab = self.lab.take()?;
@@ -7341,7 +7402,7 @@ impl App {
     /// Run the recipe with the prompt as typed, or say what is missing.
     ///
     /// An empty prompt is refused here rather than at the daemon: the run would
-    /// still read the corpus and record a line, and "why did nothing happen" is a
+    /// still read the corpus and record a line. "why did nothing happen" is a
     /// worse answer than naming the key that writes one.
     fn lab_run(&self, lab: &Lab) -> Option<Request> {
         let recipe = lab.recipe()?;
@@ -7423,7 +7484,7 @@ impl App {
     /// Open the source-control pane, or put it away.
     ///
     /// The design pass has its one changed file already, so it opens without a
-    /// request; a real client asks the daemon and draws the empty state until the
+    /// request. A real client asks the daemon and draws the empty state until the
     /// answer arrives, which is a different claim from a clean tree.
     fn toggle_source(&mut self) -> Option<Request> {
         if self.source.take().is_some() {
@@ -7510,7 +7571,7 @@ impl App {
         }
     }
 
-    /// Arm a destructive restore; only `y` on the next key sends it.
+    /// Arm a destructive restore. Only `y` on the next key sends it.
     fn arm_source_restore(&mut self, restore: Restore) -> Option<Request> {
         let Some(source) = &mut self.source else {
             return None;
@@ -7564,7 +7625,7 @@ impl App {
 
     /// Ask the daemon to stage the selected unstaged hunk.
     ///
-    /// The request names the path and the zero-based hunk in its unstaged diff;
+    /// The request names the path and the zero-based hunk in its unstaged diff.
     /// the daemon cuts the patch from git's own output. A path with no unstaged
     /// hunk — an untracked file, a fully staged file, a binary change — is a notice,
     /// not a request.
@@ -7590,9 +7651,9 @@ impl App {
 
     /// Ask the daemon to stage or unstage the selected path.
     ///
-    /// The request carries one path; the daemon answers with the new status, and the
+    /// The request carries one path. The daemon answers with the new status, and the
     /// pane then reads status and diff together the same way a refresh does. A path
-    /// with nothing on that side of the index is a notice, not a request: a person
+    /// with nothing on that side of the index is a notice, not a request. A person
     /// pressing `s` on an already-staged file should learn why nothing happened.
     fn set_selected_staged(&mut self, staged: bool) -> Option<Request> {
         let Some(source) = &self.source else {
@@ -7648,7 +7709,7 @@ impl App {
     /// Open the composer, and optionally ask the session for a first draft.
     ///
     /// A staged file is required before either: the message describes the next
-    /// commit, and there is nothing for a model to read while the index is empty.
+    /// commit. There is nothing for a model to read while the index is empty.
     fn open_commit(&mut self, generate: bool) -> Option<Request> {
         let staged = self.source.as_ref().map_or(0, SourceControl::staged);
         if staged == 0 {
@@ -7687,7 +7748,7 @@ impl App {
         Some(Request::GenerateCommit { session_id })
     }
 
-    /// The composer's keys. Text edits locally; only `Ctrl-S` then `y` writes, and
+    /// The composer's keys. Text edits locally. Only `Ctrl-S` then `y` writes, and
     /// the commit request carries the message as it reads at that moment.
     fn commit_key(&mut self, key: KeyEvent) -> Option<Request> {
         if key.code == KeyCode::Esc {
@@ -7790,7 +7851,7 @@ impl App {
     /// Put the diff on the screen a hunk at a time, every hunk accepted.
     ///
     /// [`false`] when there is nothing to review, which is a state worth saying
-    /// out loud: a review with no diff would be an empty card over a question it
+    /// out loud. A review with no diff would be an empty card over a question it
     /// did not answer.
     fn open_review(&mut self) -> bool {
         let Some(diff) = self.diff.clone() else {
@@ -7818,8 +7879,8 @@ impl App {
 
     /// The review's keys.
     ///
-    /// `a` and `x` decide the hunk under the keyboard and move on; `y` answers the
-    /// write from what the hunks say and `n` declines it whatever they say, so the
+    /// `a` and `x` decide the hunk under the keyboard and move on. `y` answers the
+    /// write from what the hunks say and `n` declines it whatever they say. The
     /// two decisions a person actually makes are one keystroke each.
     fn review_key(&mut self, key: KeyEvent) -> Option<Request> {
         use KeyCode::{Char, Down, Enter, Esc, Up};
@@ -7858,7 +7919,7 @@ impl App {
             };
         }
 
-        // The card stays a picture of the diff; where the keyboard is and what it
+        // The card stays a picture of the diff. Where the keyboard is and what it
         // has decided is the status line's job.
         if let Some(review) = &self.review {
             let total = review.accepted.len();
@@ -7874,7 +7935,7 @@ impl App {
     /// Answer the write from the hunk decisions.
     ///
     /// With no review open this takes the diff as it stands and accepts all of it,
-    /// which is what the palette's "Accept this diff" means — the row is the fast
+    /// which is what the palette's "Accept this diff" means. The row is the fast
     /// path for the person who has already read the card.
     fn accept_review(&mut self) -> Option<Request> {
         let review = self
@@ -7926,7 +7987,7 @@ impl App {
     /// Answer the request that asked for the write.
     ///
     /// Nothing pending is not a failure: a diff can be reviewed when the request
-    /// was answered on another client, or before the daemon has polled, and saying
+    /// was answered on another client, or before the daemon has polled. Saying
     /// so is better than an answer nobody asked for.
     fn resolve_review(&mut self, option: PermissionOption, message: String) -> Option<Request> {
         self.answer_permission(option, message)
@@ -7935,7 +7996,7 @@ impl App {
     /// Bring back a permission request put aside with `Esc`.
     ///
     /// The card is dismissible because a question can arrive while a person is
-    /// reading something else, and a modal that could not be put down would be an
+    /// reading something else. A modal that could not be put down would be an
     /// interruption with no way out. Put down is not answered, though: the queue is
     /// still there, and this is the way back to it.
     fn reopen_permission(&mut self) {
@@ -7949,9 +8010,9 @@ impl App {
 
     /// Answer the request the card is showing, and move the card to the next one.
     ///
-    /// The answer leaves the list here rather than waiting for the next poll: a
+    /// The answer leaves the list here rather than waiting for the next poll. A
     /// question that was just answered should not be drawn again while the daemon
-    /// is being told, and the card belongs to the next one if there is one.
+    /// is being told. The card belongs to the next one if there is one.
     fn answer_permission(&mut self, option: PermissionOption, message: String) -> Option<Request> {
         let Some(request) = self.permissions.get(self.permission_at).cloned() else {
             self.notice(&format!("{message} · nothing was waiting for an answer"));
@@ -7971,12 +8032,12 @@ impl App {
 
     /// Open a terminal for the open session, or leave the one that is open.
     ///
-    /// One terminal is the common case and attaches straight away — including a
+    /// One terminal is the common case and attaches straight away. Including a
     /// pane no session owns, which is still the shell the person asked to see.
     /// Several ask which: an agent may open a shell per command, and silently
     /// opening the first would be a pane that hides the rest. None starts a shell,
     /// in the session's own workspace: a person who pressed `Ctrl-T` asked for a
-    /// terminal, and "an agent opens one" is a refusal that only makes sense to
+    /// terminal. "an agent opens one" is a refusal that only makes sense to
     /// the agent.
     fn toggle_terminal(&mut self) -> Option<Request> {
         if self.terminal_picker {
@@ -8017,7 +8078,7 @@ impl App {
     /// A shell in the open session's workspace, at the size the pane has.
     ///
     /// The workspace is the id, not a host name: the daemon knows which
-    /// workspaces are remote, and a window that guessed would be a second opinion.
+    /// workspaces are remote. A window that guessed would be a second opinion.
     /// An empty id is the daemon's own workspace, which is what this client's own
     /// sessions are created with.
     fn new_terminal_request(&self) -> Request {
@@ -8062,7 +8123,7 @@ impl App {
     /// Start a new session, asking which agent when the roster has a choice.
     ///
     /// A window with one agent needs no question. A window with several does: a
-    /// second conversation is about the program a person wants, and starting the
+    /// second conversation is about the program a person wants. Starting the
     /// first row would answer that question with the roster's order.
     fn start_first_agent(&mut self) -> Option<Request> {
         match self.agents.len() {
@@ -8088,7 +8149,7 @@ impl App {
     /// rather than a second one started beside it.
     ///
     /// Revealing first is the point of the ticket: the panel is the answer to the
-    /// choice, and a request sent from a window that still looked like an editor
+    /// choice. A request sent from a window that still looked like an editor
     /// would leave a person wondering whether anything had happened.
     fn start_agent(&mut self, id: &str) -> Option<Request> {
         self.show_assistant = true;
@@ -8170,7 +8231,7 @@ impl App {
     /// The keys the permission card answers to.
     ///
     /// The card is drawn over whatever asked it to appear, and an agent is waiting
-    /// on the answer, so it keeps the keyboard while it is up.
+    /// on the answer. It keeps the keyboard while it is up.
     fn permission_key(&mut self, key: KeyEvent) -> Option<Request> {
         let Some(request) = self.permissions.get(self.permission_at).cloned() else {
             self.permission_card = false;
@@ -8212,7 +8273,7 @@ impl App {
                 | Action::PermissionDeny),
             ) => {
                 // Only the answers this request actually offers, with the key
-                // the card draws: a card that advertised an option the wire did
+                // the card draws. A card that advertised an option the wire did
                 // not send would answer with something nobody could choose.
                 let option = match action {
                     Action::PermissionOnce => PermissionOption::AllowOnce,
@@ -8251,7 +8312,7 @@ impl App {
                 if let Some(agent) = self.agents.get(self.agent_selected) {
                     let id = agent.id.clone();
                     // A binary that changed under a name is a question before it is
-                    // a session: starting it would be the one thing a pin exists to
+                    // a session. Starting it would be the one thing a pin exists to
                     // stop.
                     if agent.status == AgentStatus::Untrusted {
                         self.agent_picker = false;
@@ -8327,7 +8388,7 @@ impl App {
     /// The keys the pin question answers to.
     ///
     /// `y` is the only key that records anything: the question is about a program
-    /// whose bytes changed, so `y` and `n` have to be the difference between
+    /// whose bytes changed. `y` and `n` have to be the difference between
     /// writing a pin and leaving it unapproved.
     fn agent_pin_key(&mut self, key: KeyEvent) -> Option<Request> {
         match key.code {
@@ -8347,7 +8408,7 @@ impl App {
 
     /// The keys the language-server pin question answers to.
     ///
-    /// `y` is the only key that writes, for the reason the agent question gives: the
+    /// `y` is the only key that writes, for the reason the agent question gives. The
     /// difference between the two answers has to be a pin or no pin.
     fn lsp_pin_key(&mut self, key: KeyEvent) -> Option<Request> {
         match key.code {
@@ -8407,10 +8468,10 @@ impl App {
     /// The keys copy mode answers to: vi's motions, a `v` to select with, `y` to
     /// take the text, and `/` to find in what has already scrolled past.
     ///
-    /// Nothing here reaches the program — a program that could be typed into while
+    /// Nothing here reaches the program. A program that could be typed into while
     /// a person scrolls it would be a program being typed at by accident.
     fn copy_key(&mut self, key: KeyEvent) -> Option<Request> {
-        // A query being typed is text: `/` opened a line for it, and every key
+        // A query being typed is text: `/` opened a line for it. Every key
         // belongs to that line until Enter runs it or Escape drops it.
         if self
             .terminal
@@ -8420,7 +8481,7 @@ impl App {
             return self.search_typing(key);
         }
 
-        // The key that opened copy mode closes it, and the pane's own F2 would
+        // The key that opened copy mode closes it. The pane's own F2 would
         // otherwise be a dead key in a mode entered by pressing it.
         if key.code == KeyCode::F(2) {
             if let Some(pane) = self.terminal.as_mut() {
@@ -8485,7 +8546,7 @@ impl App {
     /// The keys a query answers to, once `/` has opened a line for it.
     ///
     /// The query is the pane's, not a global search box: leaving copy mode drops
-    /// it, and the matches it found stay with the screen they were found on.
+    /// it. The matches it found stay with the screen they were found on.
     fn search_typing(&mut self, key: KeyEvent) -> Option<Request> {
         let outcome = {
             let pane = self.terminal.as_mut()?;
@@ -8543,7 +8604,7 @@ impl App {
 /// purpose, which is `vim`'s smart-case rule.
 ///
 /// A terminal and a transcript are full of lowercase log lines with one `Error:` in
-/// them; typing `error` should find all of it, and typing `Error` should find the one
+/// them. Typing `error` should find all of it, and typing `Error` should find the one
 /// that mattered. Nothing else told the search which was meant.
 fn case_sensitive(query: &str) -> bool {
     query.chars().any(char::is_uppercase)
@@ -8552,7 +8613,7 @@ fn case_sensitive(query: &str) -> bool {
 /// The sentence a finished search leaves on the status line.
 ///
 /// Singular and plural are spelled out because "1 matches" is the kind of sentence
-/// that makes a person distrust the count, and the case rule is named because a
+/// that makes a person distrust the count. The case rule is named because a
 /// search that quietly ignores capitals is a search nobody can predict.
 fn find_status(query: &str, total: usize) -> String {
     let case = if case_sensitive(query) {
@@ -8623,7 +8684,7 @@ fn terminal_bytes(key: KeyEvent) -> Option<Vec<u8>> {
 
 /// The control byte for a chord, as a terminal sends it.
 ///
-/// Ctrl-A through Ctrl-Z are 0x01–0x1a; the six punctuation keys that have one
+/// Ctrl-A through Ctrl-Z are 0x01–0x1a. The six punctuation keys that have one
 /// are the neighbouring codes. Anything else is a chord the terminal does not
 /// send, so it is not sent here either.
 fn control_byte(code: KeyCode) -> Option<Vec<u8>> {
@@ -8649,10 +8710,10 @@ fn control_byte(code: KeyCode) -> Option<Vec<u8>> {
 ///
 /// The daemon sends ACP's `ContentBlock`, which is an object with a `type` and a
 /// `text` field, not a bare string. Reading only the string form is how a
-/// transcript renders empty while the wire looks correct.
+/// transcript renders empty while the wire looks right.
 /// The key the permission card offers for an answer.
 ///
-/// `y` and `n` are the yes and no the card has always used; `a` is the one that
+/// `y` and `n` are the yes and no the card has always used. `A` is the one that
 /// lasts, because "allow once" and "allow always" cannot share a letter.
 #[must_use]
 pub const fn option_key(option: PermissionOption) -> char {
@@ -8666,7 +8727,7 @@ pub const fn option_key(option: PermissionOption) -> char {
 /// What the card calls an answer.
 ///
 /// `AllowAlways` says "this session" because that is what the wire's variant
-/// means: the broker applies it to matching requests for the rest of the session,
+/// means. The broker applies it to matching requests for the rest of the session,
 /// not to every future one.
 #[must_use]
 pub const fn option_label(option: PermissionOption) -> &'static str {
@@ -8679,7 +8740,7 @@ pub const fn option_label(option: PermissionOption) -> &'static str {
 
 /// The answer a key names, when the request offers it.
 ///
-/// The request's own list is the gate: a request with no always option has no `a`,
+/// The request's own list is the gate. A request with no always option has no `a`,
 /// and pressing one is not an answer the daemon could apply.
 #[must_use]
 pub fn option_for_key(key: char, options: &[PermissionOption]) -> Option<PermissionOption> {
@@ -9740,7 +9801,7 @@ mod tests {
     fn the_editor_moves_its_caret_and_a_fixture_has_no_file_to_save() {
         let mut app = App::new("http://127.0.0.1:7777");
         app.files = acpilot_demo::tree::files();
-        // The gutter's markers are git's, so a test buffer has the marks a patch
+        // The gutter's markers are git's. A test buffer has the marks a patch
         // gives it: nothing here, which is a file that did not change.
         let seed = acpilot_demo::editor::buffer();
         app.editor = Some(EditorPane::seeded(
@@ -9762,7 +9823,7 @@ mod tests {
             (start.0 + 1, start.1 + 1)
         );
 
-        // The seed is the design pass's own text rather than a file's, so an edited
+        // The seed is the design pass's own text rather than a file's. An edited
         // buffer's save says which world it came from instead of writing a version it
         // does not have.
         app.handle_key(key(KeyCode::Char('i')));
@@ -9870,7 +9931,7 @@ mod tests {
         assert_eq!(review.cursor, 0);
         assert_eq!(app.permissions.len(), 1, "the question is still waiting");
 
-        // Escape leaves the review and answers nothing: a question that vanished
+        // Escape leaves the review and answers nothing. A question that vanished
         // because it had been looked at would be a way to lose an agent's request.
         app.handle_key(key(KeyCode::Esc));
         assert!(app.review.is_none(), "esc closes the review");
@@ -10263,8 +10324,8 @@ mod tests {
     #[test]
     fn a_panel_moves_to_the_side_the_menu_names() {
         let mut app = App::new("http://127.0.0.1:7777");
-        // The outline is in the arrangement from the first launch and drawn only while
-        // it is shown: where a panel belongs and whether it is up are two answers.
+        // The outline is in the arrangement from the first start and drawn only while
+        // it is shown. Where a panel belongs and whether it is up are two answers.
         assert_eq!(
             app.panels.stack(Side::Left),
             vec![
@@ -10298,7 +10359,7 @@ mod tests {
 
         // The editor is not a panel and cannot be moved: the middle is the window's
         // argument about what it is for.
-        // The assistant stayed where the earlier row put it, so the right column is the
+        // The assistant stayed where the earlier row put it. The right column is the
         // tree alone: a row moves one panel and leaves the rest where they were.
         app.run_menu(MenuAction::MovePanel(Panel::FileManager, Side::Right));
         assert_eq!(app.panels.stack(Side::Right), vec![Panel::FileManager]);
@@ -10377,7 +10438,7 @@ mod tests {
         app.tick_at(start + std::time::Duration::from_millis(200));
         assert_eq!(app.take_pending(), Vec::new(), "still being written");
 
-        // Another key restarts the pause, so the question is about the text the person
+        // Another key restarts the pause. The question is about the text the person
         // stopped on rather than the one they had typed a moment earlier.
         app.handle_key(key(KeyCode::Char('y')));
         app.tick_at(start + std::time::Duration::from_millis(300));
@@ -10389,8 +10450,8 @@ mod tests {
             panic!("a quiet buffer is asked about: {asked:?}");
         };
         assert_eq!(asked.len(), 1, "one question for one pause");
-        // `o` opened a line under the function, and the two keys are in it: the ask is
-        // about the buffer as it reads now, not as it read when the pause began.
+        // `o` opened a line under the function. The two keys are in it: the ask is
+        // about the buffer as it reads now, not as it read when the pause started.
         assert!(text.ends_with("xy\n"), "the text as edited: {text:?}");
 
         // And nothing further until the text moves again.
@@ -10631,9 +10692,9 @@ mod tests {
         });
         assert_eq!(app.status, "no code uses second");
 
-        // The text can change without the caret leaving the word: deleting the `(`
-        // after the name keeps `second` under the caret and changes the revision, and
-        // the uses of a word in a buffer that changed are a different question.
+        // The text can change without the caret leaving the word. Removing the `(`
+        // after the name keeps `second` under the caret and changes the revision.
+        // The uses of a word in a buffer that changed are a different question.
         for _ in 0..3 {
             app.handle_key(key(KeyCode::Char('l')));
         }
@@ -10650,7 +10711,7 @@ mod tests {
 
         // Between two words there is no name, so the list goes rather than naming a
         // word the caret is beside. A caret after a word is still on it, so the space
-        // left by the deleted bracket is the only place that is on neither.
+        // left by the removed bracket is the only place that is on neither.
         app.handle_key(key(KeyCode::Char('l')));
         app.tick();
         assert!(app.references_name.is_empty());
@@ -10675,8 +10736,8 @@ mod tests {
         app.handle_key(chord);
         app.take_pending();
 
-        // A row opens a file at its use, and the keys are on the list while that read
-        // is in flight: the caret must not re-ask about whatever word it lands on and
+        // A row opens a file at its use. The keys are on the list while that read
+        // is in flight. The caret must not re-ask about whatever word it lands on and
         // replace the list the person is reading.
         app.set_focus(Focus::References);
         app.tick();
@@ -10698,11 +10759,11 @@ mod tests {
         assert!(app.show_map, "the row puts the panel up");
 
         // Opening the file asked what is wrong with it, which is a different question
-        // from this one: draining that here keeps the assertion about the panel.
+        // from this one. Draining that here keeps the assertion about the panel.
         app.take_pending();
 
         // A map is a document rather than a view of state that moves: the panel asks
-        // when it opens, and the frame after that has nothing new to ask.
+        // when it opens. The frame after that has nothing new to ask.
         app.tick();
         assert_eq!(app.take_pending(), vec![Request::ProjectMap]);
         app.tick();
@@ -10783,7 +10844,7 @@ mod tests {
             path: String::new(),
             entries: vec![main, notes, entry("Cargo.toml", false)],
         });
-        // The letters are the daemon's answer and the client adds nothing: a row the
+        // The letters are the daemon's answer and the client adds nothing. A row the
         // listing did not mark draws no letter, which is a different claim from a row
         // that is clean.
         assert_eq!(
@@ -10890,7 +10951,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('i')));
         assert_eq!(app.editor.as_ref().expect("a buffer").mode(), Mode::Insert);
         app.handle_key(key(KeyCode::Char('!')));
-        // `?` is the key list everywhere else, and a character here: insert mode
+        // `?` is the key list everywhere else. A character here: insert mode
         // is a text field, and a text field that opened a panel would be a pane
         // arguing with itself.
         app.handle_key(key(KeyCode::Char('?')));
@@ -10942,6 +11003,168 @@ mod tests {
             editor.selection(),
             Some(3..7),
             "BackTab returned to the name"
+        );
+    }
+
+    #[test]
+    fn the_completion_trigger_fires_on_the_word_behind_the_caret() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "fn".to_owned(),
+                body: vec![
+                    "fn ${1:name}() {".to_owned(),
+                    "    $0".to_owned(),
+                    "}".to_owned(),
+                ],
+                description: None,
+            }],
+        }]);
+
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('f')));
+        app.handle_key(key(KeyCode::Char('n')));
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+
+        let picker = app
+            .snippet_picker
+            .as_ref()
+            .expect("the trigger opened the list");
+        assert_eq!(picker.query, "fn", "the word behind the caret filters it");
+        assert_eq!(picker.replace, Some(0..2), "and choosing replaces it");
+        assert_eq!(app.snippet_matches().len(), 1);
+
+        app.handle_key(key(KeyCode::Enter));
+        let editor = app.editor.as_ref().expect("a buffer");
+        assert_eq!(
+            editor.document().text(),
+            "fn name() {\n    \n}",
+            "the typed prefix was replaced, not appended to"
+        );
+    }
+
+    #[test]
+    fn the_completion_trigger_opens_on_a_word_with_no_match() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "fn".to_owned(),
+                body: vec!["fn ${1:name}() {}".to_owned()],
+                description: None,
+            }],
+        }]);
+
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('z')));
+        app.handle_key(key(KeyCode::Char('z')));
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+
+        let picker = app
+            .snippet_picker
+            .as_ref()
+            .expect("the trigger opens even with no match");
+        assert_eq!(picker.query, "zz");
+        assert_eq!(picker.replace, Some(0..2));
+        assert!(
+            app.snippet_matches().is_empty(),
+            "no template starts with `zz`"
+        );
+
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.snippet_picker.is_none(), "Enter closes the empty list");
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "zz",
+            "choosing nothing writes nothing"
+        );
+    }
+
+    #[test]
+    fn the_completion_trigger_says_so_when_the_language_has_no_snippets() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "notes.toml".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "fn".to_owned(),
+                body: vec!["fn ${1:name}() {}".to_owned()],
+                description: None,
+            }],
+        }]);
+
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('z')));
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+
+        assert!(
+            app.snippet_picker.is_none(),
+            "no empty card for a language with none"
+        );
+        assert!(app.status.contains("no snippets"), "{}", app.status);
+    }
+
+    #[test]
+    fn tab_walks_a_choices_options_and_then_the_stops() {
+        let mut app = App::new("daemon");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: String::new(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_snippets(vec![acpilot_extensions::SnippetSet {
+            language: "rust".to_owned(),
+            extension: "acpilot.test".to_owned(),
+            snippets: vec![acpilot_extensions::Snippet {
+                prefix: "let".to_owned(),
+                body: vec!["${1|let,const|} x = 1;".to_owned()],
+                description: None,
+            }],
+        }]);
+        app.ex_command("snippet let");
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "let x = 1;"
+        );
+
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "const x = 1;"
+        );
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").document().text(),
+            "let x = 1;"
+        );
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(
+            app.editor.as_ref().expect("a buffer").caret_offset(),
+            12,
+            "past the last choice, Tab reaches the final caret"
         );
     }
 
@@ -11380,7 +11603,7 @@ mod tests {
     #[test]
     fn about_names_the_build_a_report_is_about() {
         // The four facts a bug report asks for, from the version constant the CLI
-        // and the daemon report: a card that disagrees with its tarball is a report
+        // and the daemon report. A card that disagrees with its tarball is a report
         // about a build nobody has.
         let lines = about_lines();
         assert_eq!(lines.len(), 4);
@@ -11497,7 +11720,7 @@ mod tests {
             replay_bytes: 0,
         });
 
-        // `Alt-F` is a word to readline and the File menu to the client: the shell
+        // `Alt-F` is a word to readline and the File menu to the client. The shell
         // wins while it has the keyboard, which is why the mnemonic is answered
         // below the terminal in `handle_key`.
         let request = app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT));
@@ -11515,7 +11738,7 @@ mod tests {
         with_menu_areas(&mut app, None);
         let click = |column| mouse_at(MouseEventKind::Down(MouseButton::Left), column, 0);
 
-        // File's title starts at the tenth cell; View is six cells further on.
+        // File's title starts at the tenth cell. View is six cells further on.
         assert_eq!(app.handle_mouse(click(11)), None);
         assert_eq!(app.menu.map(|state| state.open), Some(0));
         assert!(app.menu.is_some_and(|state| state.items));
@@ -11655,7 +11878,7 @@ mod tests {
     #[test]
     fn the_widths_a_drag_chose_are_the_widths_the_next_launch_opens() {
         let directory = tempfile::tempdir().expect("temp dir");
-        // Nested, because the first launch on a machine is exactly when the
+        // Nested, because the first start on a machine is exactly when the
         // directory does not exist yet.
         let path = directory.path().join("acpilot").join("tui-layout.toml");
 
@@ -11684,7 +11907,7 @@ mod tests {
             "the drag was the launch's starting point"
         );
 
-        // A launch that changed nothing writes nothing: opening a window is not a
+        // A start that changed nothing writes nothing: opening a window is not a
         // reason to touch the disk.
         std::fs::remove_file(&path).expect("the file it read");
         assert!(second.save_layout().is_none());
@@ -11832,8 +12055,8 @@ mod tests {
         let mut app = with_editor();
         app.focus = Focus::Sessions;
 
-        // The text starts at column 30, so a drag from the first cell of the fifth
-        // screen row to the fourth cell of the row under it covers two lines — the
+        // The text starts at column 30. A drag from the first cell of the fifth
+        // screen row to the fourth cell of the row under it covers two lines. The
         // blank line above them is why the drag does not start one row higher.
         app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), 30, 4));
         app.handle_mouse(mouse_at(MouseEventKind::Drag(MouseButton::Left), 34, 5));
@@ -11929,7 +12152,7 @@ mod tests {
     /// An app with the tree and the session list where the layout would draw them.
     ///
     /// The boxes are the cells inside their borders, which is what the mouse counts
-    /// against: the drawing is the only thing that knows them, so a test that clicks
+    /// against: the drawing is the only thing that knows them. A test that clicks
     /// a pane has to say where it was drawn.
     fn with_panes() -> App {
         let demo = acpilot_demo::demo();
@@ -12108,7 +12331,7 @@ mod tests {
     /// A terminal drawn inside a 140×30 window, from column 1 and row 2.
     ///
     /// The area is what the mouse counts against, and the drawing is the only thing
-    /// that knows it, so a test that clicks a pane has to say where it was drawn.
+    /// that knows it. A test that clicks a pane has to say where it was drawn.
     fn drawn_terminal() -> App {
         let mut app = with_terminal();
         app.set_viewports(Viewports {
@@ -12140,7 +12363,7 @@ mod tests {
         ));
 
         // The press is also what enters copy mode, because a pointer has no key to
-        // press first, and the anchor is the cell it landed on.
+        // press first. The anchor is the cell it landed on.
         app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), 1, 2));
         assert_eq!(app.drag, Some(Drag::Terminal));
         assert_eq!(app.terminal.as_ref().expect("a pane").mode, PaneMode::Copy);
@@ -12478,7 +12701,7 @@ mod tests {
         assert!(app.terminal_picker);
 
         // The picker is the only way to a shell when every row belongs to somebody
-        // else, so it answers to `n` as well as to a row.
+        // else. It answers to `n` as well as to a row.
         assert_eq!(
             app.handle_key(key(KeyCode::Char('n'))),
             Some(Request::NewTerminal {
@@ -12657,7 +12880,7 @@ mod tests {
         app.apply(Update::TerminalData(b"abcdef\r\n".to_vec()));
         app.handle_key(key(KeyCode::F(2)));
         // Copy mode starts at the program's cursor, which is on the blank line the
-        // prompt waits on; `k` is the line that was printed.
+        // prompt waits on. `k` is the line that was printed.
         app.handle_key(key(KeyCode::Char('k')));
         app.handle_key(key(KeyCode::Char('v')));
         app.handle_key(key(KeyCode::Char('l')));
@@ -12799,7 +13022,7 @@ mod tests {
         );
         assert!(app.status.contains("11 matches"), "{}", app.status);
         // The newest match before where the cursor was reading. It is on the live
-        // screen, so the view does not move; the cursor goes to it.
+        // screen, so the view does not move. The cursor goes to it.
         let line = pane.history() + 8;
         assert_eq!(
             pane.reader.view.cursor.0, line,
@@ -12954,7 +13177,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('k')));
         assert_eq!(app.transcript.view.cursor.0, 48);
 
-        // Twelve lines up is past the top of a ten-line view: the view scrolls so
+        // Twelve lines up is past the top of a ten-line view. The view scrolls so
         // the cursor stays on screen, which is how one set of keys reaches 50.
         for _ in 0..12 {
             app.handle_key(key(KeyCode::Char('k')));
@@ -13264,7 +13487,7 @@ mod tests {
         assert_eq!(app.transcript.view.cursor, (48, 0), "line 48, one older");
         assert!(app.status.contains("match 10/11"), "{}", app.status);
 
-        // A match far up the transcript scrolls the view to it: "line 7" is only on
+        // A match far up the transcript scrolls the view to it. "line 7" is only on
         // line 7, which comes to the top of the view.
         app.handle_key(key(KeyCode::Char('/')));
         for character in "line 7".chars() {

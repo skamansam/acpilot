@@ -25,6 +25,11 @@ Neither touches your `config.toml`, `agents.toml`, or `lsp.toml`. That is why
     1.0.0.sha256           # sha256:<64 hex characters>
 ```
 
+`ACPILOT_HOME` replaces that data root, and the store moves with it: a portable
+install keeps its packs under `$ACPILOT_HOME/extensions`. The same variable moves
+the profiles, so the store and the `extensions.toml` files that approve its packs
+stay in one directory.
+
 Install is atomic and ordered, so nothing unverified is ever visible:
 
 ```mermaid

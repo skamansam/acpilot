@@ -100,24 +100,88 @@ a claim a reader should be able to look at. The black terminal gets a dark theme
 with a panel you can see. The cream one gets a light theme with the same window
 and the same hue families. Neither was chosen by hand.
 
-## Importing a TextMate theme
+## Importing a theme from another editor
 
 ```bash
 acpilot ext import-theme --from ~/Downloads/Dracula.tmTheme --id you.dracula \
   --activate work
+acpilot ext import-theme --from ~/Downloads/Night-Owl-color-theme.json --id you.night-owl
+acpilot ext import-theme --from ~/code/Night-Owl --id you.night-owl --activate work
+acpilot ext import-theme --from ~/.config/zed/themes/one.json --id you.one
+acpilot ext import-theme --from ~/.config/zed/themes --id you.zed --activate work
 ```
 
-The importer reads the plist (dict, array, string, number, no external entities).
-It maps the global background, foreground, caret, gutter and line highlight onto
-the interface tokens. It maps scope rules onto the syntax tokens. Everything the
-file does not define is inherited from the built-in with the same appearance, so
-a minimal theme still works.
+The command reads the format from the document, not from the file's name. A `<`
+opens a TextMate plist. A `{` is JSON: a document with a `themes` array is a Zed
+family, and any other object is a VS Code theme.
 
-It is honest about the edges. Eight-digit colours lose their alpha, and the
-importer says so. Unknown scopes are ignored. Any pair below WCAG AA is printed as
-a warning with both tokens and the ratio. The result is an ordinary extension:
-stored, checksummed, and blockable like any other. That is why the id must be
-namespaced, and why `acpilot.night-flight` itself cannot be replaced.
+A VS Code theme folder installs through the `package.json` it carries. Its
+`contributes.themes` names one or more JSON files. A package with one theme keeps
+the id the command was given. A package with several installs each under
+`<id>.<label>`, because one extension id cannot name two themes. The label becomes
+a lowercase id segment, so "Hangar Night" under `you.hangar` is
+`you.hangar.hangar-night`. A path that leaves the folder is refused before a file
+is opened. Two themes with the same label are refused before anything is written.
+A theme file the package does not declare is named in a warning, so an undeclared
+theme cannot look like one that failed to import.
+
+A folder without a `package.json` is a set of theme files. Every JSON and
+`.tmTheme` file under it imports by its own format. A folder with one file keeps
+the id the command was given. A folder with several installs each under
+`<id>.<file name>`, and a collision is refused before anything is written. Zed
+keeps its themes in `themes/*.json`, so pointing the command at that folder
+imports the whole set. A file that a theme in the folder names as its syntax
+document imports as part of that theme. A `.tmTheme` beside a JSON theme usually
+holds that theme's rules, not a theme of its own. Every other file the folder
+leaves alone is named in a warning.
+The warning shows the path relative to the folder, so a README beside the themes
+cannot read as a theme that failed. A hidden file or folder is neither read nor
+reported, which keeps `.git` out of the list.
+
+The TextMate reader handles the plist types (dict, array, string, number, and no
+external entities). It maps the global background, foreground, caret, gutter and
+line highlight onto the interface tokens. It maps scope rules onto the syntax
+tokens.
+
+A VS Code theme names its colours in the editor's own vocabulary. The importer
+reads `editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
+`sideBar.background`, `focusBorder`, `activityBarBadge.background`,
+`editorGroup.border` and the three `terminal.ansi*` status colours. Its
+`tokenColors` rules use the same scopes as TextMate, and a scope may be one
+string or an array of them. Its `type` decides light or dark. The reader accepts
+comments and trailing commas, because VS Code writes both.
+
+A theme read from a folder also has a `uiTheme` to go on. When the file has no
+`type` of its own, the package's `vs-dark`, `vs`, `hc` or `hc-light` decides which
+built-in the theme inherits from. The file's `type` wins when both are present,
+and a disagreement is printed as a warning. A `uiTheme` this importer does not
+know leaves the background to decide.
+
+A Zed file is a family: one document holds each variant, usually a dark one and a
+light one. Every variant installs. One variant keeps the id the command was given.
+Several install under `<id>.<name>`, so "One Dark" in `you.one` is
+`you.one.one-dark`. Each variant's `appearance` says light or dark. Its `style`
+table fills the interface tokens from `background`, `text`, `text.muted`,
+`panel.background`, `surface.background`, `border`, `accent`, `text.accent`,
+`success`, `warning` and `error`. Its `syntax` table maps Zed's own names onto
+the syntax tokens, and a name under a known prefix fills that token, so
+`punctuation.bracket` paints `punctuation`. A name the importer does not know is
+ignored. Zed writes eight-digit colours. An opaque `ff` alpha loses nothing, and
+a partial alpha is reported.
+
+Everything the file does not define is inherited from the built-in with the same
+appearance, so a minimal theme still works.
+
+It is honest about the edges. A partial alpha is dropped and reported. Unknown
+scopes are ignored. A `tokenColors` may name a file instead of listing the rules,
+and that file may name another the same way. Each file is read beside the one
+that named it, as a TextMate plist or as JSON, and its rules are mapped the same.
+A path that leaves the folder is refused, and a chain that loops is refused by
+name. A named file that is not there leaves the syntax inherited and comes back
+as a warning. Any pair below WCAG AA is printed as a warning with both tokens and
+the ratio. The result is an ordinary
+extension: stored, checksummed, and blockable like any other. That is why the id
+must be namespaced, and why `acpilot.night-flight` itself cannot be replaced.
 
 ## Switching, without a restart
 

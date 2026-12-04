@@ -3,7 +3,11 @@ title: Agents and ACP
 description: What the daemon speaks, what it expects, and what it refuses to guess.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Engine phase (P2)
+<span class="pill pill--flying">flying</span> &nbsp; Engine phase (P2)
+
+This page is for anyone who connects an agent to Acpilot, or wants to know what the
+daemon will refuse. It gives you the ACP exchange, the trust rules, the file and
+terminal callbacks, and the permission model.
 
 An **agent** is a program that can read your files, run commands, and write
 changes, driven over a protocol instead of a chat window. Acpilot's native
@@ -205,6 +209,6 @@ broker's audit log with the rule that made it.
 supervisor until their phases land. The diagram above is therefore still the
 target, not a full description of today's daemon.
 
-Model-backed agents arrive in the models phase (P4.5), on top of the same layer.
+Model-backed agents are built in the models phase (P4.5), on top of the same layer.
 They inherit whatever the engine phase (P2) gets right, or wrong, without a
 second implementation to blame.

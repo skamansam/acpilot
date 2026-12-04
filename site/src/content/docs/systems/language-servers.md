@@ -3,7 +3,11 @@ title: Language servers
 description: Owned by the daemon, so every cockpit shows the same diagnosis.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Language intelligence phase (P7)
+<span class="pill pill--boarding">boarding</span> &nbsp; Language intelligence phase (P7)
+
+This page is for anyone who wants references, diagnostics and formatting from a
+real language server. It gives you why the daemon owns the server, how the
+encoding is negotiated, and which routes and installers exist today.
 
 Language servers live in the daemon, not in the UI. That one decision is why a
 `rust-analyzer` indexing your SSH box can feed the TUI, the desktop app, and a

@@ -3,7 +3,11 @@ title: Configuration
 description: One cascade, per-key merging, and a command that tells you which file won.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Profiles phase (P4) &nbsp;·&nbsp; this shape may still change
+<span class="pill pill--flying">flying</span> &nbsp; Profiles phase (P4)
+
+This page is for anyone who needs to know where an Acpilot setting comes from. It
+gives you the cascade, the files that feed it, the environment variables, and the
+command that names the winning file.
 
 Configuration is layered. Every layer can override a single key rather than a
 whole file. The last word wins:
@@ -22,16 +26,16 @@ flowchart TD
 | Platform | Config | Data | Runtime |
 | --- | --- | --- | --- |
 | Linux | `~/.config/acpilot` | `~/.local/share/acpilot` | `$XDG_RUNTIME_DIR/acpilot/acpilot.sock` |
-| macOS | `~/Library/Application Support/acpilot` | same | `$TMPDIR/acpilot/acpilot.sock` when `XDG_RUNTIME_DIR` is unset |
+| macOS | `~/Library/Application Support/acpilot` | the same as config | `$TMPDIR/acpilot/acpilot.sock` when `XDG_RUNTIME_DIR` is unset |
 | Windows | `%APPDATA%\acpilot` | `%LOCALAPPDATA%\acpilot` | loopback `127.0.0.1:7777` today. `\\.\pipe\acpilot-$USER` is P10-5 |
 
 `ACPILOT_HOME` replaces both roots with one directory, and every file moves with it:
 profiles, the extension store under `extensions/`, and the daemon's state. A portable
 install therefore keeps the packs it installs inside the directory it owns.
 
-The runtime directory holds the socket, the spawn lock and the daemon's log. It is
-`0700` because the socket is `0600`. The filesystem, not a token, keeps another
-local user off the API.
+The runtime directory holds the socket, the spawn lock, the token and the daemon's
+log. It is `0700` because the socket is `0600`. The filesystem, not a token, keeps
+another local user off the API.
 
 `acpilotd --addr <host:port>` binds TCP instead. That is opt-in precisely because
 a port has no such boundary.
@@ -68,8 +72,9 @@ The TUI and the browser editor apply `wrap` and `rulers`. A `PATCH` to the
 preferences route writes only the fields it names into the profile's
 `profile.toml`.
 
-The daemon reads its own flags and `ACPILOT_ADDR` today. A `[daemon]` table in
-this file belongs to the profiles phase (P4) and is not read yet.
+The daemon reads its own flags, `ACPILOT_ADDR` and the `[daemon]` table: `addr`,
+`socket`, `workspace`, `profile`, `foreground`, `pidfile` and `cors`. Every field
+in that table is optional, and a flag still wins over the file.
 
 ### Themes
 
@@ -278,7 +283,7 @@ enabled = false                    # the default, and the recommendation
 bind = "127.0.0.1:7788"
 require_token = true
 profiles = ["work"]
-rate_limit_per_minute = 120
+rate_limit = 60                    # per driver, per minute. 0 disables it
 ```
 
 <Aside type="note" title="One socket, one identity list">

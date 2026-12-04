@@ -52,16 +52,19 @@ The pill on each entry is the same one the other pages use.
   `secret` exist today.
 - The rest is the command-line phase (P5).
 
-**Desktop and web** <span class="pill pill--hangar">hangar</span>
+**Desktop** <span class="pill pill--boarding">boarding</span>
 
-- The crates exist so the layout is real.
-- The desktop app opens a window with the shared theme tokens, a menu bar, and the
-  profile list. It also shows the integration stats bar (`F4` names each figure's
-  source) and About.
-- The desktop app's panes and editor are P10.
-- The daemon serves an embedded page carrying the theme's CSS variables. That page
-  lists a directory, opens a file and saves it with `if_match`, with a diff against
-  disk.
+- Desktop phase (P10). The app opens a window with the shared theme tokens, a menu
+  bar, and the profile list. It also shows the integration stats bar (`F4` names
+  each figure's source), source control (`F6`) and About.
+- Its panes and editor are P10-3. Owning sessions over its connection is P10-4.
+
+**Web** <span class="pill pill--flying">flying</span>
+
+- Web phase (P11), done. The daemon serves an embedded page carrying the theme's
+  CSS variables. That page lists a directory, opens a file and saves it with
+  `if_match`, with a diff against disk.
+- It streams a transcript, answers permissions and attaches terminals.
 
 ### The airframe
 
@@ -118,7 +121,7 @@ The pill on each entry is the same one the other pages use.
   will not load and `no grammar` when nothing claims the suffix. The desktop and web
   panes are P10 and P11.
 
-**Themes** <span class="pill pill--boarding">boarding</span>
+**Themes** <span class="pill pill--flying">flying</span>
 
 - The token schema and the two built-in themes are applied by every surface.
 - `theme` plus `theme_tui`/`theme_gui`/`theme_web` live in the settings cascade and
@@ -134,16 +137,17 @@ The pill on each entry is the same one the other pages use.
 **Panels** <span class="pill pill--boarding">boarding</span>
 
 - The TUI's window is an editor with a column either side. The Panels menu (`Alt-P`)
-  puts the **file manager**, the **outline**, the **references** list and the
-  **assistant** on the side a person wants.
+  puts the **file manager**, the **outline**, the **references** list, the
+  **project map** and the **assistant** on the side a person wants.
 - The outline lists the open buffer's definitions from the grammar it is highlighted
   with and re-reads them as the buffer is edited.
 - **References** (`Shift-F12`) lists the code uses of the identifier under the caret,
   from `GET /v1/files/references`. The parse tree keeps comments and strings out of
   the list, and `Enter` opens the file at the use.
-- Two more panels are designed and not built: a **project map** the agent writes under
-  `.acpilot/`, and a **wiki** of linked pages per subsystem. Their shape is in
-  [the TUI page](/acpilot/flight-deck/tui/#panels) and `TODO.md`.
+- The **project map** is read from `.acpilot/project-map.toml` through
+  `GET /v1/project/map`.
+- One more panel is designed and not built: a **wiki** of linked pages per subsystem.
+  Its shape is in [the TUI page](/acpilot/flight-deck/tui/#panels) and `TODO.md`.
 
 **Git diff and tree** <span class="pill pill--flying">flying</span>
 
@@ -181,7 +185,7 @@ The pill on each entry is the same one the other pages use.
 
 ### The engine
 
-**Agents, sessions, permissions** <span class="pill pill--boarding">boarding</span>
+**Agents, sessions, permissions** <span class="pill pill--flying">flying</span>
 
 - Engine phase (P2). It has a manifest registry and a supervisor (stderr ring,
   restart, tree kill).
@@ -196,8 +200,8 @@ The pill on each entry is the same one the other pages use.
   registry and ended with their session. A pane over each of those lets a client
   watch and type into the shell an agent opened.
 - Every session appends its events and permission decisions to `session.jsonl` under
-  the data directory, so a conversation outlives the process. No route reads a stored
-  one back yet.
+  the data directory, so a conversation outlives the process. A stored conversation
+  replays its transcript and then ends. It is not resumed.
 
 **Local models (LM Studio)** <span class="pill pill--boarding">boarding</span>
 
@@ -238,7 +242,7 @@ The pill on each entry is the same one the other pages use.
   with every visible skill ticked. A recipe agent is not offered the picker, because
   it resolves skills from its recipe.
 
-**Remote drivers over ACP** <span class="pill pill--hangar">hangar</span>
+**Remote drivers over ACP** <span class="pill pill--boarding">boarding</span>
 
 - Models phase (P4.5-10). The **local** transport is served: `acpilotd --acp` answers
   ACP over stdin/stdout for one profile.
@@ -279,13 +283,16 @@ The pill on each entry is the same one the other pages use.
 
 ### The ground crew
 
-**Language servers** <span class="pill pill--hangar">hangar</span>
+**Language servers** <span class="pill pill--boarding">boarding</span>
 
-- Language intelligence phase (P7).
+- Language intelligence phase (P7). References, diagnostics and formatting come
+  from a real server. `GET /v1/lsp/servers` reports each row, and a pack's server
+  can be trust-pinned. The catalog installer is published.
+- Requiring a pin before a server's first use (P7-12) remains.
 
-**Profiles** <span class="pill pill--hangar">hangar</span>
+**Profiles** <span class="pill pill--flying">flying</span>
 
-- Profiles phase (P4).
+- Profiles phase (P4), done.
 
 **SSH and WSL hosts** <span class="pill pill--hangar">hangar</span>
 
@@ -301,13 +308,13 @@ The pill on each entry is the same one the other pages use.
 | Service phase (P3) | Daemon API: SSE, files, terminals, SQLite | **done**. It has the routes `docs/api.md` freezes, the tower layers, and `--token` on a TCP listener. Sessions have an SSE transcript and replay. The files API has read/list/write/remove/mkdir, ETags and traversal guards. Terminals have an attach socket. SQLite history has retention, hosts are supported, and remote workspaces are reached through `acpilotd-helper`. Files, hidden rows and git letters are all asked of the host the code is on. Language servers run on the host too, through the same helper (P7-11). The browser half is P11-5 |
 | Profiles phase (P4) | Profiles and preferences | **done**. The six-layer settings cascade (defaults, global, inherited profile files, workspace, `ACPILOT_*`, flags) ships with origin tracking, `acpilot config explain`, per-profile secrets, state and preferences |
 | Models phase (P4.5) | Local models: LM Studio, the model lab, promotion, ACP bridge for remote drivers | in progress. Providers, discovery, recipes, prompt assembly, the agent, the run log, the model API, promotion and the bridge's local stdio transport are done. The bridge's remote half and integration stats remain |
-| Mod shop phase (P4.6) | Extensions: declarative packs (themes, presets, grammars), signed index, per-profile activation | store, activation and wasm grammar loading done |
+| Mod shop phase (P4.6) | Extensions: declarative packs (themes, presets, grammars), signed index, per-profile activation | store, activation, theme import and wasm grammar loading done |
 | Command line phase (P5) | CLI: full API coverage | |
 | Editor phase (P6) | TUI: an editor you could use daily | in progress. The client half and the text model work. The panes that draw and edit a buffer remain |
-| Language intelligence phase (P7) | Language servers | in progress. References and diagnostics come from a real server (detected on `PATH`, one per language and root, stopped when idle). A server can start on an SSH or WSL host through `acpilotd-helper` (P7-11). Trust pins (P7-12), the TUI's problems panel (P7-14), definition/hover and agents reading diagnostics remain |
+| Language intelligence phase (P7) | Language servers | in progress. References and diagnostics come from a real server (detected on `PATH`, one per language and root, stopped when idle). A server can start on an SSH or WSL host through `acpilotd-helper` (P7-11). Requiring a pin before a server's first use (P7-12), the TUI's problems panel (P7-14), definition/hover and agents reading diagnostics remain |
 | Remote hosts phase (P8) | SSH hosts | in progress. The helper installs itself on a host. A remote workspace's tree gets git letters and hidden rows, and its terminals run there (P3-9, P8-6). SSH hosts, remote agents, polling watch and the `sshd` fixture remain |
 | Windows phase (P9) | Windows + WSL | |
-| Desktop phase (P10) | Desktop app (gpui) | framework decided and measured (the design phase's P0-3 benchmark, gpui 0.2.2). The shell itself starts here |
+| Desktop phase (P10) | Desktop app (gpui) | in progress. The window, menu bar, stats bar and source control ship. Panes and the editor (P10-3) and session ownership (P10-4) remain |
 | Web phase (P11) | Web UI + `acpilot serve` | **done**. Every P11 ticket is closed. The daemon serves the page, and the browser panels read the same routes as the other surfaces |
 | Release phase (P12) | Packaging, docs, v0.1 | |
 

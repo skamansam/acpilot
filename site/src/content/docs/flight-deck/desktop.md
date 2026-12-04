@@ -3,7 +3,11 @@ title: Desktop
 description: The native app, on gpui, with an escape hatch already documented.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Desktop phase (P10)
+<span class="pill pill--boarding">boarding</span> &nbsp; Desktop phase (P10)
+
+This page is for anyone who runs the Acpilot desktop app, or wants to know why it
+is built on gpui. It gives you the framework decision, the build commands, and
+what the window does today.
 
 The desktop app is the second cockpit, not the only one. It talks to the same
 daemon as the TUI. A session started in the terminal therefore opens here,

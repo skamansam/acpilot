@@ -33,7 +33,9 @@ The daemon serves the page at both, so a refresh or a link sent to a colleague
 lands on the same view. The profile segment comes from `GET /v1/health`, which
 names the directory the daemon started with. Every request carries that profile as
 `X-Acpilot-Profile`, including the streams, because an SSE subscription binds its
-profile at connect. The picker is filled from `GET /v1/profiles`. Choosing a
+profile at connect. The picker is filled from `GET /v1/profiles`.
+
+Choosing a
 profile calls `POST /v1/profiles/{id}/activate`, moves the address, re-reads the
 page for the new identity and reconnects the palette stream. That stream binds at
 connect and cannot carry the header. A daemon that serves one profile disables
@@ -57,7 +59,9 @@ open paths and their unsaved buffers survive a reload. A restored draft is dirty
 It is saved against the version it was typed over. A file changed while the page
 was closed therefore refuses the save instead of being replaced unseen. A tab
 whose file is gone keeps its draft as a file to create. A draft too large for the
-browser's store is dropped with the paths still remembered. **New file** takes a
+browser's store is dropped with the paths still remembered.
+
+**New file** takes a
 path and opens an empty buffer. Its first **Save** sends `PUT /v1/files` without
 `if_match`. The daemon reads that as a create and refuses with `409` if something
 already exists there. Closing a tab with unsaved text asks first.
@@ -95,7 +99,9 @@ WebSocket bridge. The completions in a tab therefore match the TUI's, including
 for a server running on the SSH host.
 </Aside>
 
-## AuthThe unix socket needs no token. Its access control is the filesystem. Anything on
+## Auth
+
+The unix socket needs no token. Its access control is the filesystem. Anything on
 TCP, loopback included, needs a credential. Until `acpilot auth init` creates the
 local account, that is the bootstrap token: a random value in a `0600` file beside
 the socket, compared in constant time. Afterward it is the JWT from
@@ -122,10 +128,14 @@ out from naming the daemon.
 
 The Svelte app exists and is what ships, editor included. It reads and writes a
 file through the daemon's files routes and diffs the buffer against the version
-on disk. `web/` is Svelte 5 + Vite + TypeScript. `npm run build` emits **one HTML
+on disk.
+
+`web/` is Svelte 5 + Vite + TypeScript. `npm run build` emits **one HTML
 file** into `crates/acpilot-web/assets/`, with its script and stylesheet inlined.
 `acpilotd` serves that at `/` and at `/app`, the spelling existing links and the
-page's own subpaths use. The built file is committed, so building the daemon
+page's own subpaths use.
+
+The built file is committed, so building the daemon
 needs no Node. CI rebuilds it and fails if the committed page drifted from its
 source.
 
@@ -134,7 +144,9 @@ and the transcript's folding. `npm run test:live` runs against a spawned daemon
 and covers the palette stream. `npm run test:e2e` uses Playwright and Chromium for
 what only a layout engine can settle. That covers a keystroke reaching CodeMirror,
 the diff, and a save carrying `if_match`. It also covers a permission card whose
-Allow click writes the file. `cargo xtask web-check` runs all three, so CI's web
+Allow click writes the file.
+
+`cargo xtask web-check` runs all three, so CI's web
 job does too.
 
 The page asks for the daemon's token, then shows what that token can see. It shows
@@ -145,18 +157,25 @@ That is the same question the terminal's `F4` asks. **About** names the running
 build and the licence. **Quit** tries to close the tab and says so when the
 browser refuses.
 
-**Terminals** is the one interactive pane so far. The section lists every pane
+### Terminals
+
+The one interactive pane so far. The section lists every pane
 `GET /v1/terminals` returns: the open session's, and the ones no session owns,
 including a shell in another workspace on another host. Each says where it runs.
+
 **Attach** draws the chosen one with xterm.js over
 `WS /v1/terminals/{id}/attach`. The fit addon sizes the cells, and the WebGL
 renderer falls back to xterm's own when a context is refused. A pane is a view,
 not an owner. Detaching or closing the tab leaves the program running. A dropped
 socket reattaches with backoff and replays the screen. An exit notice is the only
-close that ends the view. Copy and paste are `Ctrl-Shift-C` and `Ctrl-Shift-V`,
+close that ends the view.
+
+Copy and paste are `Ctrl-Shift-C` and `Ctrl-Shift-V`,
 so `Ctrl-C` stays the interrupt a shell expects.
 
-**Sessions** is the view a turn happens in. **Open** on a row streams that
+### Sessions
+
+The view a turn happens in. **Open** on a row streams that
 session's transcript from `GET /v1/sessions/{id}/events` and draws messages, tool
 calls and notices. The agent's markdown is rendered: headings, fences, lists,
 inline code and `http(s)` links, all as text nodes. An agent therefore cannot
@@ -167,19 +186,27 @@ and comes back if the daemon refuses. The pending list, not the page, is the
 record of what is still a question. **Cancel turn** asks the daemon
 to stop the turn in flight and says whether there was one to stop.
 
+### Streams
+
 Neither stream can use `EventSource`. Both need `Authorization`, and
 `EventSource` sets no headers. The page reads the same frames from a `fetch` body
 and reconnects with `after=<last sequence>`, so the token stays a header rather
 than a query string. A clean end is not retried, because that is a stored
 conversation finishing its replay. A dropped connection is retried with a
-backoff. A `resync` means the ring no longer holds what was missed. The page then
+backoff.
+
+A `resync` means the ring no longer holds what was missed. The page then
 drops the transcript and replays it from sequence 0. The store is the record, and
 a full replay is the only way to recover frames the ring let go.
+
+### Starting a session
 
 The page starts sessions too. **Start a session** picks from `GET /v1/agents` and
 posts `workspace_id: ""`, which the daemon reads as its own workspace. The prompt
 box posts a turn with a per-press idempotency key, so a retried request cannot
-start a second run. A write's permission card draws the daemon's `detail` as a
+start a second run.
+
+A write's permission card draws the daemon's `detail` as a
 unified diff, hunks included. A table in the agent's markdown is drawn as a table.
 An image is its alt text, linked, and never downloaded, because a downloaded
 picture is a read receipt. The transcript keeps the newest 200 turns in the DOM and offers
@@ -187,35 +214,51 @@ the rest behind **Show earlier turns**. The status badge beside a session's titl
 is only as fresh as the list load. The stream updates the transcript, not that
 row.
 
-The socket is the one request in the product a browser cannot give an
+### The socket
+
+It is the one request in the product a browser cannot give an
 `Authorization` header to. The token therefore travels as the `acpilot.v1`
 subprotocol: `new WebSocket(url, ["acpilot.v1", token])`. The daemon answers with
 the protocol name, never the token. That is still a header rather than a query
 string. The secret stays out of the daemon's log, the browser's history and any
-`Referer`. The shell is served without a token like `/docs`, because a browser
+`Referer`.
+
+The shell is served without a token like `/docs`, because a browser
 cannot attach a header to a typed address and the page holds no data. Every API
 call behind it is still guarded.
 
-The page's colours come from the same theme extension the terminal and the window
+### Palette
+
+The colours come from the same theme extension the terminal and the window
 read. `/` (and `/app`) inlines the web theme's palette into its `:root`. The page
 then listens on `GET /app/palette/events`. Saving a theme anywhere (the TUI, the
 desktop app, another tab) therefore repaints an open page instead of waiting for
-a reload. That stream is one of the unauthenticated routes, alongside `/`, `/app`
+a reload.
+
+That stream is one of the unauthenticated routes, alongside `/`, `/app`
 and `/docs`.
 
-The bar's rows are measured by the daemon, not by the page. `GET /app/stats`
+### The stats bar
+
+The rows are measured by the daemon, not by the page. `GET /app/stats`
 answers the same rows `acpilot-stats` builds for the terminal and the desktop app,
 already reduced to a fill and a sentence. A browser cannot link a Rust crate. A
 second implementation of the denominator rules in TypeScript would drift the first
-time a rule changes. That route is under `/app` because it is a rendering of the
+time a rule changes.
+
+That route is under `/app` because it is a rendering of the
 contract rather than part of it, and it needs the token. An agent roster is not
-the page's own business. A browser cannot put an `Authorization` header on an
+the page's own business.
+
+A browser cannot put an `Authorization` header on an
 `EventSource`. The obvious alternative is the token in the stream's query
 string. That puts a secret in the daemon's log, the browser's history and any
 `Referer`. The route is safe to leave open because the frame carries exactly the
 variables the page had. It carries no session, no file, and nothing a token would
 protect. If that
 ever stops being true, the route needs a token, not a wider exception.
+
+### Tests
 
 Tests hold that page to account. `npm test` mounts the shell in a headless DOM
 against a fake stream, which is the page's own logic. It also pins the terminal's
@@ -224,7 +267,9 @@ and what a sessionless row says. They also require the token to be a protocol an
 never a URL. A dropped socket must reattach, while a close or an exit must not. `npm run test:live` builds a real
 daemon, opens the page against it, saves `theme_web` in a temporary settings file,
 and asserts the already-open page repainted. That is a socket, a watcher and a
-stream, with the browser as the only stand-in. On the daemon side,
+stream, with the browser as the only stand-in.
+
+On the daemon side,
 `crates/acpilotd/tests/terminal_attach.rs` performs the browser's exact handshake
 against a real listener and the real auth layer. CI runs all of it in the `web`
 and `check` jobs, so the repaint and the attach are gates rather than

@@ -1,18 +1,46 @@
 ---
 title: Installation
-description: Build Acpilot from source today. Packages arrive with v0.1.
+description: Install a release with the shell, PowerShell or Homebrew installer, or build from source.
 ---
 
 <span class="pill pill--boarding">boarding</span>
 
-There are no installers yet. Everything below builds from source. That is the
-honest instruction while the aircraft is still in the hangar.
+## Install a release
 
-<Aside type="caution" title="No packages, no apologies">
-`brew install acpilot` does not exist. Neither does the MSI, the `.deb`, or the
-AppImage. They arrive in the release phase (P12), after there is something worth
-packaging.
-</Aside>
+Releases are on GitHub. Each program has its own archive and installer: `acpilot`
+is the client, `acpilotd` is the daemon, and `acpilot-gui` is the desktop app. The
+client and the daemon go in the same directory, because the client looks for the
+daemon beside its own executable rather than on `PATH`. Installing one without the
+other gives you a client with nothing to talk to.
+
+```bash
+# Linux and macOS
+curl --proto '=https' --tlsv1.2 -LsSf \
+  https://github.com/skamansam/acpilot/releases/latest/download/acpilot-cli-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf \
+  https://github.com/skamansam/acpilot/releases/latest/download/acpilotd-installer.sh | sh
+```
+
+```powershell
+# Windows, in PowerShell
+irm https://github.com/skamansam/acpilot/releases/latest/download/acpilot-cli-installer.ps1 | iex
+irm https://github.com/skamansam/acpilot/releases/latest/download/acpilotd-installer.ps1 | iex
+```
+
+```bash
+# Homebrew, macOS and Linux
+brew install skamansam/tap/acpilot-cli skamansam/tap/acpilotd
+```
+
+Every installer compares the download with the digest the release publishes and
+stops before unpacking an archive that does not match. It also writes
+`install.json`, the marker `acpilot update` reads:
+`$XDG_DATA_HOME/acpilot/install.json` (else `~/.local/share/acpilot`) on Linux and
+macOS, and `%LOCALAPPDATA%\acpilot\install.json` on Windows. A copy with no marker
+is never replaced by `acpilot update`. The Homebrew formula writes its own marker.
+
+The MSI, the `.deb` and the AppImage do not exist yet. Those distributions are
+still to come. The three installers above are what a release ships.
 
 ## Requirements
 
@@ -127,10 +155,14 @@ did not tell me what to do" should sound like to a script.
 
 ## Uninstall
 
+Remove the programs and the marker they wrote, so `acpilot update` does not report
+an installation that is gone:
+
 ```bash
-rm -rf acpilot          # there is no installer, so there is nothing to uninstall
+rm -f "$HOME/.cargo/bin/acpilot" "$HOME/.cargo/bin/acpilotd"   # $CARGO_HOME/bin when set
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/acpilot"
 ```
 
-If that felt too easy, it is because nothing wrote outside its own directory.
-When the daemon starts keeping state, this section gets real
-instructions and a `--purge` flag.
+On Windows the programs are in `%CARGO_HOME%\bin` (else `%USERPROFILE%\.cargo\bin`)
+and the marker is `%LOCALAPPDATA%\acpilot\install.json`. A Homebrew copy is
+`brew uninstall acpilot-cli acpilotd`.

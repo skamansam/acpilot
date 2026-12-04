@@ -37,7 +37,12 @@ installations that matter.
 | `<directory of the running executable>/install.json` | tarball, AppImage, `cargo install`, the Homebrew keg |
 | `/usr/local/share/acpilot/install.json` | a package installed under `/usr/local` |
 | `/usr/share/acpilot/install.json` | a system package |
-| `$XDG_DATA_HOME/acpilot/install.json` (else `~/.local/share/acpilot`) | the shell and PowerShell installers |
+| `$XDG_DATA_HOME/acpilot/install.json` (else `~/.local/share/acpilot`) | the shell installer |
+| `%LOCALAPPDATA%\acpilot\install.json` | the PowerShell installer |
+
+The shared prefixes in the second and third rows are unix paths. On Windows only
+the first and last rows exist, and the last one is where the PowerShell installer
+writes its marker.
 
 Two markers is two installations disagreeing about one binary, so they are never
 merged. Picking the more permissive one is how a program edits a file that a

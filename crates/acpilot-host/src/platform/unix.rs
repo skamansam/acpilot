@@ -21,7 +21,7 @@ pub(crate) fn spawn_pty(command: &ExecCommand, size: Size) -> Result<Pty, HostEr
 ///
 /// A daemon spawned by a TUI has to outlive the terminal that started it. The
 /// terminal's hang-up signal and its Ctrl-C both go to the foreground process
-/// group, and a child in the caller's group receives them: the daemon would die
+/// group. A child in the caller's group receives them: the daemon would die
 /// with the window that had just closed. `process_group(0)` puts it in a new
 /// group whose leader is the child, which is what `setsid` buys without `unsafe`
 /// and without re-executing through a shell.
@@ -31,16 +31,40 @@ pub(crate) fn detach(command: &mut std::process::Command) {
     command.process_group(0);
 }
 
+/// The places ADR 0010's marker may sit, beyond the program's own directory.
+///
+/// The shared prefixes are where a system package writes its marker. The per-user
+/// state is `$XDG_DATA_HOME/acpilot`, else `~/.local/share/acpilot`, which is where the
+/// shell installer leaves one. Both answers travel together because they are one
+/// platform's list. The reader must not name a path that is wrong for the machine it
+/// runs on.
+pub(crate) fn marker_roots() -> (Vec<std::path::PathBuf>, Option<std::path::PathBuf>) {
+    let shared = vec![
+        std::path::PathBuf::from("/usr/local/share/acpilot"),
+        std::path::PathBuf::from("/usr/share/acpilot"),
+    ];
+    let state = if let Some(data) = std::env::var_os("XDG_DATA_HOME") {
+        Some(std::path::PathBuf::from(data).join("acpilot"))
+    } else {
+        std::env::var_os("HOME").map(|home| {
+            std::path::PathBuf::from(home)
+                .join(".local/share")
+                .join("acpilot")
+        })
+    };
+    (shared, state)
+}
+
 /// Make `path` readable only by its owner (`0700`).
 ///
 /// The daemon's runtime directory holds a socket, a token and a log. On POSIX the
-/// filesystem is the access control for all three, so the directory's mode is
+/// filesystem is the access control for all three. The directory's mode is
 /// part of the security story rather than tidiness (ADR 0004 §3).
 /// Give a file the permission bits a program needs to be run.
 ///
-/// Set rather than added (`+x`): a replacement that inherited whatever mode the
-/// download happened to have would carry a setuid bit into place if it ever had one,
-/// and a binary the user may run needs nothing else here.
+/// Set rather than added (`+x`). A replacement that inherited whatever mode the
+/// download happened to have would carry a setuid bit into place if it ever had one.
+/// A binary the user may run needs nothing else here.
 pub fn make_executable(path: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut permissions = std::fs::metadata(path)?.permissions();
@@ -59,9 +83,9 @@ pub(crate) fn private_file(path: &std::path::Path) -> std::io::Result<()> {
 
 /// The unix socket a daemon binds and a client probes when nobody said.
 ///
-/// In the runtime directory, so it lives as long as the login session does. A
-/// filesystem path rather than a URL because on this platform the filesystem is
-/// the access control: another user cannot open the socket at all (ADR 0004 §3).
+/// In the runtime directory. It lives as long as the login session does. A
+/// filesystem path rather than a URL, because on this platform the filesystem is
+/// the access control. Another user cannot open the socket at all (ADR 0004 §3).
 pub(crate) fn default_endpoint() -> String {
     crate::runtime_dir()
         .join("acpilot.sock")
@@ -71,7 +95,7 @@ pub(crate) fn default_endpoint() -> String {
 
 /// The user's shell, or `sh` when `$SHELL` says nothing useful.
 ///
-/// `$SHELL` is what a login session would have given; falling back to `sh`
+/// `$SHELL` is what a login session would have given. Falling back to `sh`
 /// rather than to a hard-coded `/bin/bash` keeps working on systems whose shell
 /// lives somewhere else. An empty value counts as unset — `env` can export one.
 pub(crate) fn default_shell() -> String {

@@ -6,7 +6,7 @@
 //! ones a package manager owns, and a binary cannot tell that from its own directory.
 //!
 //! Nothing here decides whether an update happens. It decides *who is asked*: a package
-//! manager's files are the package manager's, so the answer there is a command; a tarball
+//! manager's files are the package manager's, so the answer there is a command. A tarball
 //! or a `cargo install` is somebody's own copy, so the answer is bytes to download.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ pub const MARKER: &str = "install.json";
 /// Who may replace the binary an installation put here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Replaces {
-    /// A package manager owns the files; it is asked, not bypassed.
+    /// A package manager owns the files. It is asked, not bypassed.
     #[serde(rename = "package-manager")]
     PackageManager,
     /// The running user may download a release and replace the binary in place.
@@ -49,7 +49,7 @@ impl Install {
 
     /// The command that reconciles a version, for the methods somebody else owns.
     ///
-    /// `None` means the installation is the program's own to replace; a command for an
+    /// `None` means the installation is the program's own to replace. A command for an
     /// unknown method would be a guess about somebody else's filesystem.
     #[must_use]
     pub fn update_command(&self) -> Option<&'static str> {
@@ -79,9 +79,9 @@ pub fn replaces(method: &str) -> Replaces {
 
 /// The installation `exe` came from, if it left a marker where this looks.
 ///
-/// Order matters and is the ADR's: beside the program first (a tarball, an AppImage, a
+/// Order matters and is the ADR's. Beside the program first (a tarball, an AppImage, a
 /// `cargo install`), then the shared prefixes a system package uses, then per-user state.
-/// The first marker wins; two markers is two installations disagreeing about one binary,
+/// The first marker wins. Two markers is two installations disagreeing about one binary,
 /// and merging them is how a daemon edits a file `dpkg` will overwrite on the next
 /// upgrade.
 #[must_use]
@@ -92,7 +92,7 @@ pub fn install_of(exe: &Path) -> Option<Install> {
 /// The same, with the file the answer came from.
 ///
 /// An update has to write the version it installed back into the marker that decided
-/// it might: that file, and not a second one beside the program, is the installation
+/// it might: that file. Not a second one beside the program, is the installation
 /// this copy already has.
 #[must_use]
 pub fn install_at(exe: &Path) -> Option<(PathBuf, Install)> {
@@ -103,8 +103,8 @@ pub fn install_at(exe: &Path) -> Option<(PathBuf, Install)> {
 ///
 /// A test binary sits in `target/debug/deps/`, but the machine under it may hold
 /// an installation of acpilot in `/usr/share` or the user's data directory. The
-/// production search is right to find that — a shell installer puts the marker
-/// there and the binary elsewhere — and a test that means "this path has no
+/// production search is right to find that. A shell installer puts the marker
+/// there and the binary elsewhere. A test that means "this path has no
 /// installation" has to be able to say so without lying about the machine.
 #[must_use]
 pub fn install_at_with(exe: &Path, roots: &Roots) -> Option<(PathBuf, Install)> {
@@ -116,7 +116,7 @@ pub fn install_at_with(exe: &Path, roots: &Roots) -> Option<(PathBuf, Install)> 
 /// The places an installation may have left a marker, beyond the program itself.
 ///
 /// Separated from [`markers`] so the machine-wide answer and the answer about one
-/// directory are two questions. [`Roots::system`] is ADR 0010's list;
+/// directory are two questions. [`Roots::system`] is ADR 0010's list.
 /// [`Roots::beside`] is what a test or an embedded caller means when it asks about
 /// a binary it just wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -129,15 +129,16 @@ pub struct Roots {
 
 impl Roots {
     /// The machine-wide places ADR 0010 names.
+    ///
+    /// The list is the platform's, not this file's. The shared prefixes are a unix
+    /// answer. The per-user state directory is `$XDG_DATA_HOME/acpilot` there and
+    /// `%LOCALAPPDATA%\acpilot` on Windows, because that is where each installer
+    /// writes. A unix path read on Windows would be a path on the current drive that
+    /// nobody wrote, and the marker would be missed.
     #[must_use]
     pub fn system() -> Self {
-        Self {
-            shared: vec![
-                PathBuf::from("/usr/local/share/acpilot"),
-                PathBuf::from("/usr/share/acpilot"),
-            ],
-            state: user_state(),
-        }
+        let (shared, state) = crate::platform::marker_roots();
+        Self { shared, state }
     }
 
     /// Only the directory the program is in.
@@ -168,18 +169,10 @@ pub fn markers_with(exe: &Path, roots: &Roots) -> Vec<PathBuf> {
     places
 }
 
-/// `$XDG_DATA_HOME/acpilot`, else `~/.local/share/acpilot`.
-fn user_state() -> Option<PathBuf> {
-    if let Some(data) = std::env::var_os("XDG_DATA_HOME") {
-        return Some(PathBuf::from(data).join("acpilot"));
-    }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share").join("acpilot"))
-}
-
 /// One marker, or nothing when it is absent or does not parse.
 ///
 /// A broken marker is not an error to report at startup: the answer it would have given
-/// is "unknown", and that is the answer its absence gives too.
+/// is "unknown". That is the answer its absence gives too.
 fn read(path: PathBuf) -> Option<Install> {
     let bytes = std::fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()

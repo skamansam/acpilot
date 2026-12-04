@@ -3,7 +3,7 @@ title: Agent manifest
 description: The file that tells Acpilot what an agent is and how to start it.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Engine phase (P2) &nbsp;·&nbsp; provisional until it ships
+<span class="pill pill--flying">flying</span> &nbsp; Engine phase (P2)
 
 Each profile declares its agents in `agents.toml`. The manifest is data, not
 code. Adding an agent should never require a rebuild.

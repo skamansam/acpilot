@@ -3,7 +3,7 @@ title: The mod shop
 description: Extensions for themes, presets, grammars, and snippets — installed once, approved per profile.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Mod shop phase (P4.6)
+<span class="pill pill--flying">flying</span> &nbsp; Mod shop phase (P4.6)
 
 An **extension** is a modification approved for one airframe at a time. It is a
 directory with a manifest and some assets. Those assets can be a theme, a set of
@@ -117,5 +117,5 @@ Installing is a checksummed, atomic store. A version whose bytes change is
 `Blocked` and invisible to every loader. Activation is a per-profile list with
 three layers of precedence. `acpilot ext why` names the winner and everything it
 overrode. The [marketplace](marketplace/) is a curated list of repositories in
-this repository, changed by pull request. The signed index and download URLs are
-task P4.6-4.
+this repository, changed by pull request. The signed index and download URLs ship:
+a listing must match its signature in `index.json` before it is used.

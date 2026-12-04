@@ -349,7 +349,7 @@ base? Did a merge drop a side? Is a commit's patch already upstream?
   its settings kept off GitHub. Those flags are visible only in its dashboard.
 - One check is required to merge: **`required checks`**, the job at the bottom of
   `.github/workflows/ci.yml`. It needs `check`, `web`, `gui`, `probes`,
-  `frame-budget`, `resources`, `deny`, `docs`, `history` and `ste`, and it passes
+  `frame-budget`, `resources`, `deny`, `docs`, `history`, `ste` and `facts`, and it passes
   only when all of them pass. `ste` lints the documentation a pull request touches,
   as `.md`, `.mdx` and `.txt` files. Source comments stay with the local hook until
   their debt reaches zero. The ruleset below therefore points
@@ -635,12 +635,21 @@ Diátaxis. Use the `documentation-writer` skill for every page you write or resh
 Start a new page from `site/src/content/docs/_template.md`. Astro ignores a file
 whose name starts with `_`, so it is a skeleton rather than a route.
 
+`scripts/docs-facts.py` is the mechanical half of two rules. It compares the pill
+on each page's opening line with the boxes in `TODO.md` for the phase or ticket
+that line names. It also compares the API page's `Today`, `Planned` and remote
+driver lists with the routes `crates/acpilotd` registers. CI's `facts` job and
+`cargo xtask check` both run it.
+
 A page is ready when every line here is true:
 
 - [ ] It names one quadrant and one reader, and the first paragraph says what the
       page gives them.
 - [ ] The frontmatter `description` is one sentence and true to the page.
-- [ ] The status pill matches `status.md`.
+- [ ] The status pill matches `status.md`, and `python3 scripts/docs-facts.py`
+      accepts the page's opening pill.
+- [ ] Every route the page lists is registered by the daemon, or the page says it
+      is planned. `scripts/docs-facts.py` checks the API page's lists.
 - [ ] Every command is in a fenced block with its output, and none is a
       placeholder.
 - [ ] A reference page has no narrative between the facts.

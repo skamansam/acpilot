@@ -3,14 +3,14 @@ title: Remote control
 description: A remote driver — Devin, a CI job, another editor — can fly sessions here. It cannot sign for them.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Models phase (P4.5-10)
+<span class="pill pill--flying">flying</span> &nbsp; Models phase (P4.5-10)
 
 <Aside type="note" title="Status">
 Both transports are built. `acpilotd --acp` serves ACP over stdin/stdout for one profile.
 a pairing code and a driver token open the HTTP listener for a driver that is not in this
 process. The remote half serves `POST /acp` (JSON-RPC), `GET /acp/events` (notifications) and
 `POST /pair`, with the cockpit's pairing and revocation routes on the daemon's own listener.
-There are no `acpilot acp ...` verbs yet: pairing and revocation are the HTTP routes.
+`acpilot acp pair|bridge|drivers|revoke` wrap the cockpit's routes.
 </Aside>
 
 Acpilot is usually the ACP **client**. It spawns agents and answers their
@@ -134,9 +134,9 @@ find later. That is why the grant is a separate decision at pairing time.
 - The driver row: name, the client name and version from `initialize`, granted
   scopes, session and prompt counts, and last seen. `GET /v1/acp/drivers` is the
   connection panel's data, revoked rows included.
-- Which driver opened a session, so another driver cannot drive it. The store's
-  session and audit rows do not carry the driver id yet. That is on P4.5-10's open
-  list rather than implied by a column nobody writes.
+- Which driver opened a session and which driver answered a grant, so another
+  driver cannot drive it and the transcript says who asked. The store's migration
+  4 writes both columns.
 - `POST /v1/acp/drivers/{id}/revoke` clears the hash and keeps the row.
 
 <Aside type="caution" title="A remote driver is a person-shaped thing">

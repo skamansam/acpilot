@@ -417,6 +417,18 @@ jobs:
       - name: Lint the documentation the change touches
         run: scripts/ste-check.sh --docs "origin/${{ github.base_ref || 'main' }}"
 
+  # The site's phase pills and route lists are claims about `TODO.md` and the
+  # daemon's router, and nothing compiles them. A page that says `flying` for a
+  # phase with open tickets breaks a promise. So does a route in "Planned"
+  # after it shipped. `cargo xtask check` runs the same script.
+  facts:
+    name: docs match the plan and the routes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Phase pills and route lists
+        run: python3 scripts/docs-facts.py
+
   # CONTRIBUTING's "Git history" rules, checked. Each rule describes a state this
   # repository reached. One merge kept one side's tree, so `main`'s work counted as
   # merged and then vanished. Another pull request could not merge at all. Both are
@@ -610,7 +622,7 @@ jobs:
   # assertion.
   required:
     name: required checks
-    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase]
+    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
     # `always()` also fired inside a cancelled run, where every dependency reports
     # `cancelled`. `!cancelled()` runs the job after a dependency fails, which is
     # the case it exists for. It stays out of a cancelled run, where it has nothing
@@ -632,6 +644,7 @@ jobs:
             history=${{ needs.history.result }}
             ste=${{ needs.ste.result }}
             phase=${{ needs.phase.result }}
+            facts=${{ needs.facts.result }}
         run: |
           set -euo pipefail
           failed=""
@@ -655,7 +668,7 @@ jobs:
   # bodies in step. They are the same check because they serve the same gate.
   required-branch:
     name: required checks (branch)
-    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase]
+    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
@@ -673,6 +686,7 @@ jobs:
             history=${{ needs.history.result }}
             ste=${{ needs.ste.result }}
             phase=${{ needs.phase.result }}
+            facts=${{ needs.facts.result }}
         run: |
           set -euo pipefail
           failed=""

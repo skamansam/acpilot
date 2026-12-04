@@ -3,7 +3,7 @@ title: Secrets
 description: Keys live in the OS keyring, scoped to a profile, and never cross the API.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Profiles phase (P4)
+<span class="pill pill--flying">flying</span> &nbsp; Profiles phase (P4)
 
 Agent credentials are the most dangerous data this product touches. Three rules
 govern them.

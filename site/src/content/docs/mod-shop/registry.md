@@ -3,7 +3,7 @@ title: Installing and approving
 description: A checksummed store, a curated list, and an approval that belongs to a profile.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; tasks P4.6-3 and P4.6-5 landed. The signed index is task P4.6-4
+<span class="pill pill--flying">flying</span> &nbsp; tasks P4.6-3, P4.6-4 and P4.6-5 landed
 
 Two verbs, deliberately separate:
 

@@ -3,7 +3,7 @@ title: Programs as agents
 description: Fly a terminal program as an agent, without asking it to change its protocol.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Engine phase (P2)
+<span class="pill pill--hangar">hangar</span> &nbsp; PTY transport &nbsp;·&nbsp; the adapter runs. The daemon does not dispatch it yet
 
 Most agents do not speak ACP. Some of the best ones are just programs. They take
 a prompt, print a transcript, and wait. Acpilot can fly those too, by giving them

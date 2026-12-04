@@ -3,7 +3,7 @@ title: Permissions
 description: Nothing writes without a clearance, and every clearance is in the log.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; Engine phase (P2)
+<span class="pill pill--flying">flying</span> &nbsp; Engine phase (P2)
 
 An agent that can edit files is an agent that can delete them. The permission
 broker is the part of Acpilot that makes that sentence survivable.
@@ -37,10 +37,10 @@ recognise it" is not a reason to allow it.
 | Anything outside the workspace | **ask** — refused if nobody is watching |
 | Shell command, or any unknown tool | **ask**, one request at a time |
 
-The engine phase (P2) has no interface to ask with, so the broker allows a write
-inside the workspace. A profile that wants to be asked raises it with `[policy]
-default = "ask"`. The first client that can show a dialog ships with that as its
-default.
+A write inside the workspace is allowed by default, because a session with no
+client attached has nobody to ask. A profile that wants the question raises it
+with `[policy]
+default = "ask"`, and the TUI's permission card is where it is answered.
 
 <Aside type="note" title="Allow is a scope, not a mood">
 `allow once` and `allow always` are different decisions with different audit
@@ -114,7 +114,8 @@ We built the broker as task P2-6 of the engine phase: rules and globs,
 the service phase serves the pending list and the answer route. It announces each
 new request on `GET /v1/events`, so a client is told rather than polling. It
 reads a profile's `[policy]` table at startup (`acpilotd --profile`), so a rule in
-a file is a rule a running daemon obeys. Two things are not built. A UI that
-shows the dialog is the command-line phase (P5) and the editor phase (P6).
-Persistence is the service phase's P3-7 table. Until then the audit log lives in
-memory. The transcript (engine phase, task P2-8) is what survives a restart.
+a file is a rule a running daemon obeys. The TUI answers a request from its
+permission card, and the desktop and web panes read the same list. The CLI verbs
+that answer one are the command-line phase (P5). The audit rows are the service
+phase's P3-7 table, and the transcript (engine phase, task P2-8) keeps the
+decisions a restart must not lose.

@@ -3,7 +3,7 @@ title: Profiles
 description: "One identity per context: agents, keys, policy, preferences, history."
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Profiles phase (P4)
+<span class="pill pill--flying">flying</span> &nbsp; Profiles phase (P4)
 
 A **profile** is a named identity: `work`, `personal`, `client-acme`. It owns
 agents, credentials, language-server configuration, permission policy, editor

@@ -3,7 +3,7 @@ title: Providers
 description: LM Studio first, the OpenAI-compatible rail for everything else, and no scanning of the local network without a request from you.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; Models phase (P4.5-1, P4.5-2, P4.5-7)
+<span class="pill pill--flying">flying</span> &nbsp; Models phase (P4.5-1, P4.5-2, P4.5-7)
 
 <Aside type="note" title="Status">
 The provider routes are served: list, add, edit, remove, probe, and `GET /v1/models`.

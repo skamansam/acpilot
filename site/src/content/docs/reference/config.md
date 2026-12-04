@@ -31,8 +31,10 @@ install therefore keeps the packs it installs inside the directory it owns.
 
 The runtime directory holds the socket, the spawn lock and the daemon's log. It is
 `0700` because the socket is `0600`. The filesystem, not a token, keeps another
-local user off the API. `acpilotd --addr <host:port>` binds TCP instead. That is
-opt-in precisely because a port has no such boundary.
+local user off the API.
+
+`acpilotd --addr <host:port>` binds TCP instead. That is opt-in precisely because
+a port has no such boundary.
 
 Only `acpilot-profile` is allowed to call `directories`. Every other crate
 resolves mutable paths through it, so "where does this file go" has exactly one
@@ -60,9 +62,11 @@ diagnostics_min_severity = "warning"
 
 `format_on_save` asks the daemon's language server for edits before the write. A
 file whose language has no server, or whose server is not installed, is saved
-unchanged rather than treated as a failed save. The TUI and the browser editor
-apply `wrap` and `rulers`. A `PATCH` to the preferences route writes only the
-fields it names into the profile's `profile.toml`.
+unchanged rather than treated as a failed save.
+
+The TUI and the browser editor apply `wrap` and `rulers`. A `PATCH` to the
+preferences route writes only the fields it names into the profile's
+`profile.toml`.
 
 The daemon reads its own flags and `ACPILOT_ADDR` today. A `[daemon]` table in
 this file belongs to the profiles phase (P4) and is not read yet.
@@ -72,8 +76,9 @@ this file belongs to the profiles phase (P4) and is not read yet.
 A theme is an extension, and the same one draws the terminal UI, the desktop app
 and the browser the daemon serves. One set of tokens, so "muted text" cannot mean
 three greys. `theme` is the answer for every surface that does not name its own.
-Set a per-surface key only when one of them should differ. A light window beside
-a dark terminal is a preference, not a mistake.
+
+Set a per-surface key only when one of them should differ. A light window beside a
+dark terminal is a preference, not a mistake.
 
 ```toml
 [preferences]
@@ -85,47 +90,62 @@ theme = "acpilot.night-flight"      # every surface
 
 Any theme a loaded extension provides works here. A project's
 `.acpilot/config.toml` may override any of the four keys on its own, so a client
-repository can be light while everything else stays night flight. The client
-refuses an id no loaded extension provides, by name, rather than drawing default
-colours.
+repository can be light while everything else stays night flight.
+
+The client refuses an id no loaded extension provides, by name, rather than
+drawing default colours.
+
+### Following the terminal
 
 `theme_follow_terminal` replaces the terminal's id with the terminal itself. The
 client asks what its background and foreground are (`OSC 11` and `OSC 10`) and
 solves a complete token set around that pair. A black terminal and a cream one
-both get a theme that fits. The desktop app and the browser are not affected,
-because neither has a terminal to ask. A terminal that will not say falls back to
-the theme named above. That is why the key is safe to turn on anywhere.
+both get a theme that fits.
+
+The desktop app and the browser are not affected, because neither has a terminal
+to ask. A terminal that will not say falls back to the theme named above. That is
+why the key is safe to turn on anywhere.
+
+### Saving the file
 
 Saving the file applies it. `acpilot tui` watches the user's and the project's
 settings and recolours itself when either changes. It names the theme in its
 status bar. The daemon resolves `theme_web` per request, so the browser page is
-the new palette on its next load. A file that does not parse, or that names a
-theme no loaded extension provides, leaves the running client on the colours it
-already has. A half-written file is not a reason to go blank. The next save is
-read normally.
+the new palette on its next load.
+
+A file that does not parse, or that names a theme no loaded extension provides,
+leaves the running client on the colours it already has. A half-written file is
+not a reason to go blank. The next save is read normally.
 
 ### The file tree
 
 `tree_respect_gitignore` decides whether the files pane shows the working tree or
 the project. On, a path a `.gitignore` names is not a row: no `target/`, no build
-output, no editor droppings, and no `.git` directory. Git never lists its own
-bookkeeping, so the tree does not either. Nested `.gitignore` files are read where
-they are, so a vendored directory's own rules apply to it and stop there.
+output, no editor droppings, and no `.git` directory.
+
+Git never lists its own bookkeeping, so the tree does not either. Nested
+`.gitignore` files are read where they are, so a vendored directory's own rules
+apply to it and stop there.
 
 Off, the tree is the directory: everything on disk. That is what you want when
 the thing you are looking for is a build artefact.
 
 The daemon answers the listing and does the matching, not the client. Every client
 therefore shows the same tree. A remote workspace's ignore files are read on the
-machine that has them. `.git/info/exclude` and the global excludes file are not
-read. Those are per-machine, and two people looking at one repository should see
-the same tree. The next listing picks up a change to the setting: `Ctrl-R` in the
-files pane, in the terminal UI.
+machine that has them.
+
+`.git/info/exclude` and the global excludes file are not read. Those are
+per-machine, and two people looking at one repository should see the same tree.
+The next listing picks up a change to the setting: `Ctrl-R` in the files pane, in
+the terminal UI.
+
+### Seeing the hidden rows
 
 The tree also has a key for the other answer. Looking at a build directory once
 therefore does not mean editing a setting and remembering to change it back. `H`
 in the files pane asks the daemon for the same directories with the hidden rows
 marked.
+
 It draws them greyed and italic, and keeps every directory that was open open.
 `H` again puts the tree back. `/` in the same pane searches the whole workspace by
 path, and it follows this setting too. On, a find cannot return what the tree
@@ -140,9 +160,10 @@ directory or a file never creates one.
 A start resolves its profile in one order: `--profile`, then `ACPILOT_PROFILE`,
 then the `profile` key below, then `active_profile` in the global file, then
 `default`. A missing name is exit `3` with `acpilot profile new <name>`, never a
-fallback. Guessing is how a work prompt goes out under a personal key. Only the
-last fallback creates `default` (a directory with `schema_version = 1`) on first
-use.
+fallback. Guessing is how a work prompt goes out under a personal key.
+
+Only the last fallback creates `default` (a directory with `schema_version = 1`)
+on first use.
 
 ```toml
 # <project>/.acpilot/config.toml
@@ -168,20 +189,26 @@ key.
 
 Arrays replace, except `disabled` and `deny`, which union. A workspace adding one
 disabled agent must not silently re-enable the ones the profile disabled.
-`extends` walks at most four profiles and refuses a cycle. An unknown key is
-warned about once and the read continues, so a newer file still runs on an older
-binary. A value of the wrong type fails with the file, line and key. A running
-client follows the settings. The daemon watches every file in the cascade,
-including a parent profile's. It sends the whole preferences object after a save,
-so a theme or an editor preference applies without a restart. A save that does
-not parse keeps the last good settings and is reported instead of applied.
+`extends` walks at most four profiles and refuses a cycle.
+
+An unknown key is warned about once and the read continues, so a newer file still
+runs on an older binary. A value of the wrong type fails with the file, line and
+key.
+
+A running client follows the settings. The daemon watches every file in the
+cascade, including a parent profile's. It sends the whole preferences object after
+a save, so a theme or an editor preference applies without a restart. A save that
+does not parse keeps the last good settings and is reported instead of applied.
 
 A path names the project. `acpilot tui src/main.rs` and `acpilot-gui src/main.rs`
 climb from the file to the nearest `.acpilot/config.toml`, while a directory is
-used as given. A file with no project above it is a **temporary project**. It uses
-the file's own directory, with the user's settings and the defaults, and writes
-nothing to disk. That is what makes `acpilot notes.md` a text editor rather than a
-setup wizard.
+used as given.
+
+### A temporary project
+
+A file with no project above it is a **temporary project**. It uses the file's own
+directory, with the user's settings and the defaults, and writes nothing to disk.
+That is what makes `acpilot notes.md` a text editor rather than a setup wizard.
 
 ## Profile config
 
@@ -276,11 +303,13 @@ acpilot config explain tab_width
 acpilot config explain preferences.theme --profile work
 ```
 
-Prints the winning value and the file, environment variable or flag that wrote
-it. A bare key is a preference, so `tab_width` and `preferences.tab_width` name
-the same value. When the answer to "why is it doing that?" is a config file three
-layers deep, this is the command that ends the argument. `acpilot profile diff`
-(P4-9) is the comparison across two profiles.
+Prints the winning value and the file, environment variable or flag that wrote it.
+A bare key is a preference, so `tab_width` and `preferences.tab_width` name the
+same value.
+
+When the answer to "why is it doing that?" is a config file three layers deep,
+this is the command that ends the argument. `acpilot profile diff` (P4-9) is the
+comparison across two profiles.
 
 ## Environment variables
 

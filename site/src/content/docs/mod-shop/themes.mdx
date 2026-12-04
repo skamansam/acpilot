@@ -47,9 +47,11 @@ punctuation = "#97a5b8"
 | Syntax | `comment`, `keyword`, `string`, `number`, `type`, `function`, `variable`, `constant`, `operator`, `punctuation` | Highlighting, code blocks, diffs |
 
 Token tables are a closed set. `text_mutted` is an error naming the key, not a
-token that silently does nothing. A theme that omits a token inherits it from the
-theme named by `extends`. A theme with no `extends` must set every token, because
-there is nothing left to inherit from.
+token that silently does nothing.
+
+A theme that omits a token inherits it from the theme named by `extends`. A theme
+with no `extends` must set every token, because there is nothing left to inherit
+from.
 
 ## Contrast is enforced, not reviewed
 
@@ -63,13 +65,18 @@ the paper rather than the ink. WCAG 1.4.11 covers boundaries needed to identify 
 control, not a hairline separator. Forcing 3:1 hairlines would make every theme
 look like a wireframe.
 
+### The panel window
+
 The two surfaces have a rule of their own, because text contrast cannot see it. A
 panel can be invisible while every token on it passes. `bg_panel` must sit
-between **1.10:1 and 1.35:1** of `bg`. Below the floor the panel reads as the
-background. Both built-ins were once at 1.06:1 and 1.08:1, panels you could only
-find with a colour picker. Above the ceiling the panel has spent contrast the text
-drawn on it needs, so the AA rule gets harder for every token at once. The window
-is ratcn's well ladder, adopted with its numbers.
+between **1.10:1 and 1.35:1** of `bg`.
+
+Below the floor the panel reads as the background. Both built-ins were once at
+1.06:1 and 1.08:1, panels you could only find with a colour picker.
+
+Above the ceiling the panel has spent contrast the text drawn on it needs, so the
+AA rule gets harder for every token at once. The window is ratcn's well ladder,
+adopted with its numbers.
 
 That rule exists because of a real bug in this very manual. The sidebar's selected
 item once painted near-black text on a dark panel, and it was unreadable until
@@ -89,16 +96,23 @@ which check failed.
 
 The gallery is generated, not drawn by hand. `cargo xtask docs-data` writes
 `site/src/data/themes.json` from the extensions the binary embeds, and a test
-fails if the committed file drifts. The ratios shown are the ones the gate
-enforces. That is the only way a preview can be trusted to describe the product.
+fails if the committed file drifts.
+
+The ratios shown are the ones the gate enforces. That is the only way a preview
+can be trusted to describe the product.
+
+### The follow-terminal pair
 
 The second row is not a built-in. It is the outcome of `theme_follow_terminal`
-for two terminals: a black one and a cream one, one at each end of the ramp. The
-page generated it with the same function the TUI calls, and it was audited before
-it was written. It is there because "a palette is solved around your terminal" is
-a claim a reader should be able to look at. The black terminal gets a dark theme
-with a panel you can see. The cream one gets a light theme with the same window
-and the same hue families. Neither was chosen by hand.
+for two terminals: a black one and a cream one, one at each end of the ramp.
+
+The page generated it with the same function the TUI calls, and it was audited
+before it was written. It is there because "a palette is solved around your
+terminal" is a claim a reader should be able to look at.
+
+The black terminal gets a dark theme with a panel you can see. The cream one gets
+a light theme with the same window and the same hue families. Neither was chosen
+by hand.
 
 ## Importing a theme from another editor
 
@@ -114,78 +128,109 @@ acpilot ext import-theme --from ~/.config/zed/themes --id you.zed --activate wor
 `--activate` needs a profile that already exists. `acpilot profile new work` makes
 one. A name with no profile exits `3` and names that command.
 
+### The format comes from the document
+
 The command reads the format from the document, not from the file's name. A `<`
 opens a TextMate plist. A `{` is JSON: a document with a `themes` array is a Zed
 family, and any other object is a VS Code theme.
 
+### A VS Code extension folder
+
 A VS Code theme folder installs through the `package.json` it carries. Its
-`contributes.themes` names one or more JSON files. A package with one theme keeps
-the id the command was given. A package with several installs each under
-`<id>.<label>`, because one extension id cannot name two themes. The label becomes
-a lowercase id segment, so "Hangar Night" under `you.hangar` is
-`you.hangar.hangar-night`. A path that leaves the folder is refused before a file
-is opened. Two themes with the same label are refused before anything is written.
+`contributes.themes` names one or more JSON files.
+
+A package with one theme keeps the id the command was given. A package with
+several installs each under `<id>.<label>`, because one extension id cannot name
+two themes. The label becomes a lowercase id segment, so "Hangar Night" under
+`you.hangar` is `you.hangar.hangar-night`.
+
+A path that leaves the folder is refused before a file is opened. Two themes with
+the same label are refused before anything is written.
+
 A theme file the package does not declare is named in a warning, so an undeclared
 theme cannot look like one that failed to import. A README, a licence or an icon
 beside the themes is not a theme, so the import does not name it.
 
+### A folder of theme files
+
 A folder without a `package.json` is a set of theme files. Every JSON and
-`.tmTheme` file under it imports by its own format. A folder with one file keeps
-the id the command was given. A folder with several installs each under
-`<id>.<file name>`, and a collision is refused before anything is written. Zed
-keeps its themes in `themes/*.json`, so pointing the command at that folder
+`.tmTheme` file under it imports by its own format.
+
+A folder with one file keeps the id the command was given. A folder with several
+installs each under `<id>.<file name>`, and a collision is refused before anything
+is written.
+
+Zed keeps its themes in `themes/*.json`, so pointing the command at that folder
 imports the whole set. A file that a theme in the folder names as its syntax
 document imports as part of that theme. A `.tmTheme` beside a JSON theme usually
-holds that theme's rules, not a theme of its own. Every other file the folder
-leaves alone is named in a warning.
-The warning shows the path relative to the folder, so a README beside the themes
-cannot read as a theme that failed. A hidden file or folder is neither read nor
-reported, which keeps `.git` out of the list.
+holds that theme's rules, not a theme of its own.
+
+Every other file the folder leaves alone is named in a warning. The warning shows
+the path relative to the folder, so a README beside the themes cannot read as a
+theme that failed. A hidden file or folder is neither read nor reported, which
+keeps `.git` out of the list.
+
+### TextMate
 
 The TextMate reader handles the plist types (dict, array, string, number, and no
 external entities). It maps the global background, foreground, caret, gutter and
 line highlight onto the interface tokens. It maps scope rules onto the syntax
 tokens.
 
+### VS Code theme files
+
 A VS Code theme names its colours in the editor's own vocabulary. The importer
 reads `editor.background`, `editor.foreground`, `editorLineNumber.foreground`,
 `sideBar.background`, `focusBorder`, `activityBarBadge.background`,
-`editorGroup.border` and the three `terminal.ansi*` status colours. Its
-`tokenColors` rules use the same scopes as TextMate, and a scope may be one
+`editorGroup.border` and the three `terminal.ansi*` status colours.
+
+Its `tokenColors` rules use the same scopes as TextMate, and a scope may be one
 string or an array of them. Its `type` decides light or dark. The reader accepts
 comments and trailing commas, because VS Code writes both.
 
 A theme read from a folder also has a `uiTheme` to go on. When the file has no
 `type` of its own, the package's `vs-dark`, `vs`, `hc` or `hc-light` decides which
-built-in the theme inherits from. The file's `type` wins when both are present,
-and a disagreement is printed as a warning. A `uiTheme` this importer does not
-know leaves the background to decide.
+built-in the theme inherits from.
+
+The file's `type` wins when both are present, and a disagreement is printed as a
+warning. A `uiTheme` this importer does not know leaves the background to decide.
+
+### Zed
 
 A Zed file is a family: one document holds each variant, usually a dark one and a
 light one. Every variant installs. One variant keeps the id the command was given.
 Several install under `<id>.<name>`, so "One Dark" in `you.one` is
-`you.one.one-dark`. Each variant's `appearance` says light or dark. Its `style`
-table fills the interface tokens from `background`, `text`, `text.muted`,
-`panel.background`, `surface.background`, `border`, `accent`, `text.accent`,
-`success`, `warning` and `error`. Its `syntax` table maps Zed's own names onto
-the syntax tokens, and a name under a known prefix fills that token, so
-`punctuation.bracket` paints `punctuation`. A name the importer does not know is
-ignored. Zed writes eight-digit colours. An opaque `ff` alpha loses nothing, and
-a partial alpha is reported.
+`you.one.one-dark`.
+
+Each variant's `appearance` says light or dark. Its `style` table fills the
+interface tokens from `background`, `text`, `text.muted`, `panel.background`,
+`surface.background`, `border`, `accent`, `text.accent`, `success`, `warning` and
+`error`.
+
+Its `syntax` table maps Zed's own names onto the syntax tokens, and a name under a
+known prefix fills that token, so `punctuation.bracket` paints `punctuation`. A
+name the importer does not know is ignored. Zed writes eight-digit colours. An
+opaque `ff` alpha loses nothing, and a partial alpha is reported.
+
+### What an import reports
 
 Everything the file does not define is inherited from the built-in with the same
 appearance, so a minimal theme still works.
 
 It is honest about the edges. A partial alpha is dropped and reported. Unknown
-scopes are ignored. A `tokenColors` may name a file instead of listing the rules,
-and that file may name another the same way. Each file is read beside the one
-that named it, as a TextMate plist or as JSON, and its rules are mapped the same.
-A path that leaves the folder is refused, and a chain that loops is refused by
-name. A named file that is not there leaves the syntax inherited and comes back
-as a warning. Any pair below WCAG AA is printed as a warning with both tokens and
-the ratio. The result is an ordinary
-extension: stored, checksummed, and blockable like any other. That is why the id
-must be namespaced, and why `acpilot.night-flight` itself cannot be replaced.
+scopes are ignored.
+
+A `tokenColors` may name a file instead of listing the rules, and that file may
+name another the same way. Each file is read beside the one that named it, as a
+TextMate plist or as JSON, and its rules are mapped the same. A path that leaves
+the folder is refused, and a chain that loops is refused by name. A named file
+that is not there leaves the syntax inherited and comes back as a warning.
+
+Any pair below WCAG AA is printed as a warning with both tokens and the ratio.
+
+The result is an ordinary extension: stored, checksummed, and blockable like any
+other. That is why the id must be namespaced, and why `acpilot.night-flight`
+itself cannot be replaced.
 
 ## Switching, without a restart
 
@@ -199,12 +244,13 @@ theme = "acpilot.night-flight-syntax"
 
 `acpilot tui` watches the user's and the project's settings and recolours the open
 client. It names the theme in its status bar, so an edit in one window lands in
-the other. The daemon sends the whole preferences object as the first frame of its
-profile stream and again after every save. A browser or a window that cannot see
-this machine's files therefore follows without a restart. `/app` listens on its
-palette stream and repaints an open tab. A file that does not parse, or an id no
-loaded extension provides, leaves what is on screen alone and is reported. The
-next save is read normally.
+the other. The daemon sends the whole preferences object as the first frame of its profile
+stream and again after every save. A browser or a window that cannot see this
+machine's files therefore follows without a restart. `/app` listens on its
+palette stream and repaints an open tab.
+
+A file that does not parse, or an id no loaded extension provides, leaves what is
+on screen alone and is reported. The next save is read normally.
 
 ### Following the terminal
 
@@ -220,15 +266,19 @@ theme_follow_terminal = true
 The panel is pushed out of the background into the window above. The ink is pushed
 out until it clears AA on that panel. The roles the terminal has no colour for
 start from a hue. That covers a red for `danger` and an amber for `accent`. Each
-takes the lightness that clears the same floor. The result goes through the same
-audit as a file. A
-palette that fails it is not shown. Two consequences are deliberate. A terminal
-whose background sits near the middle of the ramp gets a palette solved around a
-deepened background, because white on `#808080` cannot clear AA. The terminal's
-own foreground is kept verbatim when it already passes. Turning the key off is the
-switch back to the named theme, without a restart. Two terminals at opposite ends
-of the ramp are in the gallery below, the black one and the cream one. The result
-can therefore be seen rather than only described.
+takes the lightness that clears the same floor.
+
+The result goes through the same audit as a file. A palette that fails it is not
+shown.
+
+Two consequences are deliberate. A terminal whose background sits near the middle
+of the ramp gets a palette solved around a deepened background, because white on
+`#808080` cannot clear AA. The terminal's own foreground is kept verbatim when it
+already passes.
+
+Turning the key off is the switch back to the named theme, without a restart. Two
+terminals at opposite ends of the ramp are in the gallery below, the black one and
+the cream one. The result can therefore be seen rather than only described.
 
 <Aside type="note" title="Pairing, not guessing">
 `appearance` says which half of a pair a theme is. A surface can therefore hold
@@ -252,9 +302,11 @@ extensions/acpilot.paper/
 
 `include_str!` embeds them, so a manifest that points at a missing asset is a
 build error. They load through the same loader as an installed extension, and the
-loader marks them `built_in`. They cannot be uninstalled. Only a different theme
-can be selected for a profile. If the schema is incomplete, our own two themes are
-the first to say so. That is the cheapest possible time to find out.
+loader marks them `built_in`.
+
+They cannot be uninstalled. Only a different theme can be selected for a profile.
+If the schema is incomplete, our own two themes are the first to say so. That is
+the cheapest possible time to find out.
 
 Theme ids are namespaced (`publisher.name`). That is why a variant pack ships
 `acpilot.night-flight-syntax` and never `night-flight`.

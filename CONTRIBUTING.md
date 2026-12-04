@@ -632,6 +632,21 @@ Diátaxis. Use the `documentation-writer` skill for every page you write or resh
   the behaviour.
 - STE governs the sentences (`AGENTS.md` §Prose style). The skill governs the shape.
 
+Start a new page from `site/src/content/docs/_template.md`. Astro ignores a file
+whose name starts with `_`, so it is a skeleton rather than a route.
+
+A page is ready when every line here is true:
+
+- [ ] It names one quadrant and one reader, and the first paragraph says what the
+      page gives them.
+- [ ] The frontmatter `description` is one sentence and true to the page.
+- [ ] The status pill matches `status.md`.
+- [ ] Every command is in a fenced block with its output, and none is a
+      placeholder.
+- [ ] A reference page has no narrative between the facts.
+- [ ] `scripts/ste-check.sh --files <page>` reports 0 hard findings.
+- [ ] `cd site && npm run build` passes.
+
 ## Style
 
 `rustfmt` is authoritative. Import grouping (std, then external, then crate) is a review

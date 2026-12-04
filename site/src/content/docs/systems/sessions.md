@@ -35,30 +35,39 @@ flowchart LR
 
 Every event gets the next sequence number before anything else happens to it.
 The live feed is a broadcast channel: every subscriber receives every event, and
-none of them can consume another's copy. A subscriber that asks for `after=N`
-gets the ring's events with `seq > N`, then the live feed. The SSE route also
-reads `Last-Event-ID`, which is what an `EventSource` sends when it reconnects.
-A browser tab that was asleep asks for the right place without any extra
-bookkeeping.
+none of them can consume another's copy.
+
+### Reconnecting
+
+A subscriber that asks for `after=N` gets the ring's events with `seq > N`, then
+the live feed. The SSE route also reads `Last-Event-ID`, which is what an
+`EventSource` sends when it reconnects. A browser tab that was asleep asks for the
+right place without any extra bookkeeping.
 
 The order is subscribe first, then read the ring. It looks like a detail and is
 actually the fix for a lost-event window: the ring is written before the
-broadcast. An event landing between a replay and a later subscription would
-be in neither. The reconnecting client would wait for a turn that had
-already finished. Subscribing early queues the event. A `seq <= last` check drops
-the one-event overlap this creates.
+broadcast. An event landing between a replay and a later subscription would be in
+neither. The reconnecting client would wait for a turn that had already finished.
+Subscribing early queues the event. A `seq <= last` check drops the one-event
+overlap this creates.
+
+### The replay budget
 
 The ring holds 4 096 events. A client further behind than that is not silently
 given a transcript with a hole: it receives a `resync` frame carrying the latest
-sequence. Starts again from there. A heartbeat every 15 seconds proves the
-stream is alive. The WebSocket route uses a ping instead of a frame, because a
-client's `onmessage` should see events.
+sequence. Starts again from there.
+
+A heartbeat every 15 seconds proves the stream is alive. The WebSocket route uses
+a ping instead of a frame, because a client's `onmessage` should see events.
+
+### A session this process did not start
 
 A conversation the daemon did not start in this process is history, not a live
-session. Its stream replays the SQLite rows and then ends. That is the honest
-difference between a session and a transcript. It is why the same reconnect
-that works mid-turn also works after a restart. With nothing further to wait
-for.
+session. Its stream replays the SQLite rows and then ends.
+
+That is the honest difference between a session and a transcript. It is why the
+same reconnect that works mid-turn also works after a restart. With nothing
+further to wait for.
 
 ## A turn, end to end
 
@@ -92,9 +101,11 @@ while a turn is in flight is refused rather than queued, because two prompts
 racing in one conversation is not a feature.
 
 The permission step is in the middle of the turn on purpose. The agent blocks
-until somebody answers, and the daemon keeps the question as state rather than
-as a frame that may have been missed. `GET /v1/permissions?status=pending` is the
-list, and a window that opens after the request was raised sees it.
+until somebody answers, and the daemon keeps the question as state rather than as
+a frame that may have been missed.
+
+`GET /v1/permissions?status=pending` is the list, and a window that opens after the
+request was raised sees it.
 
 ## Who may answer
 
@@ -115,14 +126,18 @@ flowchart LR
 
 The pending list is not a queue of notifications. A decision removes the entry
 before the answer is delivered, so the first resolve wins. Repeating the same
-answer is idempotent. A different one is `409`. The other windows are told the
-question is settled so they can close a dialog nobody needs to read twice.
+answer is idempotent. A different one is `409`.
+
+The other windows are told the question is settled so they can close a dialog
+nobody needs to read twice.
 
 Every decision is audited with who made it: `user`, `policy:<rule>`, `default`,
-`session`, `timeout` or `unattended`. The last two are refusals. If nothing is
-subscribed to the broker's announcements, a request that needs a person is
-refused as `unattended`. It does not wait for a viewer that does not exist. If a
-viewer exists but says nothing for five minutes, the answer is `timeout`.
+`session`, `timeout` or `unattended`. The last two are refusals.
+
+If nothing is subscribed to the broker's announcements, a request that needs a
+person is refused as `unattended`. It does not wait for a viewer that does not
+exist. If a viewer exists but says nothing for five minutes, the answer is
+`timeout`.
 
 | Actor | May watch | May prompt | May answer |
 | --- | --- | --- | --- |
@@ -130,12 +145,16 @@ viewer exists but says nothing for five minutes, the answer is `timeout`.
 | a paired driver | yes | yes, with `prompt` | only with `answer_permissions` |
 | the agent | its own turn | — | no |
 
+### A driver's scope
+
 A driver owns the sessions it opened. Another driver's prompt, cancel or
 permission answer is refused rather than typed into a conversation it did not
-start. The default driver scopes are `observe`, `prompt` and `cancel`. The grant
-to answer is made by the person when the pairing code is issued, never by the
-driver asking for it. Without the grant, the request waits on the pending list
-for a human and the driver is told once per turn why it is waiting.
+start.
+
+The default driver scopes are `observe`, `prompt` and `cancel`. The grant to
+answer is made by the person when the pairing code is issued, never by the driver
+asking for it. Without the grant, the request waits on the pending list for a
+human and the driver is told once per turn why it is waiting.
 
 The rest of the broker's rules — what is allowed inside a workspace, what is
 asked outside it, what a session grant covers — are in

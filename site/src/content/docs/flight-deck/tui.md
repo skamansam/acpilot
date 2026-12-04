@@ -264,7 +264,13 @@ keeps the middle. A panel that moved keeps the width it was dragged to. Its
 divider stays grabbable on the side it started on, and the arrow keys resize it
 from anywhere. `Show outline` puts the open buffer's definitions up or away. Below a
 hundred columns the file manager folds away so the editor keeps enough room to
-read. `Tab` walks the panes that are on screen, the outline included. The editor
+read.
+
+`Tab` walks the panes that are on screen, the outline included.
+
+### The pointer
+
+The editor
 answers the pointer where a pointer is quicker than a key. A click on the text puts
 the caret on the cell it landed on and gives the pane the keyboard. The wheel
 scrolls the buffer under it three lines at a time without moving the caret. A pane
@@ -278,7 +284,9 @@ terminal: it reads back through the scrollback, and the title says `behind
 n/history` while it is scrolled. Output that arrives meanwhile joins the history
 behind the reader instead of pushing the line they were on down. The next
 keystroke returns it to the newest line, because the answer to a command belongs
-below the fold you were reading. Dragging across the output selects the run it
+below the fold you were reading. ### Copy mode
+
+Dragging across the output selects the run it
 covered and leaves the pane in copy mode with the selection marked. `y` takes it
 over OSC 52, and `Esc` gives the keys back. `V` marks whole lines rather than the
 cells between two ends, which is what a path or a stack trace wants. A click that
@@ -288,7 +296,11 @@ either pane keeps scrolling the view and keeps growing the selection. A run can
 therefore be marked all the way back to the oldest line the pane still holds and
 copied in one yank. Mouse reporting costs the terminal its own drag-to-select, so
 `acpilot tui --no-mouse` turns it off and the terminal keeps that gesture. Every
-action the pointer has is also a key. The gutter beside the numbers is git's,
+action the pointer has is also a key.
+
+### The git gutter
+
+The gutter beside the numbers is git's,
 asked on the host the files are on. `GET /v1/files` answers the text with the
 lines that differ from `HEAD`. The `~` next to a line is therefore the working
 tree against the last commit, not something the client guessed at. A file git

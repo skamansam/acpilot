@@ -3,7 +3,11 @@ title: Web
 description: The same daemon in a browser tab, for the machine you are not sitting at.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Web phase (P11)
+<span class="pill pill--flying">flying</span> &nbsp; Web phase (P11)
+
+This page is for anyone who reaches a daemon from a browser, or deploys one for
+other people. It gives you the page's shape, the editing routes, the auth model,
+and the parts that are still open.
 
 The web UI exists for one scene. The daemon runs on your office workstation, and
 you are somewhere else. It is not a hosted service, and there is no account to

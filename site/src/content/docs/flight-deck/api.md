@@ -16,8 +16,15 @@ short version.
 ```bash
 GET /v1/health                  # {"ok":true,"service":"acpilotd","version":"0.1.0","api":"/v1","workspace":"app"}
 GET /v1/agents                  # configured agents, with availability (available | missing)
+POST /v1/agents/{id}/trust      # record the current binary as approved
 GET /v1/permissions?status=pending
 POST /v1/permissions/{id}/resolve
+GET /v1/lsp/servers             # one row per language; POST .../{language}/trust pins it
+GET /v1/files/references        # scoped references, from a server or the parse tree
+GET /v1/project/map             # the map the agent wrote under .acpilot/
+GET/POST /v1/providers          # PATCH/DELETE one; /probe asks it again
+GET /v1/models                  # what the enabled providers report now
+GET/POST /v1/recipes            # PATCH/DELETE one; /runs starts or pages a run; /promote writes agents.toml
 GET /v1/events                  # text/event-stream: preferences, permission.requested, diagnostics, heartbeat
 GET /v1/sessions                # POST starts one; prompt, cancel, and an SSE transcript per session
 GET /v1/terminals?session=      # POST starts one; WS /v1/terminals/{id}/attach is the pane
@@ -109,12 +116,8 @@ shell an agent started without a second process behind it.
 | --- | --- |
 | Hosts | `GET/POST /v1/hosts`, `POST /v1/hosts/{id}/test` |
 | Workspaces | `GET/POST /v1/workspaces` |
-| Agents | `POST /v1/agents/{id}/refresh`, `POST /v1/agents/{id}/trust` |
-
-| Permissions | `GET /v1/permissions`, `POST /v1/permissions/{id}/resolve` |
-| LSP | `GET /v1/lsp/servers`, `POST /v1/lsp/servers/{language}/trust`, `GET /v1/lsp/diagnostics`, `POST /v1/lsp/request` |
-| Models (started) | `GET/POST /v1/providers` are live. `POST /v1/providers/{id}/probe` and `GET /v1/models` are planned |
-| Recipes (post-v1) | `GET/POST /v1/recipes`, `POST /v1/recipes/{id}/runs`, `GET /v1/recipes/{id}/runs`, `POST /v1/recipes/{id}/promote` |
+| Agents | `POST /v1/agents/{id}/refresh` |
+| LSP | `GET /v1/lsp/diagnostics`, `POST /v1/lsp/request` |
 
 ## Remote drivers
 

@@ -48,10 +48,10 @@ An `enabled` bridge with no `bind` is a startup error: nothing listens where it
 was not told to. The daemon serves the listener on the profile it was started
 with, and the cockpit routes are on the daemon's own listener.
 
-The driver token is required even on loopback. The ticket allowed skipping it
-there. This build does not offer that half-decision. A listener that is
-unauthenticated on one address is one config edit away from being unauthenticated
-on another.
+The driver token is required even on loopback. The default keeps it there, and
+`require_token = false` is accepted only for a loopback bind. The daemon refuses
+any other bind. A listener that is unauthenticated on one address is one config
+edit away from being unauthenticated on another.
 
 TLS is not terminated by the daemon in v0.1. Put it behind your tunnel or reverse
 proxy. The docs say that out loud instead of implying an `https` that is not

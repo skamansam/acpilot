@@ -3,7 +3,11 @@ title: Sessions
 description: One conversation in the daemon, several viewers, and a cursor that survives a closed laptop.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; Session bus and streams (P3) &nbsp;·&nbsp; driver scopes (P4.5-10)
+<span class="pill pill--flying">flying</span> &nbsp; Session bus and streams (P3) &nbsp;·&nbsp; driver scopes (P4.5-10)
+
+This page is for anyone who needs a conversation to survive a closed window or a
+second client. It gives you the event record, the reconnect rules, the permission
+broker, and what a paired driver may do.
 
 A session is one ACP conversation: `session/new`, prompts, updates, tool calls and
 a stop reason. It lives in the daemon, not in a window. The TUI that started it

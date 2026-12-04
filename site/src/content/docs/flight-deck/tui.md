@@ -3,7 +3,10 @@ title: TUI
 description: The editor you can live in, in a terminal, over SSH, on a plane.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Editor phase (P6)
+<span class="pill pill--boarding">boarding</span> &nbsp; Editor phase (P6)
+
+This page is for anyone who works over SSH, in tmux, or in a terminal with no GPU.
+It gives you the layout, the keys, the panels, and what works today.
 
 The terminal UI is the primary interface, not the fallback. It runs over an SSH
 session, inside tmux, on a machine with no GPU. It is also the reason the daemon
@@ -156,9 +159,9 @@ Between two words the list empties rather than name a word the caret is merely
 beside. It stops following while the keys are in another pane. That lets `Enter`
 open a use without the caret it lands on replacing the list you were reading.
 
-Project map and wiki are planned, and their state lives in the ACPilot Roadmap
-project. `TODO.md` keeps their plan text. This page describes what they are for,
-so the shape is agreed before they are built.
+The wiki is planned, and its state lives in the ACPilot Roadmap project. `TODO.md`
+keeps its plan text. This page describes what it is for, so the shape is agreed
+before it is built.
 
 ## What it is built on
 

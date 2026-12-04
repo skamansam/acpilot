@@ -2,7 +2,7 @@
 //!
 //! A version mismatch between a client and a daemon is a fact the user has to act on,
 //! and the action is different for every way acpilot can arrive on a machine. A copy
-//! `apt` unpacked is `apt`'s to upgrade; a tarball somebody unzipped is theirs. The
+//! `apt` unpacked is `apt`'s to upgrade. A tarball somebody unzipped is theirs. The
 //! installation says which it is in `install.json` (ADR 0010), and
 //! [`acpilot_host::install`] is the only thing that reads it.
 //!
@@ -12,7 +12,7 @@
 //!
 //! # What updating means
 //!
-//! For a copy nobody owns — a tarball, the installer script, an AppImage, `cargo
+//! For a copy nobody owns. A tarball, the installer script, an AppImage, `cargo
 //! install` — the update is four steps and every one of them is checked: name the
 //! release asset for this platform, download it, compare its sha256 with the one the
 //! release published ([`crate::release`]), and only then put the programs in place.
@@ -47,7 +47,7 @@ impl Plan {
     /// # Errors
     ///
     /// The platform would not say where the running binary is, which is the one thing
-    /// this command cannot guess: `PATH` may hold a second copy, and updating that one
+    /// this command cannot guess: `PATH` may hold a second copy. Updating that one
     /// would report success about a program nobody ran.
     pub fn here() -> Result<Self, String> {
         let exe = std::env::current_exe()
@@ -98,7 +98,8 @@ impl Plan {
         match &self.install {
             None => vec![
                 format!("acpilot {version} at {exe}"),
-                "no install.json was found beside it, under /usr/share, or in this user's data directory"
+                "no install.json was found beside it, in a shared prefix, or in this user's \
+                 data directory"
                     .to_owned(),
                 "so this copy will not be replaced: put a marker there, or reinstall with an installer"
                     .to_owned(),
@@ -149,10 +150,10 @@ impl Plan {
 
 /// Put `from` in place of `exe`, atomically.
 ///
-/// The new binary is written beside the old one and renamed over it, so a copy that
-/// fails halfway is not a half-written program: `rename` on one filesystem is atomic,
+/// The new binary is written beside the old one and renamed over it. A copy that
+/// fails halfway is not a half-written program. `rename` on one filesystem is atomic,
 /// and a reader either sees the old binary or the new one. The executable bit is set
-/// before the rename for the same reason — a moment where the name points at a file
+/// before the rename for the same reason. A moment where the name points at a file
 /// nobody may run is a moment a client started by a script fails.
 ///
 /// # Errors
@@ -164,7 +165,7 @@ pub fn replace(exe: &Path, from: &Path) -> Result<(), String> {
     std::fs::copy(from, &staged)
         .map_err(|error| format!("{} could not be read: {error}", from.display()))?;
     // Through the platform seam: whether there is a bit to set at all is a property of
-    // the operating system, and every such branch in this workspace lives in
+    // the operating system. Every such branch in this workspace lives in
     // `acpilot-host/src/platform`.
     acpilot_host::make_executable(&staged)
         .map_err(|error| format!("{} could not be made executable: {error}", staged.display()))?;
@@ -183,14 +184,14 @@ pub fn replace(exe: &Path, from: &Path) -> Result<(), String> {
 /// A release carries `acpilot`, `acpilotd` and `acpilot-gui` in one directory, and one
 /// marker beside them describes all three (ADR 0010). Replacing only the program this
 /// process happens to be would leave a client and a daemon of two versions in one
-/// directory — the mismatch this command exists to end. A program that is not beside
-/// `exe` is not installed on this machine, so it is left absent rather than added: an
+/// directory. The mismatch this command exists to end. A program that is not beside
+/// `exe` is not installed on this machine. It is left absent rather than added: an
 /// update does not change which programs arrived.
 ///
 /// # Errors
 ///
 /// The first program that cannot be written, named, with the copies already replaced
-/// left as they are (each was replaced atomically, so each is a whole program).
+/// left as they are (each was replaced atomically. Each is a whole program).
 pub fn replace_programs(exe: &Path, unpacked: &[PathBuf]) -> Result<Vec<String>, String> {
     let directory = exe
         .parent()
@@ -228,10 +229,10 @@ pub fn replace_programs(exe: &Path, unpacked: &[PathBuf]) -> Result<Vec<String>,
 
 /// Record the version an update installed, keeping the method that installed it.
 ///
-/// The method does not change because the bytes did: a copy the shell installer made
-/// is still a `script` install after `acpilot update` replaced the program, and
-/// rewriting the marker to `tarball` (the archive's own word) would lose that. The
-/// version does change, and the marker is what a later command asks.
+/// The method does not change because the bytes did. A copy the shell installer made
+/// is still a `script` install after `acpilot update` replaced the program. Rewriting
+/// the marker to `tarball` (the archive's own word) would lose that. The
+/// version does change. The marker is what a later command asks.
 fn record(plan: &Plan, version: &str) -> Result<(), String> {
     let (Some(path), Some(install)) = (&plan.marker, &plan.install) else {
         return Ok(());
@@ -245,7 +246,7 @@ fn record(plan: &Plan, version: &str) -> Result<(), String> {
     std::fs::write(path, body).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// Download and verify one release, then put its programs in place.
+/// Download and check one release, then put its programs in place.
 fn from_release(plan: &Plan, requested: Option<&str>) -> u8 {
     let Some(target) = release::triple() else {
         eprintln!(
@@ -297,7 +298,7 @@ fn from_release(plan: &Plan, requested: Option<&str>) -> u8 {
     }
 }
 
-/// The checked part of an update: download, verify, unpack, replace, record.
+/// The checked part of an update: download, check, unpack, replace, record.
 fn install_release(
     plan: &Plan,
     tag: &str,
@@ -347,7 +348,7 @@ pub fn run(from: Option<PathBuf>, version: Option<String>, check: bool) -> u8 {
     let replaces = plan.replaces();
     if check {
         // A copy nobody may replace is not a healthy check: it is a machine that has
-        // to be fixed by hand, and the exit status says so to a script.
+        // to be fixed by hand. The exit status says so to a script.
         return match replaces {
             Replaces::Nobody => acpilot_core::error::exit::FAILURE,
             Replaces::PackageManager | Replaces::SelfOwned => acpilot_core::error::exit::SUCCESS,

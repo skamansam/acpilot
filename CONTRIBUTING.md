@@ -609,6 +609,29 @@ listed as `D1`–`D13` in `TODO.md`, and an ADR resolves one by number.
 If a change is hard to reverse (a process model, a protocol shape, a storage layout),
 write the ADR first. Code is cheap to change. A promise to users is not.
 
+## Writing documentation
+
+The website (`site/src/content/docs/`) and the documents in this repository follow
+Diátaxis. Use the `documentation-writer` skill for every page you write or reshape.
+
+| Quadrant | The job | The pages |
+| --- | --- | --- |
+| Tutorial | teach a newcomer by doing | `ground-school/installation`, `ground-school/first-flight` |
+| How-to guide | finish one task | `flight-deck/update`, `systems/hosts`, `safety/`, `mod-shop/registry` |
+| Reference | look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
+| Explanation | understand why | `systems/`, `ground-school/design`, `docs/adr/`, `docs/notes/` |
+
+- Each page has one quadrant and one reader. Split a page that mixes them.
+- Open with the job. The first paragraph names the reader and what the page gives
+  them.
+- A reference page is scanned, not read. Short entries and a table or a list. Keep
+  narrative out of it.
+- The frontmatter `description` is the sentence a search result shows. Keep it
+  true to the page.
+- A status claim is a fact with a date. Change it in the pull request that changes
+  the behaviour.
+- STE governs the sentences (`AGENTS.md` §Prose style). The skill governs the shape.
+
 ## Style
 
 `rustfmt` is authoritative. Import grouping (std, then external, then crate) is a review

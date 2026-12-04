@@ -22,9 +22,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Task {
-    /// Everything CI enforces that can run locally: formatting, lints, the
-    /// workspace tests, the desktop shell behind its `gui` feature, the web UI's
-    /// types, tests and embedded-page drift, and the design phase's P0-5 probe.
+    /// Everything CI enforces that can run locally. That covers formatting, lints,
+    /// the workspace tests, and the desktop shell behind its `gui` feature. It also
+    /// covers the web UI's types, tests and embedded-page drift. The design phase's
+    /// P0-5 probe.
     /// `wsl-bench` needs a WSL2 runner and stays out.
     Check {
         /// Leave the web UI out. The Rust-only loop: fmt, clippy, nextest, the
@@ -40,7 +41,7 @@ enum Task {
     /// page compared with its source.
     ///
     /// CI's `web` job runs this, and `cargo xtask check` runs it last, so the
-    /// commands are written once — here — and a runner cannot check something a
+    /// commands are written once, here. A runner cannot check something a
     /// developer's shell does not. It is the mirror of `check --no-web`, which is
     /// everything except this.
     WebCheck,
@@ -48,10 +49,10 @@ enum Task {
     ///
     /// CI's `history` job runs this, and it is the mechanical half of CONTRIBUTING's
     /// "Git history" rules. Every rule is a state this repository has been in: a merge
-    /// that kept one side's tree, a pull request that could not merge, and the same
+    /// that kept one side's tree, a pull request that could not merge. The same
     /// patch twice under two hashes.
     HistoryCheck {
-        /// The ref this branch will merge into. `origin/main` locally; CI passes the
+        /// The ref this branch will merge into. `origin/main` locally. CI passes the
         /// pull request's base branch.
         #[arg(long, value_name = "REF", default_value = "origin/main")]
         base: String,
@@ -60,10 +61,10 @@ enum Task {
     /// with the committed one.
     ///
     /// The document is committed because the TypeScript generated from it is
-    /// committed: a generator that asked a running daemon would be a build step
+    /// committed. A generator that asked a running daemon would be a build step
     /// that only works on the machine that has one. `web-check` runs the compare.
     WebSchema {
-        /// Compare instead of writing; a difference fails.
+        /// Compare instead of writing. A difference fails.
         #[arg(long)]
         check: bool,
     },
@@ -71,16 +72,16 @@ enum Task {
     /// tests.
     ///
     /// CI's `gui` job runs this, and `cargo xtask check` builds the shell but stops
-    /// there — `gui-tests` is a second gpui build, and the lint wants it too, since
+    /// there. `gui-tests` is a second gpui build, and the lint wants it too, since
     /// the harness changes what `cfg(test)` compiles under `--all-targets`. Before
-    /// this task, three of that job's steps were raw cargo lines; now the feature
+    /// this task, three of that job's steps were raw cargo lines. Now the feature
     /// pair and the order are written once.
     GuiCheck,
     /// Build a client, or the daemon it talks to, without running anything.
     ///
     /// `build` rather than `cargo build` for two reasons a newcomer pays for
     /// once each: the TUI is a library inside the `acpilot` binary *and* spawns
-    /// `acpilotd` as a sibling, so building it means building two packages; and
+    /// `acpilotd` as a sibling. Building it means building two packages. And
     /// the desktop app sits behind a `gui` feature that a plain `cargo run`
     /// forgets. Both facts live here instead of in a wiki page.
     Build {
@@ -124,15 +125,15 @@ enum Task {
     /// shell's tables, and the WebAssembly build of the palette solver.
     ///
     /// The frames come from the client itself (`acpilot-showcase` drives `App` and
-    /// paints through `ui::draw`), so this is the command to run after touching a
-    /// pane, a key or a token — the drift test that runs in `cargo test` fails until
+    /// paints through `ui::draw`). This is the command to run after touching a
+    /// pane, a key or a token. The drift test that runs in `cargo test` fails until
     /// it has.
     Showcase,
     /// Write the published `agents.toml` JSON Schema.
     Schema,
     /// Generate and sign the language-server catalog (ADR 0014).
     ///
-    /// The input is the reviewed `lsp/*.toml`; the output is
+    /// The input is the reviewed `lsp/*.toml`. The output is
     /// `marketplace/lsp/index-v1.json` and its detached `.sig`. The signing key is
     /// a 64-hex ed25519 seed, never read from a file in this repository.
     LspIndex {
@@ -167,7 +168,7 @@ enum Task {
     /// Run the daemon and the web dev server together, watching `web/` for edits.
     ///
     /// The page comes from Vite rather than from the daemon's embedded copy: the
-    /// point of this task is editing a `.svelte` file and seeing it, so nothing is
+    /// point of this task is editing a `.svelte` file and seeing it. Nothing is
     /// built and nothing has to be committed before it can be looked at.
     Dev,
     /// Build the web UI into `crates/acpilot-web/assets/`, where the daemon embeds it.
@@ -180,19 +181,20 @@ enum Task {
     /// Package a release: the tarballs, checksums, installers and SBOM cargo-dist
     /// produces from `dist-workspace.toml`.
     ///
-    /// The artifacts are the ones a release uploads, built locally: a change to the
-    /// config or to what a binary reports can be looked at without pushing a tag and
-    /// waiting for a runner. Only the host's target is built unless `--target` says
+    /// The artifacts are the ones a release uploads, built locally. A change to the
+    /// config, or to what a binary reports, can be looked at without pushing a tag
+    /// and waiting for a runner. Only the host's target is built unless `--target`
+    /// says
     /// otherwise, because the other six need a cross toolchain this task does not
     /// pretend to have.
     Dist {
-        /// Target triples to build for; the host's own target when none are given.
+        /// Target triples to build for. The host's own target when none are given.
         #[arg(long, value_name = "TRIPLE")]
         target: Vec<String>,
         /// Which half of the release to build.
         ///
         /// `local` is the archives for the named targets, which is what a runner can
-        /// build for itself; `global` is the installers, the formula and the SBOMs,
+        /// build for itself. `global` is the installers, the formula and the SBOMs,
         /// which are made once for the whole release. The release workflow runs the
         /// two halves on different machines, and running both on each of them would
         /// upload the same installer three times.
@@ -202,30 +204,30 @@ enum Task {
         /// `Cargo.toml`.
         ///
         /// dist names a release after the workspace manifest and refuses a `--tag`
-        /// that disagrees with it, while this repository's version comes from the
-        /// merged pull request's labels (`.github/scripts/next_version.py`). The task
-        /// writes this version into the generated installers and formulae, so they
+        /// that disagrees with it. This repository's version comes from the merged
+        /// pull request's labels (`.github/scripts/next_version.py`). The task
+        /// writes this version into the generated installers and formulae. They
         /// name the tag the release will actually create.
         #[arg(long, value_name = "X.Y.Z")]
         release_version: Option<String>,
     },
     /// Measure the CPU and memory of the programs a release ships (XT-4).
     ///
-    /// Starts a built binary against a temporary profile, drives one scripted load,
-    /// samples the whole process tree every 100 ms, and writes the figures beside the
-    /// window and the machine they came from to `docs/notes/resources.md`. A number
-    /// without its load and its hardware measures the machine.
+    /// Starts a built binary against a temporary profile. It drives one scripted load.
+    /// It samples the whole process tree every 100 ms. The figures go to
+    /// `docs/notes/resources.md`, with the window and the machine they came from.
+    /// A number without its load and its hardware measures the machine.
     ///
-    /// The rows a phase has not reached yet are named at the end of the run rather
-    /// than skipped silently: a language server needs one installed (P7), the window
-    /// needs a display (P10), the page needs a browser (P11), and `acpilotd-helper`
+    /// The rows a phase has not reached yet are named at the end of the run, not
+    /// skipped silently. A language server needs one installed (P7), the window
+    /// needs a display (P10), and the page needs a browser (P11). `acpilotd-helper`
     /// has no build until P9.
     Resources {
-        /// Measure the debug build. Release is what an archive carries; this is only
+        /// Measure the debug build. Release is what an archive carries. This is only
         /// for a fast loop, and the note records which profile it measured.
         #[arg(long)]
         debug: bool,
-        /// How many times each row is measured; the median is reported.
+        /// How many times each row is measured. The median is reported.
         #[arg(long, default_value_t = 3, value_name = "N")]
         repeats: u32,
         /// Compare the medians with the budgets and exit non-zero when one is past
@@ -351,14 +353,14 @@ impl App {
 
 /// The cargo invocations that produce `app`.
 ///
-/// Two facts that a plain `cargo build -p acpilot` hides, and that cost a
-/// newcomer an afternoon each:
+/// Two facts that a plain `cargo build -p acpilot` hides. Each one cost a
+/// newcomer an afternoon:
 ///
 /// * the TUI is a library inside the `acpilot` binary, and `acpilot tui` starts
-///   `acpilotd` as a *sibling binary* rather than linking it, so building the
-///   TUI means building two packages — a client whose daemon is missing only
-///   finds that out at launch;
-/// * the desktop app is behind a `gui` feature that is off by default, so that
+///   `acpilotd` as a *sibling binary* rather than linking it. Building the
+///   TUI means building two packages. A client whose daemon is missing only
+///   finds that out when the client runs.
+/// * the desktop app is behind a `gui` feature that is off by default. That
 ///   the workspace gate never compiles a renderer or needs a graphics stack.
 fn build_commands(app: App) -> Vec<Vec<&'static str>> {
     match app {
@@ -392,10 +394,10 @@ fn build(app: App, release: bool) -> bool {
 
 /// The cargo invocations that test `app`.
 ///
-/// `gui` is the one that is not the workspace gate: the shell's tests need the
+/// `gui` is the one that is not the workspace gate. The shell's tests need the
 /// `gui` feature and gpui's headless `test-support` harness, a pair the plain
 /// gate does not compile on purpose. The TUI's own tests live in its crate, not
-/// in the `acpilot` binary that links it, so the TUI set names that crate too.
+/// in the `acpilot` binary that links it. The TUI set names that crate too.
 fn test_commands(app: App) -> Vec<Vec<&'static str>> {
     match app {
         App::Tui => vec![vec![
@@ -406,7 +408,7 @@ fn test_commands(app: App) -> Vec<Vec<&'static str>> {
             "-p",
             "acpilotd",
         ]],
-        // `--no-fail-fast` for the same reason the workspace run has it: a
+        // `--no-fail-fast` for the same reason the workspace run has it. A
         // second failing test is another thing to fix in the same edit, and
         // CI's gui job has always run this way.
         App::Gui => vec![vec![
@@ -447,9 +449,9 @@ fn test(app: App) -> bool {
 /// Say where gpui's Linux libraries come from when a build or a test links it.
 ///
 /// The failure is almost never the code: gpui links a dev symlink that is its
-/// own package on Debian/Ubuntu, and `unable to find library -lxkbcommon-x11`
+/// own package on Debian/Ubuntu. `Unable to find library -lxkbcommon-x11`
 /// does not say where to get it. The list is in `crates/acpilot-gui/Cargo.toml`
-/// and ADR 0009 §5; naming it here is the afternoon it saves.
+/// and ADR 0009 §5. Naming it here is the afternoon it saves.
 fn warn_about_graphics(app: App) {
     if cfg!(target_os = "linux") && matches!(app, App::Gui | App::All) {
         eprintln!(
@@ -487,7 +489,7 @@ fn run_app(app: App, args: &[String]) -> ExitCode {
     };
 
     // Built before `cargo run` rather than left to it: the TUI starts `acpilotd`
-    // as the sibling of its own executable, and running the client alone would
+    // as the sibling of its own executable. Running the client alone would
     // start a daemon only if one had been built at some point before. Cargo
     // makes the second build of the same target a no-op.
     if !build(app, false) {
@@ -508,8 +510,8 @@ fn run_app(app: App, args: &[String]) -> ExitCode {
 /// generated from.
 ///
 /// Sorted by key because the same document must produce the same bytes from two
-/// builds: `serde_json`'s map order depends on whether the `preserve_order`
-/// feature was unified into the build, which differs between `cargo test -p` and a
+/// builds. `serde_json`'s map order depends on whether the `preserve_order`
+/// feature was unified into the build. That differs between `cargo test -p` and a
 /// workspace build. Key order is not a wire property.
 fn write_web_schema(check: bool) -> bool {
     let document =
@@ -565,7 +567,7 @@ fn canonical_document(value: serde_json::Value) -> serde_json::Value {
 
 /// The address `cargo xtask dev` binds the daemon to.
 ///
-/// `web/vite.config.ts` proxies `/v1` to exactly this address, so the fact is
+/// `web/vite.config.ts` proxies `/v1` to exactly this address. The fact is
 /// written in two languages and a change to either is a dev loop where every
 /// request misses. [`tests::the_dev_server_proxies_to_the_address_the_dev_task_binds`]
 /// is what keeps the halves together.
@@ -598,8 +600,8 @@ fn dev_daemon_arguments() -> [&'static str; 6] {
 ///
 /// `npm ci` rather than `npm install`: the lockfile is the dependency list, and a
 /// task that quietly rewrote it would change what CI installs. Only when there is
-/// no `node_modules` — a rebuild after a `.svelte` edit should not pay for the
-/// install again — so a changed lockfile is the one case this does not cover; that
+/// no `node_modules`. A rebuild after a `.svelte` edit should not pay for the
+/// install again — so a changed lockfile is the one case this does not cover. That
 /// is `npm install` in `web/`, run once by the person who changed it.
 fn install_web_dependencies() -> bool {
     let dir = web_dir();
@@ -622,13 +624,13 @@ fn install_web_dependencies() -> bool {
 /// The desktop shell's half of the gate: the lint that compiles it, the link, and
 /// the tests that need gpui's headless harness.
 ///
-/// This is the whole of CI's `gui` job, which is why it is a task: the workspace
-/// gate cannot cover the shell at all (`gui` is off by default so a plain `cargo
-/// test` needs no graphics stack), so the job is the only place the shell is
-/// checked — and before this, its steps were three raw cargo lines that a
+/// This is the whole of CI's `gui` job, which is why it is a task. The workspace
+/// gate cannot cover the shell at all, because `gui` is off by default so a plain
+/// `cargo test` needs no graphics stack. The job is the only place the shell is
+/// checked. Before this, its steps were three raw cargo lines that a
 /// developer had to reproduce by hand. A build rather than a `check` between the
-/// two, because the Linux link is exactly where gpui's missing `xkbcommon-x11`
-/// symlink shows up and a `check` neither links nor tests the binary.
+/// two. The Linux link is exactly where gpui's missing `xkbcommon-x11` symlink
+/// appears, and a `check` neither links nor tests the binary.
 fn check_gui() -> bool {
     let mut clippy = Command::new(env!("CARGO"));
     clippy.args(GUI_CLIPPY);
@@ -647,7 +649,7 @@ fn check_gui() -> bool {
 /// The clippy run for the shell.
 ///
 /// Both features, because `gui-tests` decides what the test targets compile and
-/// `--all-targets` lints them: linting `gui` alone would miss the harness code and
+/// `--all-targets` lints them. Linting `gui` alone would miss the harness code, and
 /// linting `gui-tests` alone would not be the shell a release builds.
 const GUI_CLIPPY: [&str; 9] = [
     "clippy",
@@ -671,7 +673,7 @@ const GUI_CLIPPY: [&str; 9] = [
 ///   review nobody can finish, and the merge button is a day late to learn it.
 /// - did a merge keep one parent's tree? `git merge -s ours` records the base as
 ///   merged and drops its work. The base is then an ancestor, so no later merge can
-///   conflict over what went missing — which is how 1,457 lines of `main` vanished
+///   conflict over what went missing. That is how 1,457 lines of `main` vanished
 ///   from a branch that then merged cleanly.
 /// - is a commit's patch already on the base? A squash merge leaves the same change
 ///   under a second hash, and the next merge carries it twice.
@@ -771,13 +773,13 @@ fn check_history(base: &str) -> bool {
 ///
 /// Two shapes that look identical and lose nothing. The first is the ordinary merge
 /// of a branch back into the base it started from: the base had no commits of its
-/// own, so the merge's tree *is* the branch's, and nothing on the other side could be
+/// own. The merge's tree *is* the branch's, and nothing on the other side could be
 /// dropped. `ancestor` answers whether one commit is already reachable from the
 /// other, which is what separates "there was nothing to merge" from "the work was
 /// thrown away".
 ///
 /// The second is a merge into a branch whose only commits since the fork change no
-/// files — the phase-start commit, say, which carries the phase's name and nothing
+/// files. The phase-start commit, say, which carries the phase's name and nothing
 /// else. Its tree matches the merge's because it had nothing to contribute, so failing
 /// here would refuse the first merge of every phase. `base` names the fork, and the
 /// dropped side is compared with it.
@@ -823,8 +825,8 @@ fn discarded_side(
 }
 
 /// Whether `old` is already reachable from `new`. `git merge-base --is-ancestor`
-/// answers 0 for yes and 1 for no; anything else is "cannot tell", which is treated
-/// as not an ancestor so an unreadable history still fails loudly.
+/// answers 0 for yes and 1 for no. Anything else is "cannot tell". That is treated
+/// as not an ancestor, so an unreadable history still fails loudly.
 fn is_ancestor(old: &str, new: &str) -> Option<bool> {
     match run_git(&["merge-base", "--is-ancestor", old, new])?.0 {
         0 => Some(true),
@@ -853,7 +855,7 @@ fn trees_match(first: &str, second: &str) -> Option<bool> {
 /// Run git in the repository, returning its exit code with whatever it printed.
 ///
 /// The code is kept rather than folded into a `bool` because these commands use it as
-/// an answer: `diff --quiet` says "different" with 1, and `merge-tree` says "conflicts"
+/// an answer: `diff --quiet` says "different" with 1. `merge-tree` says "conflicts"
 /// with 1. Stdout is preferred and stderr is the fallback, because `merge-tree` names
 /// the conflicted paths on one and `cherry` explains itself on the other.
 fn run_git(args: &[&str]) -> Option<(i32, String)> {
@@ -869,10 +871,10 @@ fn run_git(args: &[&str]) -> Option<(i32, String)> {
 
 /// The web UI's half of the gate: types, both test runs, and the built page.
 ///
-/// Commands that CI's `web` job does not repeat: the job runs this task, so there
+/// Commands that CI's `web` job does not repeat: the job runs this task. There
 /// is one list of what the web UI is checked with rather than two that agree until
 /// somebody edits one. The page is built last and then compared with the
-/// committed copy: the daemon embeds that file, so a `web/` change that was never
+/// committed copy: the daemon embeds that file. A `web/` change that was never
 /// built is a daemon serving yesterday's page.
 fn check_web() -> bool {
     if !install_web_dependencies() {
@@ -882,7 +884,7 @@ fn check_web() -> bool {
         return false;
     }
 
-    // Read before the scripts and again after: `schema` regenerates the types, so a
+    // Read before the scripts and again after: `schema` regenerates the types. A
     // change is a committed file that is behind the document it was generated from.
     let types = web_dir().join(WEB_TYPES);
     let types_before = fs::read(&types).unwrap_or_default();
@@ -900,8 +902,8 @@ fn check_web() -> bool {
         return false;
     }
 
-    // `npm run test:live` spawns the daemon this checkout built, so one has to
-    // exist: CI keeps the build in a step of its own for the same reason, and
+    // `npm run test:live` spawns the daemon this checkout built. One has to
+    // exist. CI keeps the build in a step of its own for the same reason, and
     // neither the test nor this task runs `cargo` from JavaScript.
     let mut daemon = Command::new(env!("CARGO"));
     daemon.args(WEB_LIVE_DAEMON_BUILD);
@@ -918,7 +920,7 @@ fn check_web() -> bool {
 
     // The page before the binaries: `acpilot` embeds the built page, so an e2e
     // run against a binary built first would drive the previous page from `web/`
-    // — the exact drift this task exists to catch, hidden inside the test that is
+    //. The exact drift this task exists to catch, hidden inside the test that is
     // supposed to catch it.
     let mut build = Command::new(npm());
     build.args(WEB_PAGE_BUILD).current_dir(web_dir());
@@ -926,9 +928,9 @@ fn check_web() -> bool {
         return false;
     }
 
-    // The e2e test drives a real browser against `acpilot serve`, so both binaries
+    // The e2e test drives a real browser against `acpilot serve`. Both binaries
     // it starts have to exist: the CLI that hosts the daemon and the fixture agent
-    // the profile names. Built here for the same reason as the daemon above — a
+    // the profile names. Built here for the same reason as the daemon above. A
     // test that runs `cargo` turns a failure into a build error.
     let mut binaries = Command::new(env!("CARGO"));
     binaries.args(WEB_E2E_BINARIES);
@@ -949,7 +951,7 @@ fn check_web() -> bool {
 /// The npm scripts the gate runs before the live one, in order.
 ///
 /// Named here rather than written out at each call so a test can hold them against
-/// `web/package.json`: a renamed script would otherwise fail as `Missing script`,
+/// `web/package.json`. A renamed script would otherwise fail as `Missing script`,
 /// which reads like a broken checkout.
 const WEB_UNIT_STEPS: [(&str, &[&str]); 3] = [
     // First, because the type check is what reads the generated file.
@@ -985,7 +987,7 @@ const WEB_PAGE_BUILD: [&str; 2] = ["run", "build"];
 ///
 /// The page is committed so `cargo build` needs no Node, and CI fails when a
 /// rebuild changes it. Answering the same question here is the whole point of
-/// putting the web's checks in the gate: a `.svelte` edit is caught before a push,
+/// putting the web's checks in the gate. A `.svelte` edit is caught before a push,
 /// and the rebuilt file is already in the working tree to commit.
 fn check_embedded_page() -> bool {
     let page = embedded_page_path();
@@ -1037,7 +1039,7 @@ fn run_web_build() -> ExitCode {
 /// Say what the build wrote and whether git still has to be told.
 ///
 /// The built page is committed so `cargo build` needs no Node, and CI fails when it
-/// no longer matches `web/`; this is the moment that difference exists, so it is the
+/// no longer matches `web/`. This is the moment that difference exists. It is the
 /// moment to name it rather than to read it out of a red job later.
 fn report_embedded_page() {
     let page = embedded_page_path();
@@ -1077,7 +1079,7 @@ fn embedded_page_path() -> PathBuf {
 /// The page, as the repository knows it: `web/`'s source path, relative to the root.
 const EMBEDDED_PAGE: &str = "crates/acpilot-web/assets/index.html";
 
-/// Whether the committed page still matches a fresh build; `None` when there is no
+/// Whether the committed page still matches a fresh build. `None` when there is no
 /// git to ask.
 ///
 /// `git status` rather than a byte comparison against a saved copy: whether the file
@@ -1096,7 +1098,7 @@ fn embedded_page_drift() -> Option<bool> {
 /// Which half of a release [`run_dist`] builds.
 ///
 /// The split is cargo-dist's own: archives (and the MSI/NSIS installers it makes per
-/// target) are `local`, made by a machine that can build for that target; the shell
+/// target) are `local`, made by a machine that can build for that target. The shell
 /// and PowerShell scripts, the Homebrew formula and the per-program SBOMs are
 /// `global`, made once. `all` is a developer's run, which wants everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -1119,13 +1121,13 @@ impl DistArtifacts {
 /// Build the artifacts a release uploads, with cargo-dist.
 ///
 /// Two prerequisites are checked rather than assumed, because both fail in a way
-/// whose error does not say what to do: `dist` itself, and the tool the configured
+/// whose error does not say what to do: `dist` itself. The tool the configured
 /// SBOM needs. Naming the install command here is the whole difference between a
 /// five-minute fix and a walk through cargo-dist's changelog.
 ///
-/// The version is pinned in `dist-workspace.toml` and CI fetches that one, so a local
+/// The version is pinned in `dist-workspace.toml` and CI installs that one. A local
 /// `dist` of another version is refused rather than used: generated archives,
-/// installer scripts and manifests are the output of a specific dist, and "the
+/// installer scripts and manifests are the output of a specific dist. "the
 /// release built on the runner" and "the release built here" have to be the same
 /// thing for `xtask dist` to mean anything.
 fn run_dist(
@@ -1181,9 +1183,9 @@ fn run_dist(
     }
 
     // Two runs, because they make different things and the second one is seconds of
-    // work: the archives belong to a target and are built by the machine that names
-    // it, while the installer scripts, the formula and the checksum file are made
-    // once per program. `host` mode alone builds only the installers for *this*
+    // work. The archives belong to a target and are built by the machine that names
+    // it. The installer scripts, the formula and the checksum file are made once per
+    // program. `host` mode alone builds only the installers for *this*
     // machine's OS, which would leave the PowerShell script out of a run on Linux.
     if artifacts.builds_local() {
         // A local run with no `--target` builds the host. Naming it changes nothing
@@ -1205,10 +1207,10 @@ fn run_dist(
         };
         let mut local = Command::new("dist");
         // `--artifacts=local` is not implied by `--target`: without it dist also
-        // writes the global installers and the formula, and a release that built
+        // writes the global installers and the formula. A release that built
         // those on three runners would upload three files with one name.
         // `--output-format=json` is the build's manifest. It is the only place a
-        // later build on another machine can read these archives' checksums from;
+        // later build on another machine can read these archives' checksums from.
         // see `local_manifest_path`.
         local.args(["build", "--artifacts=local", "--output-format=json"]);
         for target in &built {
@@ -1248,7 +1250,7 @@ fn run_dist(
             return ExitCode::FAILURE;
         }
 
-        if !mark_shell_installers() {
+        if !mark_installers() {
             return ExitCode::FAILURE;
         }
     }
@@ -1264,12 +1266,12 @@ fn run_dist(
 /// (`manifest::load_and_merge_manifests`), and a global build on a fresh checkout has
 /// none. `release.yml` therefore uploads this file beside each target's archives and
 /// `installers` downloads both into `target/distrib` before the global build. Without
-/// it every shell installer prints "no checksums to verify" — which is what v0.2.7
-/// shipped, and what the checksum guard below refuses.
+/// it every shell installer warns that it has no checksums. That is what v0.2.7
+/// shipped, and what the digest guard below refuses.
 ///
 /// The name is the target list, as cargo-dist's own CI names the file. Only the
 /// `-dist-manifest.json` suffix is load-bearing: it is what dist looks for. One file
-/// per target list is also the unit `keep_target_artifacts` narrows, so a rebuild of
+/// per target list is also the unit `keep_target_artifacts` narrows. A rebuild of
 /// that target replaces it rather than adding a second copy of the same digest.
 fn local_manifest_path(targets: &[String]) -> PathBuf {
     dist_dir().join(format!("{}-dist-manifest.json", targets.join("-")))
@@ -1277,9 +1279,9 @@ fn local_manifest_path(targets: &[String]) -> PathBuf {
 
 /// Run a local dist build and keep the manifest it writes to stdout.
 ///
-/// `--output-format=json` puts the manifest on stdout; dist's progress goes to stderr,
+/// `--output-format=json` puts the manifest on stdout. Dist's progress goes to stderr,
 /// so the file is the document and nothing else. It is written to a `.part` path and
-/// renamed on success: dist reads every `*dist-manifest.json` beside it as input, and a
+/// renamed on success: dist reads every `*dist-manifest.json` beside it as input. A
 /// file created empty before the build would be a parse error rather than a build.
 fn run_local_build(name: &str, mut command: Command, manifest: &Path, targets: &[String]) -> bool {
     println!("==> {name}");
@@ -1346,12 +1348,12 @@ fn host_target() -> Option<String> {
 ///
 /// A local build merges every `*dist-manifest.json` already beside it into the one it
 /// writes. A manifest named for one target could therefore carry another target's
-/// digest, and the global build reads all of them: whichever file it reads last wins
+/// digest. The global build reads all of them: whichever file it reads last wins
 /// for a shared artifact. A rebuilt archive could then be checked against the digest
 /// from before the rebuild, and the installer would reject the archive beside it.
 ///
 /// One file per target, holding only that target, gives each archive one
-/// authoritative digest. Rebuilding the target replaces its file, so the stale digest
+/// authoritative digest. Rebuilding the target replaces its file. The stale digest
 /// of anything else it used to carry goes with it.
 fn keep_target_artifacts(manifest: &mut serde_json::Value, targets: &[String]) -> usize {
     let Some(artifacts) = manifest
@@ -1390,15 +1392,15 @@ fn keep_built_targets(path: &Path, targets: &[String]) -> Result<usize, String> 
 /// The line a formula needs so a Homebrew copy reports itself as `brew`.
 ///
 /// dist generates the formula from the same archive the tarball users download, and
-/// that archive's `install.json` says `tarball` — which is true of the bytes and false
-/// of the installation. The formula is the package that put them in the Cellar, so it
+/// that archive's `install.json` says `tarball`. That is true of the bytes and false
+/// of the installation. The formula is the package that put them in the Cellar. It
 /// writes its own marker in the same directory as the binary, through `version`,
 /// which the formula already declares. Without it `acpilot update` would treat a
 /// `brew` copy as the user's own and write inside a keg that `brew upgrade` will
 /// discard.
 ///
 /// The marker is JSON in a Ruby string: `\"` is how a double quote is written inside
-/// one, and `#{version}` is the formula's own version, so the two cannot drift.
+/// one, and `#{version}` is the formula's own version. The two cannot drift.
 const BREW_MARKER: &str = "(bin/\"install.json\").write(\"{\\\"method\\\":\\\"brew\\\",\\\"version\\\":\\\"#{version}\\\"}\")";
 
 /// The fragment that says a formula has already been marked.
@@ -1407,18 +1409,18 @@ const BREW_MARKED: &str = "\\\"method\\\":\\\"brew\\\"";
 /// Write the marker into the formula that installs `acpilot`, in each `def install`
 /// block.
 ///
-/// The aliases dist writes (`bin.install_symlink`) are skipped: a symlink is not the
-/// copy that answers `current_exe`, and a formula whose only install line was an
-/// alias would otherwise get a marker in a keg that holds no binary of ours.
+/// The aliases dist writes (`bin.install_symlink`) are skipped. A symlink is not the
+/// copy that answers `current_exe`. A formula whose only install line was an alias
+/// would otherwise get a marker in a keg that holds no binary of ours.
 ///
 /// Only the client's formula writes it: `bin/install.json` is one path in the prefix,
-/// so two formulae that both write it cannot be installed together — Homebrew refuses
-/// to link one path out of two kegs — and the daemon's formula has no question to
+/// so two formulae that both write it cannot be installed together. Homebrew refuses
+/// to link one path out of two kegs. The daemon's formula has no question to
 /// answer that the client's marker does not. A run that finds no formula installing
 /// `acpilot` is a failure rather than a pass, because then nothing can say `brew`.
 ///
 /// One per platform block rather than once per file: the formula has a separate
-/// `install` for each `on_macos`/`on_linux` branch, and whichever branch runs is the
+/// `install` for each `on_macos`/`on_linux` branch. Whichever branch runs is the
 /// one whose binary answers `current_exe`.
 fn mark_homebrew_formulas() -> bool {
     let dir = dist_dir();
@@ -1487,10 +1489,10 @@ fn mark_homebrew_formulas() -> bool {
 
 /// Insert the marker after every `bin.install` line of one formula, and only those.
 ///
-/// Indentation is copied from the line it follows, because the generated formula
-/// indents by platform nesting and a marker at the wrong depth is a syntax error in
-/// Ruby rather than a cosmetic difference. A formula that already says `brew` is left
-/// exactly as it is, so running the task twice is not two markers.
+/// Indentation is copied from the line it follows. The generated formula indents by
+/// platform nesting, and a marker at the wrong depth is a syntax error in Ruby rather
+/// than a cosmetic difference. A formula that already says `brew` is left
+/// exactly as it is. Running the task twice is not two markers.
 fn with_brew_marker(formula: &str) -> Result<String, String> {
     if formula.contains(BREW_MARKED) {
         return Ok(formula.to_owned());
@@ -1520,7 +1522,7 @@ fn with_brew_marker(formula: &str) -> Result<String, String> {
 /// Whether a formula line installs a file, rather than a symlink to one.
 ///
 /// `bin.install_symlink` shares the prefix, and dist writes it for every alias a
-/// package declares, so the two are one character apart in a file nobody reads
+/// package declares. The two are one character apart in a file nobody reads
 /// closely.
 fn installs_a_file(line: &str) -> bool {
     line.strip_prefix("bin.install")
@@ -1535,7 +1537,7 @@ const CLIENT_PROGRAM: &str = "acpilot";
 ///
 /// The name is quoted, so `bin.install "acpilot"` matches while `"acpilotd"`,
 /// `"acpilot-gui"` and `bin.install_symlink` do not. dist writes one `bin.install`
-/// per file; a line that names more than one matches on its first name.
+/// per file. A line that names more than one matches on its first name.
 fn installs_program(formula: &str, program: &str) -> bool {
     let start = format!("bin.install \"{program}\"");
     formula.lines().map(str::trim).any(|line| {
@@ -1563,7 +1565,7 @@ fn parse_release_version(text: &str) -> Result<&str, String> {
 /// The same text with dist's version replaced, or [`None`] when it names none.
 ///
 /// Split from the file walk so the substitution has a test without a dist run. Those
-/// files write the version three ways — `releases/download/v0.1.0`, `version "0.1.0"`
+/// files write the version three ways. `Releases/download/v0.1.0`, `version "0.1.0"`
 /// and `"version":"0.1.0"` — which is why the bare number is what changes, bounded so
 /// that a longer version is left alone.
 fn retagged(text: &str, manifest: &str, version: &str) -> Option<String> {
@@ -1573,9 +1575,10 @@ fn retagged(text: &str, manifest: &str, version: &str) -> Option<String> {
 
 /// Replace a bare version wherever it is a whole number of its own.
 ///
-/// `0.1.0` becomes `0.2.7` inside a URL, a `version` line and a JSON field alike, while
-/// `10.1.0` and `0.1.0-rc1` are left as they are: a substring replacement would rewrite
-/// a different version, which is a bug that waits for the one release with a `10` in it.
+/// `0.1.0` becomes `0.2.7` inside a URL, a `version` line and a JSON field alike.
+/// `10.1.0` and `0.1.0-rc1` are left as they are. A substring replacement would
+/// rewrite a different version, which is a bug that waits for the one release with a
+/// `10` in it.
 fn replace_version(text: &str, from: &str, to: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1626,23 +1629,28 @@ const INSTALLER_MARKER: &str =
     ensure mkdir -p \"$_acpilot_state\"
     printf '{\"method\":\"tarball\"}\\n' > \"$_acpilot_state/install.json\"";
 
-/// Mark the shell installers, and refuse one that hashes no archive.
+/// Mark every installer the release ships, and refuse one that verifies no archive.
 ///
-/// dist writes a checksum into the installer for every archive whose checksum it can
-/// find in `target/distrib`'s `*-dist-manifest.json` files. The `installers` job starts
-/// on an empty checkout, so a run that downloads only the archives — and not the
-/// manifests the archives jobs upload beside them — ships a script that trusts the
-/// transport and nothing else. v0.2.7 printed "no checksums to verify", and no step
-/// noticed. The guard below compares against the archives this job was given, not
-/// against the target list: a target dist plans but no runner builds is a name the
-/// installer already could not download.
+/// dist writes a checksum into a shell installer for every archive whose checksum it
+/// can find in `target/distrib`'s `*-dist-manifest.json` files. The `installers` job
+/// starts on an empty checkout. A run that downloads only the archives, and not the
+/// manifests the archives jobs upload beside them, is that case. It ships a script
+/// that trusts the transport and nothing else. v0.2.7 printed a warning that it had no checksums,
+/// and no step
+/// noticed. The guard compares against the archives this job was given, not against the
+/// target list. A target dist plans but no runner builds is a name the installer
+/// already could not download.
+///
+/// The PowerShell template in dist 0.32 has no checksum branch at all. v0.2.13 shipped
+/// three `.ps1` files that unpacked whatever arrived. [`mark_windows_installer`] writes
+/// the table and the check they do not have, from the same `.sha256` files.
 ///
 /// The marker is the other half of the promise. A script that leaves no record of
 /// itself leaves a copy that cannot say whether it may update.
 ///
-/// Both changes are text, as [`retag_for_release`] is. Neither touches an archive, so
+/// All of this is text, as [`retag_for_release`] is. None of it touches an archive, so
 /// this runs after dist packaged everything.
-fn mark_shell_installers() -> bool {
+fn mark_installers() -> bool {
     let dir = dist_dir();
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -1654,13 +1662,16 @@ fn mark_shell_installers() -> bool {
     let mut installers: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "sh"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext == "sh" || ext == "ps1")
+        })
         .collect();
     installers.sort();
     if installers.is_empty() {
         eprintln!(
-            "==> dist: no shell installer was written and the config asks for one, so an \
-             installed copy cannot say how it arrived"
+            "==> dist: no shell or PowerShell installer was written and the config asks \
+             for one, so an installed copy cannot say how it arrived"
         );
         return false;
     }
@@ -1678,29 +1689,18 @@ fn mark_shell_installers() -> bool {
         };
         let Some(program) = installer_program(&name) else {
             eprintln!(
-                "==> dist: {name} is not named `<program>-installer.sh`, so which archives \
-                 it should verify cannot be counted"
+                "==> dist: {name} is not named `<program>-installer.sh` or \
+                 `<program>-installer.ps1`, so which archives it should verify cannot be \
+                 counted"
             );
             return false;
         };
-        let (named, verified) = installer_checksum_counts(&text);
-        let present = archives_for_program(&dir, program);
-        if verified == 0 || verified != present {
-            eprintln!(
-                "==> dist: {name} names {named} archive(s) and verifies {verified}, but this \
-                 build has {present} archive(s) for {program}, so it hands `tar` a download \
-                 nothing checked. dist reads those checksums from the `*-dist-manifest.json` \
-                 files in target/distrib. `release.yml`'s archives jobs upload theirs beside \
-                 the archives, and `installers` downloads both: without the manifest a \
-                 global build has the archives and no checksums."
-            );
-            return false;
-        }
-        let Some(marked) = marked_installer(&text) else {
-            eprintln!(
-                "==> dist: {name} does not print `everything's installed!`, so there is no \
-                 place to name the installation it made"
-            );
+        let marked = if name.ends_with(".ps1") {
+            mark_windows_installer(&dir, &name, program, &text)
+        } else {
+            mark_shell_installer(&dir, &name, program, &text)
+        };
+        let Some(marked) = marked else {
             return false;
         };
         if marked != text
@@ -1714,20 +1714,168 @@ fn mark_shell_installers() -> bool {
     true
 }
 
-/// The program a shell installer installs, from dist's name for the script.
-///
-/// dist writes `<package>-installer.sh`, and the archives the script names are
-/// `<package>-<triple>.tar.gz` or `.zip`. Reading the program back from the name is
-/// what makes the count below one installer's, not the whole directory's: every
-/// installer names all seven targets but only the three every program has.
-fn installer_program(name: &str) -> Option<&str> {
-    name.strip_suffix("-installer.sh")
+/// Add the marker to a shell installer, and refuse one that hashes no archive.
+fn mark_shell_installer(dir: &Path, name: &str, program: &str, text: &str) -> Option<String> {
+    let (named, verified) = installer_checksum_counts(text);
+    let present = archives_for_program(dir, program);
+    if verified == 0 || verified != present {
+        eprintln!(
+            "==> dist: {name} names {named} archive(s) and verifies {verified}, but this \
+             build has {present} archive(s) for {program}, so it hands `tar` a download \
+             nothing checked. dist reads those checksums from the `*-dist-manifest.json` \
+             files in target/distrib. `release.yml`'s archives jobs upload theirs beside \
+             the archives, and `installers` downloads both: without the manifest a \
+             global build has the archives and no checksums."
+        );
+        return None;
+    }
+    let Some(marked) = marked_installer(text) else {
+        eprintln!(
+            "==> dist: {name} does not print `everything's installed!`, so there is no \
+             place to name the installation it made"
+        );
+        return None;
+    };
+    Some(marked)
 }
 
-/// How many of a program's archives this build was given; each must be verified.
+/// Add the digest of every archive, and the marker, to a PowerShell installer.
+///
+/// dist's PowerShell template downloads an archive and hands it to `Expand-Archive`
+/// with nothing in between: a truncated or substituted download becomes a program.
+/// The table below holds each archive's digest from its `.sha256` file in
+/// `target/distrib`, and the release signs those files. The check that compares them
+/// runs before the unpack. That is the same guard the shell installer gets from dist's
+/// template.
+///
+/// A run with no sidecar for an archive it would ship fails here. It does not install
+/// an unverified download, for the reason v0.2.7 exists. An installer that verifies
+/// nothing looks exactly like one that verifies everything until it matters.
+fn mark_windows_installer(dir: &Path, name: &str, program: &str, text: &str) -> Option<String> {
+    let digests = archive_digests(dir, program);
+    let present = archives_for_program(dir, program);
+    if digests.is_empty() || digests.len() != present {
+        eprintln!(
+            "==> dist: {name} can verify {} of this build's {present} archive(s) for \
+             {program}, so it would hand `Expand-Archive` a download nothing checked. \
+             The digest is read from `<archive>.sha256` beside the archive in \
+             target/distrib; `release.yml`'s archives jobs upload those sidecars.",
+            digests.len()
+        );
+        return None;
+    }
+    let marked = windows_marked(text, &digests)?;
+    Some(marked)
+}
+
+/// The program an installer installs, from dist's name for the script.
+///
+/// dist writes `<package>-installer.sh` or `<package>-installer.ps1`, and the archives
+/// the script names are `<package>-<triple>.tar.gz` or `.zip`. Reading the program back
+/// from the name is what makes the count below one installer's, not the whole
+/// directory's. Every installer names all seven targets, but only the three every
+/// program has.
+fn installer_program(name: &str) -> Option<&str> {
+    name.strip_suffix("-installer.sh")
+        .or_else(|| name.strip_suffix("-installer.ps1"))
+}
+
+/// The digest each archive of `program` publishes, from its `.sha256` sidecar.
+///
+/// dist writes `<archive>.sha256` beside the archive in `sha256sum` form. That is the
+/// hex digest, two spaces, then the name, so the digest is the first 64 characters. A
+/// sidecar that is not a digest is left out rather than embedded. That omission makes
+/// the count in [`mark_windows_installer`] fail instead of shipping a bad table.
+fn archive_digests(dir: &Path, program: &str) -> Vec<(String, String)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut digests: Vec<(String, String)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_archive_of(program, &name) {
+                return None;
+            }
+            let sidecar = fs::read_to_string(dir.join(format!("{name}.sha256"))).ok()?;
+            let digest = sidecar.trim().get(..64)?.to_ascii_lowercase();
+            digest
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+                .then_some((name, digest))
+        })
+        .collect();
+    digests.sort();
+    digests
+}
+
+/// The fragment that says a PowerShell installer is already marked.
+const WINDOWS_MARKED: &str = "$acpilot_archive_checksums";
+
+/// The check PowerShell runs on a download, before `Expand-Archive` sees it.
+const WINDOWS_CHECKSUM_CHECK: &str = "
+  # acpilot: refuse a download that is not the archive this release published.
+  $expected = $acpilot_archive_checksums[$artifact_name]
+  if (-not $expected) {
+    throw \"no published checksum for $artifact_name, so this installer cannot verify it\"
+  }
+  $actual = (Get-FileHash -Path $dir_path -Algorithm SHA256).Hash.ToLower()
+  if ($actual -ne $expected) {
+    throw \"checksum mismatch for ${artifact_name}: expected $expected, got $actual\"
+  }
+";
+
+/// The marker a PowerShell installer writes, so its own copy may replace itself.
+///
+/// The archive's `install.json` is unpacked into a temporary tree and deleted with it,
+/// and Windows has no `$XDG_DATA_HOME`. `%LOCALAPPDATA%\acpilot` is where
+/// `acpilot_host::install` looks on this platform, so the two agree on the one path.
+const WINDOWS_INSTALLER_MARKER: &str = "
+  # acpilot: say how this copy arrived (ADR 0010). The archive's install.json is
+  # unpacked into a temporary tree and deleted with it.
+  $acpilot_state = Join-Path $env:LOCALAPPDATA \"acpilot\"
+  New-Item -ItemType Directory -Force -Path $acpilot_state | Out-Null
+  Set-Content -Path (Join-Path $acpilot_state \"install.json\") -Value '{\"method\":\"tarball\"}' -Encoding Ascii";
+
+/// The installer with the digest table, the check and the marker added.
+///
+/// Returns `None` when the text has no `Download` function, no download to check or no
+/// place to name the installation. All three are dist template changes, and an
+/// installer this cannot mark is one this refuses to ship. A second pass returns the
+/// text unchanged, because a marker written twice is a file rewritten on every run.
+fn windows_marked(text: &str, digests: &[(String, String)]) -> Option<String> {
+    if text.contains(WINDOWS_MARKED) {
+        return Some(text.to_owned());
+    }
+    let download = "\nfunction Download(";
+    let at = text.find(download)?;
+    let mut marked = String::with_capacity(text.len() + 2048);
+    marked.push_str(&text[..at]);
+    marked.push_str("\n# acpilot: the digest each archive publishes (P12-1). dist's PowerShell\n");
+    marked.push_str("# template unpacks the download without hashing it, so this table is the\n");
+    marked.push_str("# only thing between a truncated transfer and a program. The values are\n");
+    marked.push_str("# the contents of the `.sha256` files the release signs.\n");
+    marked.push_str("$acpilot_archive_checksums = @{\n");
+    for (name, digest) in digests {
+        marked.push_str(&format!("  \"{name}\" = \"{digest}\"\n"));
+    }
+    marked.push_str("}\n");
+    marked.push_str(&text[at..]);
+
+    let download = "  Invoke-DownloadFile -client $wc -url $url -path $dir_path\n";
+    let at = marked.find(download)? + download.len();
+    marked.insert_str(at, WINDOWS_CHECKSUM_CHECK);
+
+    let installed = "\n}\n\nfunction Get-TargetTriple(";
+    let at = marked.find(installed)?;
+    marked.insert_str(at, WINDOWS_INSTALLER_MARKER);
+    Some(marked)
+}
+
+/// How many of a program's archives this build was given. Each must be verified.
 ///
 /// The source tarball is not a program's archive: it is made by the global build and
-/// has its own checksum, so counting it would demand a checksum the installer never
+/// has its own checksum. Counting it would demand a checksum the installer never
 /// names. `.tar.gz` is unix and `.zip` is Windows, the two formats
 /// `dist-workspace.toml` declares.
 fn archives_for_program(dir: &Path, program: &str) -> usize {
@@ -1782,12 +1930,12 @@ fn marked_installer(text: &str) -> Option<String> {
 /// Write the release tag into the installers and formulae dist just generated.
 ///
 /// dist names a release after the workspace manifest, and `dist build --tag` is checked
-/// against that rather than overriding it, so a release whose version comes from a
+/// against that rather than overriding it. A release whose version comes from a
 /// merged pull request's labels would otherwise ship a formula and two installers
 /// pointing at a tag nobody creates. The tag is text: no archive, checksum or signature
 /// is touched, which is why this can run after dist has packaged everything.
 ///
-/// A file with nothing to rewrite is a failure rather than a skip — it would mean dist
+/// A file with nothing to rewrite is a failure rather than a skip. It would mean dist
 /// stopped writing the tag where this expects it, and the alternative is publishing an
 /// installer that downloads a 404.
 fn retag_for_release(version: &str) -> bool {
@@ -1844,7 +1992,7 @@ fn retag_for_release(version: &str) -> bool {
 /// Generate the SBOMs the config asks for, and put them where dist declares them.
 ///
 /// `cargo-cyclonedx = true` makes dist *attach* a `.cdx.xml` per program to the
-/// release and marks the artifact as already generated; generating it is a step in
+/// release and marks the artifact as already generated. Generating it is a step in
 /// the CI job cargo-dist writes, not something `dist build` does. This repeats that
 /// step locally, so a run here has the same files a run on a runner would.
 fn build_sboms() -> bool {
@@ -1856,7 +2004,7 @@ fn build_sboms() -> bool {
 
     // cargo-cyclonedx writes beside each crate's manifest, and dist expects every
     // artifact under `target/distrib/`. Moved rather than copied: a `.cdx.xml` left
-    // in a crate directory is a file that shows up in `git status` and, eventually,
+    // in a crate directory is a file that appears in `git status` and, eventually,
     // in a commit.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = Vec::new();
@@ -1875,7 +2023,7 @@ fn build_sboms() -> bool {
     }
     // `cargo cyclonedx` writes one per workspace member, and the release attaches
     // the three declared ones. The libraries' SBOMs are neither attached nor useful
-    // here, so they are deleted rather than left beside a manifest for `git status`
+    // here. They are deleted rather than left beside a manifest for `git status`
     // to find, or moved into a directory that is supposed to be a release's files.
     let mut kept = 0;
     for source in &found {
@@ -1941,7 +2089,7 @@ const SHIPPED_PACKAGES: [&str; 3] = ["acpilot-cli", "acpilotd", "acpilot-gui"];
 /// The cargo-dist version `dist-workspace.toml` pins, read from the file itself.
 ///
 /// Parsed by line rather than by a TOML parser: `xtask` needs one key from one file
-/// it also reads comments out of, and a dependency for that would be a dependency in
+/// it also reads comments out of. A dependency for that would be a dependency in
 /// every developer's build.
 fn configured_dist_version() -> Option<String> {
     let text = fs::read_to_string(dist_config_path()).ok()?;
@@ -2036,11 +2184,11 @@ fn report_dist_artifacts() {
 ///
 /// Neither is useful alone: the page is served from `web/` by Vite, and every call
 /// it makes is proxied to the daemon on [`DEV_ADDR`]. They are spawned instead of
-/// being handed to a shell so that stopping one stops both — a dev loop left with a
+/// being handed to a shell so that stopping one stops both. A dev loop left with a
 /// stray daemon holding a port is the failure that costs an afternoon.
 fn run_dev() -> ExitCode {
-    // Built before anything is spawned: twenty seconds of cargo output printed over
-    // a page that answers no route until it finishes is the launch people abandon.
+    // Built before anything is spawned. Twenty seconds of cargo output printed over a
+    // page that answers no route until it finishes is the moment people abandon.
     if !build(App::Daemon, false) || !install_web_dependencies() {
         return ExitCode::FAILURE;
     }
@@ -2086,8 +2234,8 @@ fn run_dev() -> ExitCode {
     stop(&mut web);
 
     // A signal is how this task is meant to end: Ctrl-C reaches both children
-    // because they share the terminal's process group, and `code()` is `None` for a
-    // process that was terminated rather than one that returned.
+    // because they share the terminal's process group. `Code()` is `None` for a
+    // process that was closed rather than one that returned.
     if status.success() || status.code().is_none() {
         ExitCode::SUCCESS
     } else {
@@ -2097,9 +2245,9 @@ fn run_dev() -> ExitCode {
 
 /// Wait until one of the two children exits, and say which.
 ///
-/// Polled rather than blocking on one of them: a daemon that cannot bind its port
+/// Polled rather than blocking on one of them. A daemon that cannot bind its port
 /// (already in use, a token file it may not read) leaves a page whose every request
-/// misses, and that is worth stopping for instead of debugging in two terminals.
+/// misses. That is worth stopping for instead of debugging in two terminals.
 fn supervise(daemon: &mut Child, web: &mut Child) -> std::io::Result<(&'static str, ExitStatus)> {
     loop {
         if let Some(status) = web.try_wait()? {
@@ -2114,7 +2262,7 @@ fn supervise(daemon: &mut Child, web: &mut Child) -> std::io::Result<(&'static s
 
 /// Stop a child that is still running, and reap it either way.
 ///
-/// `wait` matters as much as `kill`: a child that is not reaped is a zombie holding
+/// `wait` matters as much as `kill`. A child that is not reaped is a zombie holding
 /// the port it bound, which is the next run's "address already in use".
 fn stop(child: &mut Child) {
     if matches!(child.try_wait(), Ok(None)) {
@@ -2162,21 +2310,21 @@ fn run_check(no_web: bool) -> ExitCode {
         }
     }
 
-    // The shell sits behind a `gui` feature that is off by default, so neither the
-    // clippy nor the test run above compiles it: without this step, a refactor
-    // that breaks the desktop build is found by CI's `gui` job and nowhere else.
+    // The shell sits behind a `gui` feature that is off by default. Neither the
+    // clippy nor the test run above compiles it. Without this step, a refactor that
+    // breaks the desktop build is found by CI's `gui` job and nowhere else.
     // A build rather than a `check`, because linking is where gpui's missing
-    // Linux symlink shows up, and it is the same call `cargo xtask build gui`
+    // Linux symlink appears. It is the same call `cargo xtask build gui`
     // makes. The shell's *tests* stay out of the gate: they need `gui-tests` on
-    // top, and `cargo xtask test gui` is that run.
+    // top. `Cargo xtask test gui` is that run.
     if !build(App::Gui, false) {
         return ExitCode::FAILURE;
     }
 
-    // The web UI is a second toolchain, and its checks are a task of their own so
-    // that CI's `web` job runs exactly these: a `check` that stopped at `cargo`
-    // would be one that says yes while the page the daemon serves no longer
-    // matches its source. `--no-web` is the Rust-only loop; it says so rather
+    // The web UI is a second toolchain. Its checks are a task of their own so
+    // that CI's `web` job runs exactly these. A `check` that stopped at `cargo` would
+    // be one that says yes while the page the daemon serves no longer matches its
+    // source. `--no-web` is the Rust-only loop. It says so rather
     // than pretending the Node steps passed.
     if no_web {
         println!("==> web skipped (--no-web): types, tests and the embedded page were not checked");
@@ -2202,15 +2350,15 @@ fn run_check(no_web: bool) -> ExitCode {
 
 /// The other half of each platform pair, type-checked from here.
 ///
-/// Unix and macOS are built first and Windows last, which otherwise means a
-/// Windows-only module can stop compiling without anyone finding out until a CI
-/// runner says so. `cargo check` type-checks `cfg`'d code for another target
-/// without linking, so the unix machine everyone is sitting at can catch it.
+/// Unix and macOS are built first and Windows last. Otherwise a Windows-only module
+/// can stop compiling without anyone finding out until a CI runner says so.
+/// `cargo check` type-checks `cfg`'d code for another target
+/// without linking. The unix machine everyone is sitting at can catch it.
 ///
 /// This is a convenience, not the authority: CI's matrix builds every platform
 /// natively (`cargo clippy --all-targets` on windows-latest and macos-latest), and
 /// that is what actually protects `main`. A target whose std is not installed is
-/// skipped with a printed note — a developer is not expected to carry all three.
+/// skipped with a printed note. A developer is not expected to carry all three.
 fn check_platforms() -> bool {
     const TARGETS: [&str; 3] = [
         "x86_64-pc-windows-msvc",
@@ -2236,7 +2384,7 @@ fn check_platforms() -> bool {
             "--all-targets",
             // Optional transports are off: `russh`'s crypto backend compiles C
             // for the target, which needs that target's toolchain, and the SSH
-            // module has no `cfg` in it — there is nothing platform-specific to
+            // module has no `cfg` in it. There is nothing platform-specific to
             // learn by cross-checking it. CI builds it natively on each OS.
             "--no-default-features",
             "--target",
@@ -2272,7 +2420,7 @@ fn installed_targets() -> Vec<String> {
 /// The design phase's P0-5 probe: a standalone crate plus a helper that cargo never compiles.
 ///
 /// Same commands as the `p0-5 probe` job in `.github/workflows/ci.yml`, spawned
-/// directly rather than through a shell — a bash bundled with an editor is not
+/// directly rather than through a shell. A bash bundled with an editor is not
 /// part of the toolchain, and several agents may run this.
 fn check_probe() -> bool {
     let dir = probe_dir();
@@ -2354,9 +2502,9 @@ fn probe_command(program: &str, target: Option<&Path>) -> Command {
     command
 }
 
-/// A checkout reached over `\\wsl.localhost` would otherwise build the probe
-/// into the `target/` the Linux toolchain also owns, where the Windows build
-/// fails on files it cannot replace. An explicit `CARGO_TARGET_DIR` wins.
+/// A checkout reached over `\\wsl.localhost` would otherwise build the probe into the
+/// `target/` the Linux toolchain also owns. The Windows build then fails on files it
+/// cannot replace. An explicit `CARGO_TARGET_DIR` wins.
 fn probe_target_dir(dir: &Path) -> Option<PathBuf> {
     if std::env::var_os("CARGO_TARGET_DIR").is_some() {
         return None;
@@ -2381,7 +2529,7 @@ fn run_step(name: &str, mut command: Command) -> bool {
     }
 }
 
-/// `python3` on Unix, `python` on Windows; whichever answers `--version`.
+/// `python3` on Unix, `python` on Windows. Whichever answers `--version`.
 fn python() -> Option<&'static str> {
     ["python3", "python"].into_iter().find(|candidate| {
         Command::new(candidate)
@@ -2396,7 +2544,7 @@ fn python() -> Option<&'static str> {
 /// Write `site/src/data/themes.json` from the built-in extensions.
 ///
 /// The site does not parse TOML at build time and does not reimplement contrast:
-/// it renders the palettes and ratios the binary actually ships, so a gallery
+/// it renders the palettes and ratios the binary actually ships. A gallery
 /// image cannot disagree with the gate that enforces it.
 fn run_docs_data() -> ExitCode {
     let registry = match acpilot_extensions::Registry::built_in() {
@@ -2428,8 +2576,8 @@ fn run_docs_data() -> ExitCode {
 /// Write the showcase's data and the wasm solver the page runs.
 ///
 /// Two kinds of artefact, one command: the JSON documents are captured from the
-/// running client, and the `.wasm` module is the product's solver compiled for a
-/// browser. They are regenerated together because they are shown together — a page
+/// running client. The `.wasm` module is the product's solver compiled for a
+/// browser. They are regenerated together because they are shown together. A page
 /// whose frames are current but whose palette solver is not would be a demo that is
 /// half the build it claims to be.
 fn run_showcase() -> ExitCode {
@@ -2505,9 +2653,9 @@ fn write_wasm(root: &Path) -> bool {
 /// Write every published JSON Schema under `site/public/schema/`.
 ///
 /// The files are in `public/` because that is where the docs site serves them
-/// from, and each schema's `$id` is that URL: publishing the docs publishes the
-/// schema. Generated rather than hand-edited, so an artifact cannot describe a
-/// file the loader refuses — a drift test in each crate compares this output with
+/// from. Each schema's `$id` is that URL: publishing the docs publishes the
+/// schema. Generated rather than hand-edited. An artifact cannot describe a
+/// file the loader refuses. A drift test in each crate compares this output with
 /// the committed copy.
 fn run_schema() -> ExitCode {
     let schemas = [
@@ -2730,7 +2878,7 @@ fn run_lsp_index(signing_key: Option<&str>, input: &Path, output: &Path) -> Exit
 /// The order matters. The index is parsed first, because signing a listing this build
 /// would refuse publishes a signature over something no client can use. The key is then
 /// checked against the public half every build trusts: a signature by any other key
-/// verifies nowhere, and finding that out at signing time is better than after a release.
+/// verifies nowhere. Finding that out at signing time is better than after a release.
 /// Finally the bytes written are verified through `acpilot_extensions::index::verify`, so
 /// the command cannot emit a pair that disagrees with itself.
 fn run_ext_index(signing_key: Option<&str>, input: &Path, output: &Path) -> ExitCode {
@@ -2812,7 +2960,7 @@ fn run_ext_index(signing_key: Option<&str>, input: &Path, output: &Path) -> Exit
 
 /// Whether this key's public half is the one every build trusts.
 ///
-/// The id is the same for every registry, so the key is the identity: a signature that
+/// The id is the same for every registry. The key is the identity: a signature that
 /// names `acpilot-release` but was made by another key would be refused by every client.
 fn signs_as_maintainer(key: &ed25519_dalek::SigningKey) -> bool {
     encode_hex(key.verifying_key().as_bytes())
@@ -2860,7 +3008,7 @@ mod tests {
         let key = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32]);
         let bytes = br#"{"schema_version":1,"extensions":[]}"#;
         let detached = detached_signature(&key, bytes);
-        // `verify` refuses to let any key call itself `acpilot-release`, so the test
+        // `verify` refuses to let any key call itself `acpilot-release`. The test
         // signature names its own key and proves the bytes rather than the id the
         // maintainer's key owns.
         let detached = acpilot_extensions::index::DetachedSignature {
@@ -2902,10 +3050,43 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_installer_checksums_every_archive_before_unpacking_it() {
+        // The shape dist 0.32 writes, trimmed to the parts the marker needs. v0.2.13
+        // shipped this with no digest anywhere: the download went straight to
+        // `Expand-Archive`.
+        let installer = "\n$app_version = '0.2.13'\n\nfunction Download($download_url, $platforms, $arch) {\n  $url = \"$download_url/$artifact_name\"\n  Invoke-DownloadFile -client $wc -url $url -path $dir_path\n  Expand-Archive -Path $dir_path -DestinationPath \"$tmp\";\n}\n\nfunction Invoke-Installer($artifacts, $platforms) {\n  try {\n    Invoke-Installer -artifacts $fetched\n  } catch {\n    throw 'failed'\n  }\n}\n\nfunction Get-TargetTriple($platforms) {\n";
+        let digests = vec![(
+            "acpilot-cli-x86_64-pc-windows-msvc.zip".to_owned(),
+            "f50170833cea5590a87ff0582248394bc9f1296754ebeddbe7936282099ea8f4".to_owned(),
+        )];
+        let marked = windows_marked(installer, &digests).expect("the template has both places");
+        assert!(
+            marked.contains("$acpilot_archive_checksums = @{")
+                && marked.contains("\"acpilot-cli-x86_64-pc-windows-msvc.zip\" = \"f501"),
+            "a table without the archive's digest verifies nothing: {marked}"
+        );
+        let check = marked.find("Get-FileHash").expect("the download is hashed");
+        let unpack = marked.find("Expand-Archive").expect("the template unpacks");
+        assert!(
+            check < unpack,
+            "the digest is checked after the unpack, which is no check: {marked}"
+        );
+        assert!(
+            marked.contains("$env:LOCALAPPDATA") && marked.contains("install.json"),
+            "a copy with no marker is a copy `acpilot update` refuses: {marked}"
+        );
+        assert_eq!(
+            windows_marked(&marked, &digests).as_deref(),
+            Some(marked.as_str()),
+            "a second pass writes the table and the marker once"
+        );
+    }
+
+    #[test]
     fn an_installer_that_checksums_no_archive_is_refused() {
         // The shape dist 0.32 writes for one archive, as v0.2.7 shipped it. The branch
-        // has `_zip_ext` and no `_checksum_style`, which is the "no checksums to
-        // verify" line a real install printed.
+        // has `_zip_ext` and no `_checksum_style`, which is the "no checksums" line a
+        // real install printed.
         let blind = r#"        "acpilot-cli-x86_64-unknown-linux-gnu.tar.gz")
             _arch="x86_64-unknown-linux-gnu"
             _zip_ext=".tar.gz"
@@ -2929,6 +3110,10 @@ mod tests {
             Some("acpilot-cli")
         );
         assert_eq!(installer_program("acpilotd-installer.sh"), Some("acpilotd"));
+        assert_eq!(
+            installer_program("acpilot-cli-installer.ps1"),
+            Some("acpilot-cli")
+        );
         assert_eq!(installer_program("install.sh"), None);
 
         assert!(is_archive_of(
@@ -2973,7 +3158,7 @@ mod tests {
     fn a_targets_manifest_holds_only_that_targets_archives() {
         // The shape a second local build starts from: its own archive, and the digest
         // of another target's archive that the first build's manifest merged in. The
-        // global build reads every manifest, so that digest could win for an archive
+        // global build reads every manifest. That digest could win for an archive
         // this run rebuilt, and the installer would reject the archive beside it.
         let mut manifest = serde_json::json!({
             "artifacts": {
@@ -3012,9 +3197,9 @@ mod tests {
     /// One job's text: from its key to the next sibling job key.
     ///
     /// Text and not YAML, for the same reason the other workflow tests read text: an
-    /// xtask is a build script, and a parser here would be a dependency to answer one
-    /// question. A job key is exactly two spaces and no space after them; a comment
-    /// is not, so a comment mentioning a job cannot move the boundary.
+    /// xtask is a build script. A parser here would be a dependency to answer one
+    /// question. A job key is exactly two spaces and no space after them. A comment
+    /// is not. A comment mentioning a job cannot move the boundary.
     fn job_block<'a>(workflow: &'a str, job: &str) -> &'a str {
         let start = workflow
             .find(&format!("\n  {job}:"))
@@ -3036,15 +3221,15 @@ mod tests {
 
     #[test]
     fn no_push_can_publish_the_required_checks_name() {
-        // A push run and the pull request run of one branch share a concurrency group,
-        // so opening the pull request cancels the push a minute in, and GitHub records
+        // A push run and the pull request run of one branch share a concurrency group.
+        // Opening the pull request therefore cancels the push a minute in. GitHub records
         // a check run for every job of the cancelled run. A `cancelled` entry under a
         // name the ruleset requires counts as not-success: #302 read `BLOCKED` with
-        // all thirteen jobs green, twice, and deleting the cancelled push run is what
+        // all thirteen jobs green, twice. Deleting the cancelled push run is what
         // moved it to `clean` each time.
         //
         // Two attempts that did not help are the reason this test reads the triggers
-        // and not only the job: `!cancelled()` still left the entry, and an `if:` that
+        // and not only the job: `!cancelled()` still left the entry. An `if:` that
         // excludes push events still published the name, because a job that is in the
         // run at all publishes it. Only the run's absence fixes it.
         let workflow = fs::read_to_string(path_in_repo(".github/workflows/ci.yml"))
@@ -3238,7 +3423,7 @@ end
     #[test]
     fn building_the_tui_builds_the_daemon_it_spawns() {
         // `acpilot tui` looks for `acpilotd` beside its own executable, so a TUI
-        // build that left the daemon behind would launch and then fail.
+        // build that left the daemon behind would start and then fail.
         assert_eq!(
             build_commands(App::Tui),
             vec![vec!["-p", "acpilot-cli", "-p", "acpilotd"]]
@@ -3294,7 +3479,7 @@ end
     fn the_dev_server_proxies_to_the_address_the_dev_task_binds() {
         // The address is one fact in two languages: here, where the daemon binds,
         // and in `web/vite.config.ts`, where Vite forwards `/v1`. A task that binds
-        // somewhere else is a page whose every request misses, and the failure
+        // somewhere else is a page whose every request misses. The failure
         // looks like a broken API rather than a mistyped port.
         let vite =
             fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/vite.config.ts"))
@@ -3308,7 +3493,7 @@ end
 
     #[test]
     fn the_web_build_writes_where_the_daemon_looks_for_the_page() {
-        // `acpilot_web` reads `assets/index.html` through `include_str!`; a build
+        // `acpilot_web` reads `assets/index.html` through `include_str!`. A build
         // pointed anywhere else is a page the daemon never serves.
         let source = web_dir().join("vite.config.ts");
         let vite = fs::read_to_string(&source).expect("web/vite.config.ts");
@@ -3322,7 +3507,7 @@ end
     fn running_the_tui_asks_the_cli_for_its_tui_subcommand() {
         assert_eq!(run_package(App::Tui), Some(&["-p", "acpilot-cli"][..]));
         assert_eq!(run_entry(App::Tui), &["tui"]);
-        // The daemon and the GUI are their own binaries; nothing goes between
+        // The daemon and the GUI are their own binaries. Nothing goes between
         // `--` and the caller's arguments.
         assert!(run_entry(App::Daemon).is_empty());
         assert!(run_entry(App::Gui).is_empty());
@@ -3332,9 +3517,9 @@ end
     fn the_shipped_programs_are_the_ones_a_release_installs() {
         // cargo-dist ships a package only when its manifest says so, and the three
         // that do are the three a person ends up running. Stated as an exact set
-        // because the failure this guards against is an addition: a test fixture
-        // that grew a binary (`acpilot-mock-agent`) or a developer tool
-        // (`acpilot-terminal-colours`) joining a release because nobody looked.
+        // because the failure this guards against is an addition. A test fixture that
+        // grew a binary (`acpilot-mock-agent`), or a developer tool
+        // (`acpilot-terminal-colours`), could join a release because nobody looked.
         let mut shipped = Vec::new();
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
         for entry in fs::read_dir(&crates).expect("crates/ is a directory") {
@@ -3378,7 +3563,7 @@ end
             .into_iter()
             .chain([WEB_LIVE_STEP, WEB_E2E_STEP])
         {
-            // `npm test` is the bare script; `npm run <name>` names one.
+            // `npm test` is the bare script. `Npm run <name>` names one.
             let script = if args[0] == "run" { args[1] } else { "test" };
             assert!(
                 manifest.contains(&format!("\"{script}\":")),
@@ -3393,9 +3578,9 @@ end
 
     #[test]
     fn the_web_job_runs_the_task_that_checks_the_web_ui() {
-        // The job is one `cargo xtask` line now, so the subcommand's name is the
-        // only thing holding the two together: renaming it without the workflow
-        // is a red runner that says `unrecognized subcommand`, not a smaller gate.
+        // The job is one `cargo xtask` line now. The subcommand's name is the
+        // only thing holding the two together. Renaming it without the workflow is a
+        // red runner that says `unrecognized subcommand`, not a smaller gate.
         let workflow = fs::read_to_string(path_in_repo(".github/workflows/ci.yml"))
             .expect("CI is a workflow file");
         assert!(
@@ -3411,7 +3596,7 @@ end
         // `apt-get update`. On a runner that could not resolve `security.ubuntu.com`
         // that step failed before a test ran, and the log read like a font problem.
         // The runner image already has Chromium's libraries and fonts, so the browser
-        // alone is enough — and a missing library now fails inside the e2e run, where
+        // alone is enough. A missing library now fails inside the e2e run, where
         // the browser names it. The Playwright image is not the alternative it looks
         // like: it carries no C toolchain, and this job compiles Rust.
         let workflow = fs::read_to_string(path_in_repo(".github/workflows/ci.yml"))
@@ -3422,7 +3607,7 @@ end
             .find("\n  gui:")
             .expect("the gui job follows the web job");
         // The commands, not the prose: the comment above the step names the flag it
-        // refuses to pass, so a whole-block search would fail against its own
+        // refuses to pass. A whole-block search would fail against its own
         // explanation.
         let runs: Vec<&str> = rest[..end]
             .lines()
@@ -3446,7 +3631,7 @@ end
     fn a_merge_that_keeps_one_parents_tree_dropped_the_other_side() {
         // The shape `git merge -s ours` makes: the merge's tree is one parent's, so the
         // other side's changes are absent while history records the base as merged.
-        // Comparing the merge with both parents is what catches it; comparing it with
+        // Comparing the merge with both parents is what catches it. Comparing it with
         // the merge base does not, because the base is already an ancestor.
         // A commit named after the side it matches is a commit whose tree *is* that
         // side's: `discarded_side` is handed ids, and `same` is identity here.
@@ -3483,9 +3668,9 @@ end
     #[test]
     fn a_merge_into_the_base_it_started_from_drops_nothing() {
         // The shape a pull request makes when its base has no commits of its own:
-        // the merge's tree is the branch's, and the base is already an ancestor of
-        // the branch, so there was no work there to lose. Every phase branch starts
-        // this way, so failing here would refuse the normal workflow.
+        // the merge's tree is the branch's. The base is already an ancestor of
+        // the branch. There was no work there to lose. Every phase branch starts
+        // this way. Failing here would refuse the normal workflow.
         let same = |a: &str, b: &str| Some(a == b);
         let base_behind = |old: &str, new: &str| Some(old == "main" && new == "branch");
         let no_fork = |_: &str, _: &str| None;
@@ -3529,7 +3714,7 @@ end
 
     #[test]
     fn the_history_job_checks_the_branch_and_fetches_both_parents() {
-        // The check compares a merge with both of its parents, so a shallow clone has
+        // The check compares a merge with both of its parents. A shallow clone has
         // nothing to compare: `fetch-depth: 0` is the other half of the job's promise.
         let workflow = fs::read_to_string(path_in_repo(".github/workflows/ci.yml"))
             .expect("CI is a workflow file");
@@ -3581,7 +3766,7 @@ end
 
     #[test]
     fn check_can_leave_the_web_ui_out() {
-        // The Rust-only loop: the Node steps are a second toolchain, and a check
+        // The Rust-only loop: the Node steps are a second toolchain. A check
         // that always paid for it is one people work around instead of running.
         let cli = Cli::try_parse_from(["xtask", "check", "--no-web"]).expect("--no-web parses");
         assert!(matches!(cli.command, Task::Check { no_web: true }));
@@ -3604,7 +3789,7 @@ end
 
     #[test]
     fn the_pinned_dist_version_is_what_the_install_hint_asks_for() {
-        // The pin is the reproducibility claim: CI fetches this version, so a local
+        // The pin is the reproducibility claim: CI installs this version, so a local
         // build of another one is a different release with the same name.
         let pinned = configured_dist_version().expect("dist-workspace.toml pins cargo-dist");
         // A full version, not a requirement: `0.32` and `^0.32.0` cannot be

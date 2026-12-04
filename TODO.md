@@ -3115,6 +3115,24 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     must run Homebrew on the architecture the arm64 formula names, so a rerun is its
     remedy. The cancelled job lost no version: `publish` was skipped rather than
     failed, and the tag was still absent when `version` ran again.
+  - **Release 2026-12-04 (`v0.2.13`):** the run after #385 merged, `47223513567`, went
+    green on all twelve jobs on its first attempt, with `ci.yml`'s run `47223513856`
+    green beside it, and published at 00:02:30Z from merge `792bf6e`. It carried no
+    release label, so `version` bumped the patch from `v0.2.12`, which #384's merge had
+    published at 19:51:31Z. **Audit:** 73 assets, every one `uploaded` and none empty,
+    each with a digest in GitHub's record, and all 20 lines of `sha256.sum` equal the
+    digest stored for the asset each one names. The tap moved to `d1cf1e9`
+    ("acpilot 0.2.13"): the three formulae declare `0.2.13`, and all twelve
+    `url`/`sha256` pairs sit on tag `v0.2.13` and match `sha256.sum`. The arm64 macOS
+    archive was fetched and compared, not trusted: 17,261,953 bytes hashing to
+    `abb573a4…bce73e`, equal to the formula, the sum file and the `.sha256` sidecar,
+    `sha256sum -c` OK, and the archive holds `acpilot`, `install.json`, `README.md`,
+    `LICENSE-MIT` and `LICENSE-APACHE`. Plain downloads of that one file truncated six
+    times here with an OpenSSL record error, which is a transport fault rather than a
+    bad asset (the digests clear the asset); `docs/notes/release-download.md` records
+    the ranged fetch that rebuilt it. **Open:** installability is the release's own
+    `homebrew` job, which ran `brew install` on the arm64 macOS runner. No machine on
+    this Linux box can run Homebrew, so that install did not happen locally.
 - **Progress 2026-11-04:** a version difference can now say how to fix it. ADR 0010 decides
   install provenance: every installation except a bare binary drop ships `install.json`
   (`{method, version?}`) beside the program or under a shared prefix, because only the

@@ -45,10 +45,10 @@ pub use windows::make_executable;
 
 #[cfg(unix)]
 pub(crate) use unix::{
-    default_endpoint, default_shell, detach, private_dir, private_file, spawn_pty,
+    default_endpoint, default_shell, detach, marker_roots, private_dir, private_file, spawn_pty,
 };
 
 #[cfg(windows)]
 pub(crate) use windows::{
-    default_endpoint, default_shell, detach, private_dir, private_file, spawn_pty,
+    default_endpoint, default_shell, detach, marker_roots, private_dir, private_file, spawn_pty,
 };

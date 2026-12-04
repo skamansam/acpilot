@@ -175,6 +175,30 @@ promise the tool.
 - Match the surrounding module's tone and its habit of justifying a refusal.
 - Prefer editing an existing module to adding a parallel one.
 
+## Documentation
+
+Use the `documentation-writer` skill for every change to the website or to any other
+documentation in this repository. That covers `site/src/content/docs/`, `docs/`,
+`README.md`, `CONTRIBUTING.md`, `docs/api.md`, and the help text a person reads.
+
+Load the skill before you write, and name the Diátaxis quadrant the page belongs
+to:
+
+| Quadrant | The reader wants | Where it lives here |
+| --- | --- | --- |
+| Tutorial | to learn by doing | `ground-school/installation`, `first-flight` |
+| How-to guide | to finish one task | `flight-deck/update`, `systems/hosts`, `safety/` |
+| Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
+| Explanation | to understand why | `systems/`, `ground-school/design`, `docs/adr/`, `docs/notes/` |
+
+- One page, one quadrant, one reader. Split a page that teaches, instructs and
+  specifies at once instead of growing it.
+- State the type, audience, goal and scope before you write. A page with no named
+  reader is a page nobody reads.
+- For a new page, propose the outline first and wait for approval before writing
+  the body, as the skill asks.
+- The skill governs shape and structure. STE governs the sentences.
+
 ## Prose style
 
 Use the `asd-ste100` skill for every new or changed piece of prose. This rule

@@ -17,6 +17,11 @@ What is checked:
 - The route lists on the API page. A route under `Today` or `Remote drivers` has
   to be registered, with the method the list names. A route under `Planned` must
   not be registered, because that is what "planned" means.
+- Every other `/v1` route a page names, with or without a method beside it. A
+  page that says `GET /v1/files/grep` is making the same promise as the API
+  page, and drifts the same way. A wildcard (`/v1/acp/*`) is a summary, not a
+  claim about one path, so it is left alone. The relay page is left alone too:
+  its routes are served by `acpilot-relay`, not the daemon.
 
 Run it with no arguments from the repository root. It reads its sources from
 the repository, so a CI runner and a laptop see the same files.
@@ -36,6 +41,7 @@ TODO = ROOT / "TODO.md"
 DAEMON = ROOT / "crates" / "acpilotd" / "src"
 DOCS = ROOT / "site" / "src" / "content" / "docs"
 API_PAGE = DOCS / "flight-deck" / "api.md"
+RELAY_PAGE = DOCS / "systems" / "relay.md"
 
 PILL = re.compile(r'<span class="pill pill--(flying|boarding|hangar)">.*?</span>')
 CODE = re.compile(r"\bP(\d+(?:\.\d+)?)(?:-(\d+))?\b")
@@ -45,6 +51,15 @@ TICKET_BOX = re.compile(r"^\s*-\s*\[([ x])\]\s*\*\*P(\d+(?:\.\d+)?)-(\d+)", re.M
 ROUTE = re.compile(r"\.route\(\s*\"([^\"]+)\"")
 METHOD = re.compile(r"\b(get|post|put|patch|delete|head|options)\s*\(")
 CLAIM = re.compile(r"^([A-Z]{2,7}(?:/[A-Z]{2,7})*)\s+(/\S*)$")
+INLINE = re.compile(r"`([^`\n]+)`")
+FENCE = re.compile(r"^\s*```")
+METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS"}
+# A scheme and host are not part of the route. Without this, the substring in
+# a URL from another service (`/api/v1/credits`) reads as one of ours.
+URL_HOST = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s]+")
+# The path has to start the token, or follow a delimiter. A path glued to more
+# path (`/api/v1/credits`) belongs to somebody else.
+MENTION = re.compile(r"(?<![A-Za-z0-9_./-])/v1/[^\s`,|()\"'<>]*")
 
 
 def phase_states() -> dict[str, str]:
@@ -193,9 +208,80 @@ def route_claims(body: str) -> list[tuple[set[str], str]]:
     return claims
 
 
-def check_routes() -> list[str]:
+def method_words(word: str) -> set[str] | None:
+    """The methods in a word such as `GET` or `GET/POST`, or None for prose."""
+    methods = set(word.upper().split("/"))
+    return methods if methods <= METHODS else None
+
+
+def route_mentions(page: Path) -> list[tuple[int, set[str] | None, str]]:
+    """The `/v1` routes a page names, with the methods beside it when there are some.
+
+    Two shapes count. Inline code carries the method in the same span
+    (``GET /v1/health``). A fenced block carries it as the first word of the
+    line, the way the API page's lists are written (`GET /v1/health  # ...`).
+    A path on its own is still a claim that the route exists.
+    """
+    mentions: list[tuple[int, set[str] | None, str]] = []
+    fenced = False
+    for number, line in enumerate(page.read_text().splitlines(), 1):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            words = line.split()
+            if len(words) >= 2:
+                methods = method_words(words[0])
+                if methods and words[1].startswith("/v1/"):
+                    path = words[1].split("?")[0].rstrip(".,;:")
+                    mentions.append((number, methods, path))
+            continue
+        for span in INLINE.findall(line):
+            words = span.split()
+            for index, word in enumerate(words):
+                path = MENTION.search(URL_HOST.sub("", word))
+                if path is None:
+                    continue
+                methods = method_words(words[index - 1]) if index else None
+                mentions.append((number, methods, path.group(0).split("?")[0].rstrip(".,;:")))
+    return mentions
+
+
+def check_route_mentions(routes: dict[str, set[str]]) -> list[str]:
+    """Every route a page names, against the routes the daemon registers.
+
+    The API page has its own check, because its `Planned` list must name routes
+    that do not exist yet. The relay page documents another binary.
+    """
+    problems: list[str] = []
+    for page in sorted(DOCS.rglob("*")):
+        if page.suffix not in (".md", ".mdx") or not page.is_file():
+            continue
+        if page in (API_PAGE, RELAY_PAGE):
+            continue
+        for number, methods, path in route_mentions(page):
+            if "*" in path or path.count("{") != path.count("}"):
+                # A wildcard or a half-written placeholder summarises more than
+                # one route, or none, so it cannot be compared.
+                continue
+            if path not in routes:
+                problems.append(
+                    f"{page.relative_to(ROOT)}:{number}: names {path}, which the daemon does not register"
+                )
+                continue
+            # `WS /v1/terminals/{id}/attach` upgrades from a GET, so the path is
+            # the claim and the method has no separate registration.
+            missing = (methods or set()) - {"WS"} - {method.upper() for method in routes[path]}
+            if missing:
+                problems.append(
+                    f"{page.relative_to(ROOT)}:{number}: names {'/'.join(sorted(missing))} {path}, "
+                    f"but the daemon registers {path} as {' '.join(sorted(routes[path])).upper()}"
+                )
+    return problems
+
+
+def check_routes(routes: dict[str, set[str]]) -> list[str]:
     text = API_PAGE.read_text()
-    routes = registered_routes()
     problems: list[str] = []
     for title in ("Today", "Remote drivers"):
         body = section(text, title)
@@ -234,13 +320,17 @@ def check_routes() -> list[str]:
 def main() -> int:
     phases = phase_states()
     tickets = ticket_states(phases)
-    problems = check_pills(phases, tickets) + check_routes()
+    routes = registered_routes()
+    problems = check_pills(phases, tickets) + check_routes(routes) + check_route_mentions(routes)
     if problems:
         for problem in problems:
             print(problem)
         print(f"docs-facts: {len(problems)} disagreement(s)")
         return 1
-    print(f"docs-facts: pills agree with {len(phases)} phases and routes agree with the daemon")
+    print(
+        f"docs-facts: pills agree with {len(phases)} phases, "
+        f"and route mentions agree with {len(routes)} registered routes"
+    )
     return 0
 
 

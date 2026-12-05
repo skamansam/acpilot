@@ -3148,8 +3148,9 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
 - [ ] **P12-2** Versioning (`0.1.0`), `CHANGELOG.md` via `git-cliff`, release workflow with signed tags, reproducible builds documented.
   - **Changelog 2026-12-05:** `CHANGELOG.md` is now generated from the history by
     `scripts/changelog.sh` from `cliff.toml`. It holds every tag from `v0.1.0` to
-    `v0.2.17` and the commits after the last tag: 286 of the 341 commits, because a
-    merge is skipped. A prefix decides the section, so `feat` lands under Added and
+    `v0.2.17` and the commits after the last tag: 280 of the 341 commits, because the
+    62 merge commits are skipped by their parent count. A prefix decides the section,
+    so `feat` lands under Added and
     `fix` under Fixed, and the gitmoji after the prefix is dropped. A message from
     before the prefix rule lands under Changes rather than disappearing.
     `scripts/changelog.sh notes <tag>` prints one release's section, and the

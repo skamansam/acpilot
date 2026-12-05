@@ -7,6 +7,10 @@ publishes the same section through `git cliff`.
 
 ## Unreleased
 
+### Added
+
+- generate the changelog and the release notes from git-cliff ([b356561](https://github.com/skamansam/acpilot/commit/b35656125ff8b8d1ac341a55325879722e75d58d))
+
 ### Build and chores
 
 - bump wasmtime to 48.0.11 for RUSTSEC-2026-0633..-0642 ([03287f6](https://github.com/skamansam/acpilot/commit/03287f6ae5bbcf5d9a1e8f1581519e10a36a5104))
@@ -104,7 +108,6 @@ publishes the same section through `git cliff`.
 - import .tmTheme files from a folder and report the skips ([470e53c](https://github.com/skamansam/acpilot/commit/470e53c0f115c14f3f2953416f24b98af144c897))
 - import a folder's syntax file once, and name what a package leaves out ([3225fdc](https://github.com/skamansam/acpilot/commit/3225fdc79d75ff378c445728b9413d2e7d5cc756))
 - assert the package warning without a path separator ([6fd0423](https://github.com/skamansam/acpilot/commit/6fd042369bbef387a31a82d508052397c3f22862))
-- Phase 4.6: Mod shop (#374) ([918dd3d](https://github.com/skamansam/acpilot/commit/918dd3d186d51111208a091834aa9f865016830c))
 
 ### Continuous integration
 
@@ -139,9 +142,6 @@ publishes the same section through `git cliff`.
 ### Build and chores
 
 - start Phase 4.5: Models ([9b999d2](https://github.com/skamansam/acpilot/commit/9b999d2c35273af7d0b5160141a9cf0cdde55ebc))
-- merge main into the phase branch ([d54cf51](https://github.com/skamansam/acpilot/commit/d54cf51ee028fb59f977977d1f52059436db5969))
-- merge main into the phase branch ([4daafe0](https://github.com/skamansam/acpilot/commit/4daafe019e3e4b8c2ca64714f406a2c393fe878a))
-- merge Phase 4.5: Models ([6dcb21d](https://github.com/skamansam/acpilot/commit/6dcb21dd08e3e31de5ace474c35a6011fa728662))
 
 ### Changes
 
@@ -156,7 +156,6 @@ publishes the same section through `git cliff`.
 - check the guide's phase and item shapes ([ab88a63](https://github.com/skamansam/acpilot/commit/ab88a632e4c8e77505f4cbf74d40dac4d442f478))
 - allow a phase with no open item ([862a0c2](https://github.com/skamansam/acpilot/commit/862a0c2732eaeb46f6e416c22def7e094d062bda))
 - require an item issue to sit under its phase issue ([ffe7ab8](https://github.com/skamansam/acpilot/commit/ffe7ab865609bb0f43c5098bf3f12397c8deca66))
-- guard a phase PR and a stacked ticket PR ([c308651](https://github.com/skamansam/acpilot/commit/c308651460f4b31cb120d7b6c0d177848048100f))
 
 ### Documentation
 
@@ -174,12 +173,10 @@ publishes the same section through `git cliff`.
 ### Fixed
 
 - let history-check pass a merge whose side changed nothing ([c93030c](https://github.com/skamansam/acpilot/commit/c93030ce2f2c52648ce75094f7abcf34f270327b))
-- pass a merge whose side changed nothing ([0f68403](https://github.com/skamansam/acpilot/commit/0f68403e536b163054873cf5b575d8d5ad904e59))
 - keep valid skills and ask which agent starts ([d861a37](https://github.com/skamansam/acpilot/commit/d861a37efa196c73d391b276e501cc78c66c3a15))
 - keep valid recipe skills and recognise the recipe agent ([f386485](https://github.com/skamansam/acpilot/commit/f386485c954377b7a85d108a0a354d554f262848))
 - answer the permission card before the terminal ([8b176e2](https://github.com/skamansam/acpilot/commit/8b176e2c8068f6893f57dd795cf5a8c305cdf4a4))
 - keep the review reachable over the card and its pickers ([f5bf079](https://github.com/skamansam/acpilot/commit/f5bf079e3ef361000084346906045083658756b2))
-- merge the post-merge review fixes for #371 ([06dc985](https://github.com/skamansam/acpilot/commit/06dc98551cb8caf877095f3a925bf91a893e18f1))
 - take curve25519-dalek 5.1.0 for RUSTSEC-2026-0620 ([d952c62](https://github.com/skamansam/acpilot/commit/d952c62bbae4b88068d9d47aa418ed190a0af79a))
 - ship dist's manifest so installers carry checksums ([3fdf319](https://github.com/skamansam/acpilot/commit/3fdf319113b893a6220faff186bfbeaecaa04db3))
 - give each archive one authoritative checksum ([87ffd9d](https://github.com/skamansam/acpilot/commit/87ffd9d2a570f3f9b1d8dcea701792c45dda4aed))

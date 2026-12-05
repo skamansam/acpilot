@@ -82,6 +82,14 @@ one tag would publish.[^changelog] The `publish` job installs git-cliff and runs
 that second command. It passes the tag the run is about to create. So the release
 body and a local preview are the same text.
 
+A merge commit never appears. Git says which commits have two parents, and the
+script names each one to git-cliff as a skipped commit. A tag on a merge still
+ends its version, because skipping a commit does not remove it from the walk.
+
+`notes` refuses a tag that already exists. `--unreleased` would put the new
+commits under a version that never had them, and a published version already has
+its section in `CHANGELOG.md`.
+
 A message without a prefix is kept rather than dropped. The history starts before
 the prefix rule, and the section named Changes holds those commits.
 

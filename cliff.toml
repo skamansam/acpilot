@@ -41,6 +41,10 @@ commit_preprocessors = [
 ]
 # An unlabelled message is history from before the prefix rule, and a release that
 # hid it would be a release that hid half the project. It lands under Changes.
+#
+# A merge is skipped by its parents in `scripts/changelog.sh`, not here. A merge of
+# a phase branch reads `Phase 4.6: Mod shop (#374)`, so nothing in the subject says
+# it has two parents. The first rule only catches a merge that names itself.
 commit_parsers = [
   { message = "^Merge ", skip = true },
   { message = "^Revert ", group = "Reverted" },

@@ -6,7 +6,7 @@ description: "How the build, the checks and the release work, written for the pe
 
 This is the developer section of the manual. It records how the repository works,
 not what the product does. A reader who wants the product starts at
-[ground school](../../ground-school/installation/). A reader who is about to change
+[ground school](../ground-school/installation/). A reader who is about to change
 code, cut a release, or answer "why is CI red" starts here.
 
 The unit of this section is the concept: one file, one subject. Each concept lists
@@ -16,22 +16,22 @@ source wins and the concept is wrong.
 
 ## Start here
 
-- [The repository map](orientation/repository-map.md) - which crate holds what, and where a change belongs.
-- [The gate](orientation/the-gate.md) - the commands a change must pass, and what each one proves.
-- [Documentation](orientation/documentation.md) - which document answers which question, and which one to update.
-- [Branches, PRs and commits](workflow/branches-and-prs.md) - the branch shapes, the PR bodies, and the merge order.
+- [The repository map](orientation/repository-map/) - which crate holds what, and where a change belongs.
+- [The gate](orientation/the-gate/) - the commands a change must pass, and what each one proves.
+- [Documentation](orientation/documentation/) - which document answers which question, and which one to update.
+- [Branches, PRs and commits](workflow/branches-and-prs/) - the branch shapes, the PR bodies, and the merge order.
 
 ## Releases
 
-- [The release pipeline](releases/pipeline.md) - labels to version, and the job that gates each step.
-- [Release credentials](releases/credentials.md) - the two secrets, the two variables, and the warning before they expire.
-- [Install artifacts](releases/install-artifacts.md) - what an installer writes, and what a release verifies before it publishes.
+- [The release pipeline](releases/pipeline/) - labels to version, and the job that gates each step.
+- [Release credentials](releases/credentials/) - the two secrets, the two variables, and the warning before they expire.
+- [Install artifacts](releases/install-artifacts/) - what an installer writes, and what a release verifies before it publishes.
 
 ## Reference
 
-- [Decisions](reference/decisions.md) - the architecture decision records, in one list.
-- [Measurements](reference/measurements.md) - the notes that hold numbers, in one list.
-- [Rules that will bite you](reference/rules.md) - the conventions that a review will send back.
+- [Decisions](reference/decisions/) - the architecture decision records, in one list.
+- [Measurements](reference/measurements/) - the notes that hold numbers, in one list.
+- [Rules that will bite you](reference/rules/) - the conventions that a review will send back.
 
 ## Keeping this section true
 

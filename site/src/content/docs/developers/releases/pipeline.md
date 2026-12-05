@@ -1,0 +1,68 @@
+---
+type: "Reference"
+title: "The release pipeline"
+description: "How a merged pull request becomes a version, and which job gates each step of it."
+tags: [releases, ci, dist]
+sources:
+  - id: release
+    resource: "https://github.com/skamansam/acpilot/blob/main/.github/workflows/release.yml"
+    title: "The release workflow"
+  - id: version
+    resource: "https://github.com/skamansam/acpilot/blob/main/.github/scripts/next_version.py"
+    title: "Next version"
+  - id: dist
+    resource: "https://github.com/skamansam/acpilot/blob/main/dist-workspace.toml"
+    title: "The cargo-dist configuration"
+generated:
+  by: "codebuff/deepseek-v4.1-flash"
+  at: "2026-12-05T10:20:00Z"
+---
+
+The release workflow runs on a push to `main`. It reads the labels of the merged
+pull request rather than a version in a file. `breaking` or `major` gives a major
+version. `feature` or `enhancement` gives a minor one. `bug`, `docs`, `chore` and
+the rest give a patch. The label `skip-release` publishes nothing.[^release]
+
+The task cannot look at `pull_request: closed`, because a token on a pull request
+from a fork cannot publish. It reads the merge commit's labels through
+`commits/<sha>/pulls` instead, which works for a merge commit and a squash
+merge.[^release]
+
+## The jobs
+
+| Job | What it does |
+| --- | --- |
+| `version` | Reads the labels, and sets `publish=true` only for a tag that does not exist yet |
+| `archives <triple>` | Builds one target's archives on the runner of that architecture, and uploads each archive with its `.sha256` and the `*-dist-manifest.json` |
+| `installers` | Builds the shell and PowerShell installers, the formula and the SBOMs once for the release |
+| `artifacts` | Reads the uploaded set back and refuses a set whose installers verify nothing |
+| `homebrew` | Installs both formulae with Homebrew on a macOS runner, and reads the marker and the `acpilot update` answer |
+| `tap` | Pushes the formulae to `skamansam/homebrew-tap` before the release exists |
+| `publish` | Creates the tag and the release, and starts the docs deploy |
+
+The `installers` job needs `archives`, because dist renders an installer's
+checksums from the manifest an archive job uploads beside its archive. A job that
+starts first finds no checksums and writes an installer that trusts the transport,
+which is the failure `v0.2.7` shipped.[^release]
+
+## The artifacts are cargo-dist's
+
+`cargo xtask dist` is the only thing that packages anything. It runs
+`--artifacts local` once per target on that target's runner, and `--artifacts
+global` once for the installers, the formula and the SBOMs. Nothing in the
+workflow edits an archive, because an edited archive no longer matches the
+checksum baked into the installer built from it.[^release]
+
+A release ships three archives per platform rather than one tarball, because
+cargo-dist packages one package per archive. The installers put every program in
+the same `bin` directory, which is where `acpilot` looks for the daemon it
+spawns.[^dist]
+
+The version comes from the labels, and cargo-dist names a release after
+`Cargo.toml`. `cargo xtask dist --release-version` therefore rewrites the tag in
+the installers and the formula after dist writes them, since dist refuses a
+`--tag` that disagrees with the manifest.[^dist]
+
+[^release]: The release workflow
+[^version]: Next version
+[^dist]: The cargo-dist configuration

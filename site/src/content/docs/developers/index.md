@@ -1,0 +1,48 @@
+---
+okf_version: "0.3"
+title: "Acpilot developer knowledge"
+description: "How the build, the checks and the release work, written for the people and the agents that change this repository."
+---
+
+This is the developer section of the manual. It records how the repository works,
+not what the product does. A reader who wants the product starts at
+[ground school](../ground-school/installation/). A reader who is about to change
+code, cut a release, or answer "why is CI red" starts here.
+
+The unit of this section is the concept: one file, one subject. Each concept lists
+the files it came from under `sources`, and cites the specific claim with a
+footnote whose label is the source `id`. When a source and a concept disagree, the
+source wins and the concept is wrong.
+
+## Start here
+
+- [The repository map](orientation/repository-map/) - which crate holds what, and where a change belongs.
+- [The gate](orientation/the-gate/) - the commands a change must pass, and what each one proves.
+- [Documentation](orientation/documentation/) - which document answers which question, and which one to update.
+- [Branches, PRs and commits](workflow/branches-and-prs/) - the branch shapes, the PR bodies, and the merge order.
+
+## Releases
+
+- [The release pipeline](releases/pipeline/) - labels to version, and the job that gates each step.
+- [Release credentials](releases/credentials/) - the two secrets, the two variables, and the warning before they expire.
+- [Install artifacts](releases/install-artifacts/) - what an installer writes, and what a release verifies before it publishes.
+
+## Reference
+
+- [Decisions](reference/decisions/) - the architecture decision records, in one list.
+- [Measurements](reference/measurements/) - the notes that hold numbers, in one list.
+- [Rules that will bite you](reference/rules/) - the conventions that a review will send back.
+
+## Keeping this section true
+
+A change ends when the document that describes it is true again. That includes the
+matching concept here, and it includes the ADR or the measurement the concept
+cites. A concept that cites a file which no longer says that is worse than no
+concept at all, because a reader trusts it.
+
+These files are an Open Knowledge Format bundle. A consumer reads the root
+`index.md` for the version and the scope, then the frontmatter of the concept it
+needs: `type`, `title`, `description`, `tags`, `sources`, and `generated`. A
+concept without a `verified` entry stays unverified. That is the honest state of a
+document an agent wrote. `okf_version` is `"0.3"`, and this root index is the only
+file in the bundle with frontmatter that OKF reserves for the root.

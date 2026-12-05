@@ -215,7 +215,7 @@ enum Task {
     ///
     /// Starts a built binary against a temporary profile. It drives one scripted load.
     /// It samples the whole process tree every 100 ms. The figures go to
-    /// `docs/notes/resources.md`, with the window and the machine they came from.
+    /// `site/src/content/docs/developers/measurements/resources.md`, with the window and the machine they came from.
     /// A number without its load and its hardware measures the machine.
     ///
     /// The rows a phase has not reached yet are named at the end of the run, not

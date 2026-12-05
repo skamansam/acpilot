@@ -2,7 +2,7 @@
 //!
 //! One process per host, spoken to over stdin/stdout as line-delimited JSON-RPC 2.0.
 //! A session rather than a call: the design phase's measurement (P0-5, see
-//! `docs/notes/wsl-helper.md`) put a fresh spawn at ~140–200 ms and a message on a
+//! `site/src/content/docs/developers/measurements/wsl-helper.md`) put a fresh spawn at ~140–200 ms and a message on a
 //! warm one at 0.1 ms, so a daemon that spawned per request would pay a 1,400× tax
 //! on every turn.
 //!
@@ -33,7 +33,7 @@
 //!
 //! `lsp.start` does the same for a language server over pipes rather than a PTY: the
 //! daemon sends its `initialize` through `lsp.write` and reads the answers as
-//! `lsp.data`, so a server on the host indexes the host's files. `docs/notes/ssh-agent.md`
+//! `lsp.data`, so a server on the host indexes the host's files. `site/src/content/docs/developers/measurements/ssh-agent.md`
 //! says why it is pipes: a PTY would add echo and CRLF translation the protocol never
 //! asked for.
 //!

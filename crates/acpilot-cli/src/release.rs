@@ -267,7 +267,7 @@ pub fn parse_public_key(hex: &str) -> Result<ed25519_dalek::VerifyingKey, String
     if hex.len() != 64 {
         return Err(format!(
             "a release public key is 64 hex characters and this one is {}; \
-             the file publishes them in `docs/release-key.md`",
+             the file publishes them in `site/src/content/docs/developers/releases/signing-key.md`",
             hex.len()
         ));
     }

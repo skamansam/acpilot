@@ -10,7 +10,7 @@
 //!
 //! LSP over stdio is already framed (`Content-Length`), and a PTY would add echo, CRLF
 //! translation and terminal query sequences the protocol never asked for. The design
-//! note in `docs/notes/ssh-agent.md` says the same thing from the other side: a PTY
+//! note in `site/src/content/docs/developers/measurements/ssh-agent.md` says the same thing from the other side: a PTY
 //! adds bytes the client would have to parse out again.
 //!
 //! # Why the id is this process's

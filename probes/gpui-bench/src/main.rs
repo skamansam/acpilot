@@ -22,7 +22,7 @@
 //!
 //! This binary is deliberately standalone (its own `[workspace]`): it uses gpui's
 //! default features, which is the shipping configuration, and it prints JSON so
-//! the numbers can be pasted into `docs/notes/gui-bench.md` without retyping.
+//! the numbers can be pasted into `site/src/content/docs/developers/measurements/gui-bench.md` without retyping.
 //!
 //! Exit: prints one JSON object and exits 0. Nothing is written to disk.
 

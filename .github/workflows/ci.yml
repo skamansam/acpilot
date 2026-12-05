@@ -217,7 +217,7 @@ jobs:
   # (`acpilotd-helper`). The liftable part, `paths.rs`, compiles into
   # `acpilot-host` on every platform. Both jobs therefore run both halves on both
   # operating systems. A translation bug, or a helper that works only on the
-  # machine someone wrote it on, is exactly what `docs/notes/wsl-helper.md` must
+  # machine someone wrote it on, is exactly what `site/src/content/docs/developers/measurements/wsl-helper.md` must
   # not get wrong. The WSL round trip itself needs a WSL2 distro, which no hosted
   # runner has, so it lives in the opt-in `wsl-bench` job below. The checks here
   # are the deterministic half of that note's "Testing both sides" table. This file
@@ -273,7 +273,7 @@ jobs:
 
   # The end-to-end half of P0-5: start a real distro, spawn the Linux helper
   # through wsl.exe, and time it. Only this job reproduces the numbers in
-  # `docs/notes/wsl-helper.md`. It needs the one thing `windows-latest` cannot
+  # `site/src/content/docs/developers/measurements/wsl-helper.md`. It needs the one thing `windows-latest` cannot
   # give: WSL2. WSL2 runs a real kernel in a Hyper-V VM, so it needs nested
   # virtualisation, which standard hosted runners lack
   # (actions/runner-images#5920). Such an image can offer WSL1 only, and WSL1
@@ -330,7 +330,7 @@ jobs:
   # mean or the 95th percentile misses one frame's worth of a 60 fps budget.
   #
   # Release, because an unoptimised build is nineteen times slower
-  # (`docs/notes/tui-shell.md`) and that number describes nothing anybody runs.
+  # (`site/src/content/docs/developers/measurements/tui-shell.md`) and that number describes nothing anybody runs.
   # The gate prints the worst frame but does not gate it. A shared runner produces
   # one occasionally, and one scheduler hiccup is not a regression. A sustained
   # doubling is, and the mean and the p95 see that doubling. The example exits 1 on
@@ -357,7 +357,7 @@ jobs:
   # `--debug` here for the same reason: `--gate` refuses it rather than comparing it
   # with release figures. The task is the gate. A hosted runner is noisier than the
   # machine the budgets came from, so this job catches a regression.
-  # `docs/notes/resources.md` keeps the measured number and its hardware. Neither
+  # `site/src/content/docs/developers/measurements/resources.md` keeps the measured number and its hardware. Neither
   # makes a claim about a user's box.
   resources:
     name: resources (median of three)
@@ -461,7 +461,8 @@ jobs:
       - name: History rules
         run: cargo xtask history-check --base "origin/${{ github.base_ref || 'main' }}"
 
-  # docs/git-howto.md §3.2, §5.2 and §7.2, checked from one pull request. A phase
+  # site/src/content/docs/developers/workflow/branches-and-prs.md §3.2, §5.2 and §7.2,
+  # checked from one pull request. A phase
   # PR targets `main`. It starts `Phase <N>: ` and `Stack: phase root`, and it
   # keeps an open item PR while unblocked work remains. An item PR targets the
   # branch below it, never `main`. Its title is `[<N>.<seq>] <title> (#<issue>)`.
@@ -483,7 +484,7 @@ jobs:
       HEAD_REF: ${{ github.head_ref || '' }}
       BASE_REF: ${{ github.base_ref || '' }}
     steps:
-      - name: The phase and item shape from docs/git-howto.md
+      - name: The phase and item shape from the git workflow concept
         run: |
           set -euo pipefail
           if [ -z "$PR" ]; then
@@ -590,7 +591,7 @@ jobs:
               || fail "the body does not close #$issue"
           fi
 
-          echo "$HEAD_REF has the shape docs/git-howto.md asks for"
+          echo "$HEAD_REF has the shape the git workflow concept asks for"
   # One check to require in branch protection. The rule then does not need a
   # restatement every time a job arrives, and it cannot silently stop covering a
   # job that someone renames. This job needs every gate above and passes only if

@@ -79,9 +79,10 @@ repos:
         pass_filenames: false
         require_serial: true
 
-      # The STE rule applies when a change touches a file. The hook lints each
-      # staged prose file whole and each staged source file through its
-      # comments. The script skips vendored and generated trees and TODO.md.
+      # The STE rule applies to the prose a change adds. The hook lints the staged
+      # lines of each file rather than the whole file, so existing text does not
+      # block a new paragraph. Source files are linted through their comments. The
+      # script skips vendored and generated trees and TODO.md.
       - id: ste-lint
         name: STE prose lint
         entry: scripts/ste-check.sh --files

@@ -10,7 +10,7 @@
 //! inside gpui's Direct3D device creation, before a window exists. Nothing at the
 //! pin can defer or overlap it. A launch that reuses a live process never reaches
 //! that phase: on the machine where it was measured, a cold launch mapped its
-//! window in 69–70 ms and a repeat launch in 7–8 ms (`docs/notes/gui-bench.md`,
+//! window in 69–70 ms and a repeat launch in 7–8 ms (`site/src/content/docs/developers/measurements/gui-bench.md`,
 //! §"What the app does about it").
 
 #[cfg(unix)]

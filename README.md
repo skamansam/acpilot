@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://rudeboy.dev/acpilot/"><strong>Read the field manual</strong></a>
   ·
-  <a href="docs/api.md">API documentation</a>
+  <a href="site/src/content/docs/developers/reference/api.md">API documentation</a>
   ·
   <a href="https://github.com/skamansam/acpilot/issues/new?labels=bug">Report a bug</a>
   ·
@@ -126,7 +126,7 @@ from anywhere.
   `rust-analyzer` runs per workspace root, shared by every interface, where the code
   lives: local, SSH, or inside WSL. Diagnostics, completion, hover, rename, code actions
   and format-on-save therefore look the same in a terminal and in a browser tab. An
-  agent reads the same diagnostics the human sees. [ADR 0015](docs/adr/0015-language-servers-stay-on-the-workspace-host.md)
+  agent reads the same diagnostics the human sees. [ADR 0015](site/src/content/docs/developers/decisions/0015-language-servers-stay-on-the-workspace-host.md)
   records why the server stays with the workspace and the grammar stays with the UI.
 - **Keeps contexts apart.** Profiles — `work`, `personal`, `client-acme` — scope agents,
   credentials, language servers, permission policy, preferences and history. One daemon,
@@ -386,8 +386,9 @@ POST   /v1/lsp/request
 GET    /v1/stats
 ```
 
-The list is **frozen** for v1. [`docs/api.md`](docs/api.md) gives the reasoning and the
-rejected alternatives. Models, recipes, providers and the ACP bridge landed with the models phase.
+The list is **frozen** for v1.
+[`reference/api.md`](site/src/content/docs/developers/reference/api.md) gives the reasoning
+and the rejected alternatives. Models, recipes, providers and the ACP bridge landed with the models phase.
 None of them changes a route above.
 
 Every route takes `X-Acpilot-Profile`. On a mutating request, a daemon that serves more
@@ -508,7 +509,7 @@ iced misses first paint harder. The fallback order stays **iced 0.14** (semver, 
 documented `accesskit` path) → Tauri (reuse the web UI). The cost of that switch stays
 bounded, because nothing UI-specific lives outside `acpilot-gui`.
 
-The decision record is `docs/adr/0009-gui-framework.md`. It holds the pin, the numbers,
+The decision record is `site/src/content/docs/developers/decisions/0009-gui-framework.md`. It holds the pin, the numbers,
 and the triggers that would reverse it.
 
 ### 5.5 Web UI
@@ -552,7 +553,7 @@ path. 9P is slow, and it silently changes case/permission semantics. Run the dae
 agent operations are then in-distro, and only the control plane crosses the boundary. UNC
 is the fallback for read-only browsing. Measured on the dev box, same file and same cache:
 13.0 ms per 37 KB read over UNC against 0.096 ms in-distro, 136× —
-`docs/notes/wsl-helper.md`.
+`site/src/content/docs/developers/measurements/wsl-helper.md`.
 
 The path a user opens is only a door. A folder that arrives as
 `\\wsl.localhost\Ubuntu-24.04\home\sam\proj` becomes the host `wsl://Ubuntu-24.04`
@@ -899,13 +900,15 @@ The short version:
 - One idea per commit, imperative subject, scoped by area (`proto:`, `acpilotd:`, `tui:`,
   `docs:`). The body explains why.
 - One phase PR (`phase/<phase>-<slug>`) with an item PR stack
-  (`item/<phase>.<seq>-<issue>-<slug>`) under it. `docs/git-howto.md` is the authority
-  on names, titles, commit footers and merge order.
+  (`item/<phase>.<seq>-<issue>-<slug>`) under it.
+  `site/src/content/docs/developers/workflow/branches-and-prs.md` is the authority on
+  names, titles, commit footers and merge order.
 - Never `git commit --no-verify`: the same failure is waiting in CI.
 - A new dependency needs a sentence on why the existing ones do not do the job, plus a
   clean `cargo deny`. The version policy is latest stable, with the documented pins.
 - A wire change moves the OpenAPI snapshot in the same PR. A behaviour change moves
-  `docs/api.md`, the site pages and `docs/notes/` with it.
+  `site/src/content/docs/developers/reference/api.md`, the site pages and
+  `site/src/content/docs/developers/measurements/` with it.
 - Platform `cfg` goes only under a crate's `src/platform/`, one file per platform. The
   workspace forbids `unsafe`.
 
@@ -960,7 +963,7 @@ Acpilot is maintained by [@skamansam](https://github.com/skamansam).
 - Bugs and concrete proposals: [open an issue](https://github.com/skamansam/acpilot/issues).
 - What is being built and why: [TODO.md](TODO.md) and the
   [ACPilot Roadmap](https://github.com/users/skamansam/projects/4).
-- Design decisions that bind the codebase: [`docs/adr/`](docs/adr/).
+- Design decisions that bind the codebase: [`site/src/content/docs/developers/decisions/`](site/src/content/docs/developers/decisions/).
 
 ## 16. Acknowledgements
 

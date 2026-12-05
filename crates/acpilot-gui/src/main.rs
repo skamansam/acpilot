@@ -16,7 +16,7 @@
 //! instead of starting a second process. That is what first paint costs: gpui
 //! creates its device before the first frame, 320–411 ms of Direct3D on the
 //! machines we measured, and nothing at the pin lets a caller defer or overlap it
-//! (`docs/notes/gui-bench.md`). A reused process opens the next window in 30–55
+//! (`site/src/content/docs/developers/measurements/gui-bench.md`). A reused process opens the next window in 30–55
 //! ms, because the device is already there.
 
 use std::process::ExitCode;

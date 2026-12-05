@@ -116,8 +116,9 @@ use axum::response::Html;
 /// Service name reported by the health endpoint.
 pub const SERVICE: &str = "acpilotd";
 
-/// How often a quiet stream says it is still there (`docs/api.md`: every 15 s,
-/// so a client that sees nothing for three intervals reconnects).
+/// How often a quiet stream says it is still there
+/// (`site/src/content/docs/developers/reference/api.md`: every 15 s, so a client
+/// that sees nothing for three intervals reconnects).
 const HEARTBEAT: Duration = Duration::from_secs(15);
 
 /// Frames buffered for a client slower than the broker. Past this the stream
@@ -1891,7 +1892,8 @@ struct PendingQuery {
 /// be told what it is rather than learn it only when somebody edits a file.
 /// Requests are not replayed — one that arrived while a client was away is
 /// recovered by fetching the pending list, which is state; replaying old prompts
-/// would ask a person to answer something already answered (`docs/api.md`).
+/// would ask a person to answer something already answered
+/// (`site/src/content/docs/developers/reference/api.md`).
 async fn events(State(state): State<AppState>) -> Response {
     let (sender, receiver) = mpsc::channel(EVENT_BUFFER);
     // Subscribed before the current answer is read, so a save landing between the

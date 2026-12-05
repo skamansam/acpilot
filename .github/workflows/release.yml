@@ -30,6 +30,11 @@ name: release
 # The `tap` job publishes the same formulae to `skamansam/homebrew-tap` after
 # Homebrew installs one. `publish` waits for that job too, because the tap is what
 # a `brew install` reads. It must not name a version whose archives nobody shipped.
+#
+# The `artifacts` job reads the uploaded set back: every archive carries
+# `install.json`, every digest matches its sidecar, and every installer verifies each
+# archive it names. `publish` waits for it as well, so an installer that trusts the
+# transport stops the release rather than reaching a user.
 on:
   push:
     branches: [main]
@@ -349,6 +354,28 @@ jobs:
             target/distrib/sha256.sum
           if-no-files-found: error
 
+  # The artifact set, read from outside the tool that made it. `cargo xtask dist`
+  # refuses a shell installer that verifies no archive. It writes the digests and the
+  # marker into each PowerShell script. That task can pass while the upload is wrong.
+  # This job runs `scripts/check-release-artifacts.sh` over the files the release
+  # downloaded, and `publish` waits for this job. An installer that trusts the
+  # transport therefore stops the release here.
+  artifacts:
+    name: artifacts
+    needs: [version, archives, installers]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: target/distrib
+          merge-multiple: true
+
+      - name: Every archive carries the marker and every installer verifies it
+        run: scripts/check-release-artifacts.sh
+
   homebrew:
     name: homebrew (macos)
     # `archives` is a need, not just `installers`. This job downloads every artifact
@@ -506,7 +533,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [version, archives, installers, homebrew, tap]
+    needs: [version, archives, installers, artifacts, homebrew, tap]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     # Publishing a release needs `contents: write`, which the workflow already

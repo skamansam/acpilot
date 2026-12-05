@@ -19,5 +19,5 @@ gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "w
 # pulls zed-async-tar -> xattr 0.2.3, which uses `libc::ENOATTR`. Libc
 # stopped exporting that on linux in 0.2.190. Without this line a fresh resolve
 # fails to compile on Linux before GPUI is even reached. See
-# docs/notes/gui-bench.md for the bisect.
+# site/src/content/docs/developers/measurements/gui-bench.md for the bisect.
 libc = "=0.2.189"

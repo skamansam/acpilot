@@ -2307,7 +2307,7 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
     }
     // No insert-mode list here: `?` is a character in insert mode, so the panel
     // cannot open while those keys are the pane's. The way in is on the normal-mode
-    // list and the insert keys are in `docs/notes/tui-shell.md`, which is the one
+    // list and the insert keys are in `site/src/content/docs/developers/measurements/tui-shell.md`, which is the one
     // place a person reading the settings can find them.
     let context = match app.focus {
         Focus::Files => Some(Context::Files),

@@ -29,9 +29,13 @@ source wins and the concept is wrong.
 
 ## Reference
 
-- [Decisions](reference/decisions/) - the architecture decision records, in one list.
-- [Measurements](reference/measurements/) - the notes that hold numbers, in one list.
+- [Decisions](reference/decisions/) - the architecture decision records, each one a concept under `decisions/`.
+- [Measurements](reference/measurements/) - the notes that hold numbers, each one a concept under `measurements/`.
 - [Rules that will bite you](reference/rules/) - the conventions that a review will send back.
+
+The decision and measurement concepts are copies of records that `docs/adr/` and
+`docs/notes/` hold, and each concept names its original file. `docs/index.md` says
+that the directory is historical. A change belongs in the concept.
 
 ## Keeping this section true
 

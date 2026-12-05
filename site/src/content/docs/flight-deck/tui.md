@@ -358,7 +358,7 @@ being a text field means.
 `acpilot tui --demo` draws the whole shell on a seeded world: files, editor, agent
 sidebar, command palette, which-key hints and the stats bar. It uses no daemon and
 reads nothing from disk. Every command that is not built yet is tagged with the
-task that would build it, so the screen is also the work list. `docs/notes/tui-shell.md`
+task that would build it, so the screen is also the work list. `site/src/content/docs/developers/measurements/tui-shell.md`
 is the layout and the decisions it is meant to settle. The desktop app renders the
 same world when it gets its shell, so the two cannot drift apart. Editor panes,
 inline diffs and the workspace picker are the editor phase (P6).

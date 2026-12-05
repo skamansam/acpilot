@@ -86,7 +86,7 @@ Built in the engine phase (P2): `acpilot_agent::pty_agent` is the adapter, and
 `freebuff` and Claude Code through a real turn each under one driver. The
 transport turned out to be generic and the semantics per-program. That is why the
 adapter is a profile rather than a parser heuristic. The numbers and the failure
-modes are in `docs/notes/pty-agents.md`.
+modes are in `site/src/content/docs/developers/measurements/pty-agents.md`.
 
 What is not there yet: no daemon path dispatches `transport = "pty"` to it, so a
 PTY agent does not yet appear as a session. `Turn` is shaped to become the same

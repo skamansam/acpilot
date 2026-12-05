@@ -130,7 +130,7 @@ The release public key is compiled in from `ACPILOT_RELEASE_PUBKEY`. A binary bu
 without it cannot tell a release from a substitution. It refuses to replace itself
 rather than falling back to the digest alone. The release workflow signs every
 checksum with `ACPILOT_SIGNING_KEY` and fails when that secret is missing. The
-repository's `docs/release-key.md` covers generating and rotating the pair.
+repository's `site/src/content/docs/developers/releases/signing-key.md` covers generating and rotating the pair.
 
 | Flag | What it does |
 | --- | --- |

@@ -65,8 +65,8 @@ repository state looks wrong.
 | `CONTRIBUTING.md` | The gate, the test rules, the platform rule, commits and releases. |
 | `docs/git-howto.md` | Branch names, PR titles and bodies, commit format and the stack merge order. |
 | `README.md` §3 and §6 | The process model and the crate list. Read §3 before touching anything that crosses a process boundary. |
-| `docs/adr/` | Decisions that bind this codebase. An ADR is superseded, never edited. |
-| `docs/notes/` | Measurements with numbers. A change that contradicts one needs a new number, not an adjective. |
+| `site/src/content/docs/developers/decisions/` | Decisions that bind this codebase. An ADR is superseded, never edited. |
+| `site/src/content/docs/developers/measurements/` | Measurements with numbers. A change that contradicts one needs a new number, not an adjective. |
 | `site/src/content/docs/developers/` | Developer knowledge in Open Knowledge Format: the gate, the release pipeline, the credentials, the conventions. Read its `index.md` first. |
 
 ## The gate
@@ -151,10 +151,10 @@ If the TUI cannot do something, the GUI must not be able to either.
   `site/public/schema/agents-v1.json`, generated from the loader's own types and
   frozen once shipped. A new *field* is an `agents-v2.json` decision, not a patch.
 - **The UI copy is not the contract.** `docs/api.md`, `site/src/content/docs/` and
-  `docs/notes/` describe behaviour. If you change the behaviour and leave them
+  `site/src/content/docs/developers/measurements/` describe behaviour. If you change the behaviour and leave them
   saying the old thing, the change is not finished.
 - **A probe answers one question and is deletable.** Its numbers go in
-  `docs/notes/<topic>.md`. See CONTRIBUTING §Probes.
+  `site/src/content/docs/developers/measurements/<topic>.md`. See CONTRIBUTING §Probes.
 - **Tests are not the place to make a claim true.** A failing test is the finding.
 
 ## Working a ticket
@@ -220,7 +220,7 @@ to:
 | Tutorial | to learn by doing | `ground-school/installation`, `first-flight` |
 | How-to guide | to finish one task | `flight-deck/update`, `systems/hosts`, `safety/` |
 | Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
-| Explanation | to understand why | `systems/`, `ground-school/design`, `docs/adr/`, `docs/notes/` |
+| Explanation | to understand why | `systems/`, `ground-school/design`, `site/src/content/docs/developers/decisions/`, `site/src/content/docs/developers/measurements/` |
 
 - One page, one quadrant, one reader. Split a page that teaches, instructs and
   specifies at once instead of growing it.

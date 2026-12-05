@@ -153,7 +153,7 @@ That draws the whole shell — files, editor, agent sidebar, palette, stats bar 
 seeded world in `acpilot-demo`. Every command that is not built is tagged with the task
 that would build it. It reads nothing from disk, so it is the same screen on any
 machine. It is what a layout change is reviewed on before its backend exists. The
-layout and the open questions are `docs/notes/tui-shell.md`.
+layout and the open questions are `site/src/content/docs/developers/measurements/tui-shell.md`.
 
 The site uses those same screens, and it does it the same way:
 
@@ -229,7 +229,7 @@ What a probe must be:
 - **Standalone.** Its own `[workspace]` and committed lockfile, so nothing in it can
   leak into a product crate, and the versions measured are the versions recorded.
   `probes/fixtures/` holds inputs they share.
-- **One question, with numbers.** The result goes in `docs/notes/<topic>.md`: what was
+- **One question, with numbers.** The result goes in `site/src/content/docs/developers/measurements/<topic>.md`: what was
   measured, on what machine and versions, and what the measurement does *not* say. A
   probe that reports "it worked" has not answered anything.
 - **Bounded and cited.** The task in `TODO.md` states the question and exit criteria.
@@ -602,7 +602,7 @@ dist has written them. No archive, checksum or signature is touched.
 
 ## Decisions
 
-Architecture decisions are recorded as ADRs in `docs/adr/`, one file per decision,
+Architecture decisions are recorded as ADRs in `site/src/content/docs/developers/decisions/`, one file per decision,
 numbered, immutable once accepted. Supersede rather than edit. The open questions are
 listed as `D1`–`D13` in `TODO.md`, and an ADR resolves one by number.
 
@@ -619,7 +619,7 @@ Diátaxis. Use the `documentation-writer` skill for every page you write or resh
 | Tutorial | teach a newcomer by doing | `ground-school/installation`, `ground-school/first-flight` |
 | How-to guide | finish one task | `flight-deck/update`, `systems/hosts`, `safety/`, `mod-shop/registry` |
 | Reference | look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
-| Explanation | understand why | `systems/`, `ground-school/design`, `docs/adr/`, `docs/notes/` |
+| Explanation | understand why | `systems/`, `ground-school/design`, `site/src/content/docs/developers/decisions/`, `site/src/content/docs/developers/measurements/` |
 
 - Each page has one quadrant and one reader. Split a page that mixes them.
 - Open with the job. The first paragraph names the reader and what the page gives

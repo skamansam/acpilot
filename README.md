@@ -126,7 +126,7 @@ from anywhere.
   `rust-analyzer` runs per workspace root, shared by every interface, where the code
   lives: local, SSH, or inside WSL. Diagnostics, completion, hover, rename, code actions
   and format-on-save therefore look the same in a terminal and in a browser tab. An
-  agent reads the same diagnostics the human sees. [ADR 0015](docs/adr/0015-language-servers-stay-on-the-workspace-host.md)
+  agent reads the same diagnostics the human sees. [ADR 0015](site/src/content/docs/developers/decisions/0015-language-servers-stay-on-the-workspace-host.md)
   records why the server stays with the workspace and the grammar stays with the UI.
 - **Keeps contexts apart.** Profiles — `work`, `personal`, `client-acme` — scope agents,
   credentials, language servers, permission policy, preferences and history. One daemon,
@@ -508,7 +508,7 @@ iced misses first paint harder. The fallback order stays **iced 0.14** (semver, 
 documented `accesskit` path) → Tauri (reuse the web UI). The cost of that switch stays
 bounded, because nothing UI-specific lives outside `acpilot-gui`.
 
-The decision record is `docs/adr/0009-gui-framework.md`. It holds the pin, the numbers,
+The decision record is `site/src/content/docs/developers/decisions/0009-gui-framework.md`. It holds the pin, the numbers,
 and the triggers that would reverse it.
 
 ### 5.5 Web UI
@@ -552,7 +552,7 @@ path. 9P is slow, and it silently changes case/permission semantics. Run the dae
 agent operations are then in-distro, and only the control plane crosses the boundary. UNC
 is the fallback for read-only browsing. Measured on the dev box, same file and same cache:
 13.0 ms per 37 KB read over UNC against 0.096 ms in-distro, 136× —
-`docs/notes/wsl-helper.md`.
+`site/src/content/docs/developers/measurements/wsl-helper.md`.
 
 The path a user opens is only a door. A folder that arrives as
 `\\wsl.localhost\Ubuntu-24.04\home\sam\proj` becomes the host `wsl://Ubuntu-24.04`
@@ -905,7 +905,7 @@ The short version:
 - A new dependency needs a sentence on why the existing ones do not do the job, plus a
   clean `cargo deny`. The version policy is latest stable, with the documented pins.
 - A wire change moves the OpenAPI snapshot in the same PR. A behaviour change moves
-  `docs/api.md`, the site pages and `docs/notes/` with it.
+  `docs/api.md`, the site pages and `site/src/content/docs/developers/measurements/` with it.
 - Platform `cfg` goes only under a crate's `src/platform/`, one file per platform. The
   workspace forbids `unsafe`.
 
@@ -960,7 +960,7 @@ Acpilot is maintained by [@skamansam](https://github.com/skamansam).
 - Bugs and concrete proposals: [open an issue](https://github.com/skamansam/acpilot/issues).
 - What is being built and why: [TODO.md](TODO.md) and the
   [ACPilot Roadmap](https://github.com/users/skamansam/projects/4).
-- Design decisions that bind the codebase: [`docs/adr/`](docs/adr/).
+- Design decisions that bind the codebase: [`site/src/content/docs/developers/decisions/`](site/src/content/docs/developers/decisions/).
 
 ## 16. Acknowledgements
 

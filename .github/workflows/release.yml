@@ -259,7 +259,7 @@ jobs:
           set -euo pipefail
           if [ -z "${ACPILOT_RELEASE_PUBKEY:-}" ]; then
             echo "ACPILOT_RELEASE_PUBKEY is not set, so this build could not verify a" >&2
-            echo "release signature. Set the repository variable; docs/release-key.md" >&2
+            echo "release signature. Set the repository variable; site/src/content/docs/developers/releases/signing-key.md" >&2
             echo "has the key generation and the rotation window." >&2
             exit 1
           fi
@@ -570,7 +570,7 @@ jobs:
           set -euo pipefail
           if [ -z "${ACPILOT_SIGNING_KEY:-}" ]; then
             echo "ACPILOT_SIGNING_KEY is not set, so this release has no signature." >&2
-            echo "Generate the key as docs/release-key.md describes and add the private" >&2
+            echo "Generate the key as site/src/content/docs/developers/releases/signing-key.md describes and add the private" >&2
             echo "half as a repository secret; publishing unsigned is not an option." >&2
             exit 1
           fi

@@ -8,7 +8,7 @@
 //! The design phase's P0-7 probe lives here rather than in `probes/` because the two pieces
 //! worth keeping — [`position`] and [`wire`] — are exactly the pieces the language-intelligence phase (P7) would
 //! otherwise rewrite. They are tested against real servers, and the probe
-//! (`examples/lsp_probe.rs`) is the evidence behind `docs/notes/lsp-servers.md`.
+//! (`examples/lsp_probe.rs`) is the evidence behind `site/src/content/docs/developers/measurements/lsp-servers.md`.
 
 pub mod client;
 pub mod position;

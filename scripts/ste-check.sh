@@ -18,7 +18,11 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-EXCLUDE='^(scripts/ste-|target/|node_modules/|site/dist/|probes/fixtures/|crates/acpilot-web/assets/|web/src/api/schema\.d\.ts$|TODO\.md$)'
+# The decision and measurement concepts are copies of records that people accepted in
+# their own words. Editing one to satisfy this lint would change what they agreed, so
+# they keep the accepted wording until the comparison with `docs/` is finished. Every
+# other page in the bundle is linted.
+EXCLUDE='^(scripts/ste-|target/|node_modules/|site/dist/|probes/fixtures/|crates/acpilot-web/assets/|web/src/api/schema\.d\.ts$|site/src/content/docs/developers/(decisions|measurements)/|TODO\.md$)'
 
 docs_only=0
 if [ "${1:-}" = "--files" ]; then

@@ -184,9 +184,10 @@ distro half, not `bash.exe` out of an application's install directory.
 
 `.pre-commit-config.yaml` is the commit-time version of that gate, run by
 [prek](https://prek.j178.dev). It runs `cargo fmt`, clippy with `-D warnings`, the
-nextest workspace, the `docs`-feature test, and `cargo deny`. The OpenAPI snapshot and
-WCAG contrast checks are inside the nextest run, so they are not duplicated as separate
-hooks.
+nextest workspace, the `docs`-feature test, `cargo deny` and the STE lint. The OpenAPI
+snapshot and WCAG contrast checks are inside the nextest run, so they are not
+duplicated as separate hooks. The STE hook lints the lines the commit adds, not the
+whole file, so existing text does not block a new paragraph.
 
 `prek run --all-files` runs the same hooks without committing. The hooks are a
 convenience, not an authority. CI is what protects `main`, so if a hook ever disagrees
@@ -287,7 +288,8 @@ Two suites are contracts rather than coverage, and should not be weakened:
 
 ## Commits
 
-`docs/git-howto.md` §3.3 is the format: a Conventional Commit type, a noun scope,
+`site/src/content/docs/developers/workflow/branches-and-prs.md` §3.3 is the format: a
+Conventional Commit type, a noun scope,
 then a gitmoji and an imperative description. Every commit ends with a `Refs #<issue>`
 or a `Closes #<issue>` footer.
 
@@ -323,7 +325,7 @@ back. Every rule below prevents a state this repository has already been in.
   they are how one change has two identities. The ruleset allows `merge` alone.
 - **Never force push a shared branch.** `main` and `phase/*` refuse it. An item
   branch you own may take `--force-with-lease` after a restack, because
-  `docs/git-howto.md` §5.4 rewrites it on purpose. Never use `--force`.
+  the git workflow concept §5.4 rewrites it on purpose. Never use `--force`.
 
 `cargo xtask history-check` is the mechanical half. CI's `history` job runs it on every
 push and pull request:
@@ -350,9 +352,8 @@ base? Did a merge drop a side? Is a commit's patch already upstream?
 - One check is required to merge: **`required checks`**, the job at the bottom of
   `.github/workflows/ci.yml`. It needs `check`, `web`, `gui`, `probes`,
   `frame-budget`, `resources`, `deny`, `docs`, `history`, `ste` and `facts`, and it passes
-  only when all of them pass. `ste` lints the documentation a pull request touches,
-  as `.md`, `.mdx` and `.txt` files. Source comments stay with the local hook until
-  their debt reaches zero. The ruleset below therefore points
+  only when all of them pass. `ste` lints the prose a pull request adds, in `.md`,
+  `.mdx` and `.txt` files, and in the comments of the source files it touches. The ruleset below therefore points
   at one name instead of a list that has to be edited whenever a job is added or
   renamed.
 - Only a pull request publishes that name. `on: push` covers `main` alone, so a
@@ -369,7 +370,8 @@ base? Did a merge drop a side? Is a commit's patch already upstream?
 
 ### One pull request per phase, and a stack under it
 
-`docs/git-howto.md` is the authority on branches, PR titles and bodies, commit
+`site/src/content/docs/developers/workflow/branches-and-prs.md` is the authority on
+branches, PR titles and bodies, commit
 messages, stack order and the merge procedure. Read it before you open a branch, and
 re-read it when the repository state looks wrong.
 
@@ -618,7 +620,7 @@ Diátaxis. Use the `documentation-writer` skill for every page you write or resh
 | --- | --- | --- |
 | Tutorial | teach a newcomer by doing | `ground-school/installation`, `ground-school/first-flight` |
 | How-to guide | finish one task | `flight-deck/update`, `systems/hosts`, `safety/`, `mod-shop/registry` |
-| Reference | look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
+| Reference | look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `developers/reference/api` |
 | Explanation | understand why | `systems/`, `ground-school/design`, `site/src/content/docs/developers/decisions/`, `site/src/content/docs/developers/measurements/` |
 
 - Each page has one quadrant and one reader. Split a page that mixes them.

@@ -15,12 +15,12 @@ a change goes:
 | `notes/` | `site/src/content/docs/developers/measurements/` |
 | `release-key.md` | `site/src/content/docs/developers/releases/signing-key.md` |
 | `git-howto.md` | `site/src/content/docs/developers/workflow/branches-and-prs.md` |
-| `api.md` | `site/src/content/docs/flight-deck/api.md`, the manual's API page |
+| `api.md` | `site/src/content/docs/developers/reference/api.md` |
 
 Nothing in this directory is authoritative any more. Keep it for two reasons. It
 records what people agreed at the time, and each concept in the bundle names the
 file here as its source. A reader can compare the two versions while the copies are
-reviewed.
+reviewed. The bundle's `changelog.md` records when each copy landed.
 
 Do not edit a file here to change a decision, a measurement or a procedure. Edit the
 concept. When the comparison is finished, the directory can go.

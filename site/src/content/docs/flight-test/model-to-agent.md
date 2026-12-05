@@ -59,7 +59,7 @@ its tool calls into ACP client calls that the daemon may refuse:
 
 | The model asks for | The shim calls | Who decides |
 | --- | --- | --- |
-| Read `docs/api.md` | `fs/read_text_file` | Policy: the policy allows reads inside the workspace by default |
+| Read the [v1 API reference](../../developers/reference/api/) | `fs/read_text_file` | Policy: the policy allows reads inside the workspace by default |
 | Write `src/routes.rs` | `fs/write_text_file` | Permission broker: diff shown, human or rule answers |
 | Run `cargo test` | `terminal/create` | Policy: workspace root, command classification, audit |
 | Anything else | `session/request_permission` | Strictest case by default |

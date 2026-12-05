@@ -63,7 +63,7 @@ that time was inside device creation. A repeat start never reaches that phase.
 
 The repeat-start numbers came from Linux, X11, and a debug build. A cold start
 took 69–70 ms to put its window on screen. A repeat start took 7–8 ms. The
-method, per-phase numbers and their limits are in `docs/notes/gui-bench.md`.
+method, per-phase numbers and their limits are in `site/src/content/docs/developers/measurements/gui-bench.md`.
 
 ### Two honest limits
 

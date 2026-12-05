@@ -18,7 +18,7 @@
 //!   paying for a device before the first frame. It is not GPU code, so it is
 //!   compiled and tested without the feature.
 //!
-//! Framework decision and the pin: `docs/adr/0009-gui-framework.md`.
+//! Framework decision and the pin: `site/src/content/docs/developers/decisions/0009-gui-framework.md`.
 
 pub mod daemon;
 pub mod keymap;

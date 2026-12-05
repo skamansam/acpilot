@@ -8,7 +8,7 @@
 //!
 //! # Which server
 //!
-//! Detected, not configured: the ones `docs/notes/lsp-servers.md` measured, found on
+//! Detected, not configured: the ones `site/src/content/docs/developers/measurements/lsp-servers.md` measured, found on
 //! `PATH`. That is the same posture the language-servers page states for v0.1 — detect
 //! what is installed and do not fetch anything — and it is why nothing here downloads
 //! a server, installs a package, or reads a trust database.
@@ -48,7 +48,7 @@ use crate::helper::{Connections, Transport};
 /// How many times a cold server is asked before an empty answer is believed.
 ///
 /// Twenty quarter-seconds is five, which is longer than `rust-analyzer` takes to index
-/// the fixtures in `docs/notes/lsp-servers.md` on a warm cache and short enough that a
+/// the fixtures in `site/src/content/docs/developers/measurements/lsp-servers.md` on a warm cache and short enough that a
 /// panel waiting on it still feels like a panel. The size of the workspace is the real
 /// variable here; a monorepo's first index is minutes, and this is not where that is
 /// solved.

@@ -67,6 +67,7 @@ repository state looks wrong.
 | `README.md` §3 and §6 | The process model and the crate list. Read §3 before touching anything that crosses a process boundary. |
 | `docs/adr/` | Decisions that bind this codebase. An ADR is superseded, never edited. |
 | `docs/notes/` | Measurements with numbers. A change that contradicts one needs a new number, not an adjective. |
+| `site/src/content/docs/developers/` | Developer knowledge in Open Knowledge Format: the gate, the release pipeline, the credentials, the conventions. Read its `index.md` first. |
 
 ## The gate
 
@@ -93,6 +94,30 @@ cargo xtask check --no-web # the Rust-only loop, when Node is not the point
   and the regenerated `crates/acpilot-showcase` JSON goes in the same commit.
 - `cargo xtask check` also cross-checks `acpilot-host` for Windows and macOS, and
   runs the P0-5 probe, which is not a workspace member.
+
+## Developer knowledge (OKF)
+
+`site/src/content/docs/developers/` is an Open Knowledge Format bundle published at
+`/developers/`. It records how the repository is built, checked and released, which
+is the knowledge that used to live only in `docs/`, `CONTRIBUTING.md` and this file.
+
+Read its `index.md` before a release, a CI change or a convention question. Update
+it when you learn something a later agent would otherwise repeat, and update the
+file the concept cites. A concept that cites a file which no longer says that is
+worse than no concept, because a reader trusts it.
+
+- One concept per file, with frontmatter: `type`, `title`, `description`, `tags`,
+  `sources`, `generated`.
+- Cite a claim with a footnote whose label is a `sources[].id`.
+- Never add a `verified` entry that a person did not make. A missing entry means
+  unverified, which is the honest state of a document an agent wrote.
+- The sidebar lists the directory (`autogenerate` in `site/astro.config.mjs`), so a
+  new concept needs one edit, not two.
+- No nested `index.md` and no `log.md`: Starlight needs a `title` on every page, and
+  OKF forbids frontmatter on a nested index. The bundle root `index.md` carries the
+  map instead.
+- Run the validator after a change, when the `okf-generate` skill is present:
+  `python3 ~/.claude/skills/okf-generate/scripts/validate.py site/src/content/docs/developers`
 
 ## Where code goes
 

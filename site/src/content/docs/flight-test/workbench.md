@@ -3,18 +3,17 @@ title: The workbench
 description: Three panes, honest gauges, and the exact JSON it sent.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Models phase (P4.5-8)
+<span class="pill pill--flying">flying</span> &nbsp; Models phase (P4.5-8)
 
 The lab is one screen with three panes and a strip of instruments. It is a client
 of the daemon API. It uses the same recipes, runs and transcript as the CLI and
 the browser. A run is the POST that streams it: closing the stream abandons the
-run, and no record is written. A background run job is a design for P4.5-8, not a
-claim about today.
+run, and no record is written. A background run job is not built.
 
 <Aside type="note" title="Status">
-No pane exists yet. `POST /v1/recipes/{id}/runs` streams a run and appends its
-record, and `GET /v1/recipes/{id}/runs` pages them. The panes and the compare view
-are P4.5-8. Promotion is P4.5-9.
+The TUI's lab page (P4.5-8) draws these panes over the same routes, and promotion
+(P4.5-9) writes the manifest entry. `POST /v1/recipes/{id}/runs` streams a run and
+appends its record, and `GET /v1/recipes/{id}/runs` pages them.
 </Aside>
 
 ```mermaid

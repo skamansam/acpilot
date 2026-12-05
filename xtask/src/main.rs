@@ -2310,6 +2310,14 @@ fn run_check(no_web: bool) -> ExitCode {
         }
     }
 
+    // The site's phase pills and route lists are claims about `TODO.md` and the
+    // daemon's router, and no compiler reads them. The same script CI runs is run
+    // here, before the build steps, because it is the cheapest failure in the gate.
+    // `--no-web` still checks it: the sources are Rust and Markdown, not Node.
+    if !check_docs_facts() {
+        return ExitCode::FAILURE;
+    }
+
     // The shell sits behind a `gui` feature that is off by default. Neither the
     // clippy nor the test run above compiles it. Without this step, a refactor that
     // breaks the desktop build is found by CI's `gui` job and nowhere else.
@@ -2346,6 +2354,36 @@ fn run_check(no_web: bool) -> ExitCode {
 
     println!("==> all checks passed");
     ExitCode::SUCCESS
+}
+
+/// The site's phase pills and route lists, checked against their sources.
+///
+/// A pill names a phase or a ticket, and `TODO.md` says how far it has got. A
+/// route list names an endpoint, and `crates/acpilotd` says which routes exist.
+/// Both are read as promises, and neither has a compiler. This runs the script
+/// CI's `facts` job runs rather than a second implementation of the same rule.
+fn check_docs_facts() -> bool {
+    // The path comes from this crate's own location rather than the caller's
+    // directory, so `cargo xtask check` works from a subdirectory as well.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask sits in the workspace root");
+    println!("==> python3 scripts/docs-facts.py");
+    match Command::new("python3")
+        .arg(root.join("scripts/docs-facts.py"))
+        .current_dir(root)
+        .status()
+    {
+        Ok(status) if status.success() => true,
+        Ok(_) => {
+            eprintln!("==> docs facts failed");
+            false
+        }
+        Err(error) => {
+            eprintln!("failed to run python3 for the docs check: {error}");
+            false
+        }
+    }
 }
 
 /// The other half of each platform pair, type-checked from here.

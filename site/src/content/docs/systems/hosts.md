@@ -3,7 +3,7 @@ title: "Hosts: SSH and WSL"
 description: Where the code actually lives, and why Windows does not crawl through UNC paths.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Remote hosts phase (P8, SSH) &nbsp;·&nbsp; Windows phase (P9, WSL)
+<span class="pill pill--boarding">boarding</span> &nbsp; Remote hosts phase (P8, SSH) &nbsp;·&nbsp; Windows phase (P9, WSL)
 
 A **host** is a machine with a filesystem and processes. Local is a host. An SSH
 box is a host. A WSL distribution is a host. A workspace lives on one, and

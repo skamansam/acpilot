@@ -22,6 +22,8 @@ POST /v1/permissions/{id}/resolve
 GET /v1/lsp/servers             # one row per language; POST .../{language}/trust pins it
 GET /v1/files/references        # scoped references, from a server or the parse tree
 GET /v1/project/map             # the map the agent wrote under .acpilot/
+GET/POST /v1/hosts              # list or add an SSH or WSL host; /test asks it again
+GET/POST /v1/workspaces         # list the workspaces, or open one on this host or another
 GET/POST /v1/providers          # PATCH/DELETE one; /probe asks it again
 GET /v1/models                  # what the enabled providers report now
 GET/POST /v1/recipes            # PATCH/DELETE one; /runs starts or pages a run; /promote writes agents.toml
@@ -114,8 +116,6 @@ shell an agent started without a second process behind it.
 
 | Area | Endpoints |
 | --- | --- |
-| Hosts | `GET/POST /v1/hosts`, `POST /v1/hosts/{id}/test` |
-| Workspaces | `GET/POST /v1/workspaces` |
 | Agents | `POST /v1/agents/{id}/refresh` |
 | LSP | `GET /v1/lsp/diagnostics`, `POST /v1/lsp/request` |
 

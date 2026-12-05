@@ -203,15 +203,15 @@ The pill on each entry is the same one the other pages use.
   the data directory, so a conversation outlives the process. A stored conversation
   replays its transcript and then ends. It is not resumed.
 
-**Local models (LM Studio)** <span class="pill pill--boarding">boarding</span>
+**Local models (LM Studio)** <span class="pill pill--flying">flying</span>
 
 - Models phase (P4.5). `acpilot-model` discovers models, probes capabilities and sends
   one chat request.
 - The provider routes list, add, edit, remove and probe a declaration, and
   `GET /v1/models` asks the enabled ones. `acpilot models probe` wraps the probe.
-- There is no CLI verb for the rest.
+- `acpilot models probe` is the only CLI verb for it.
 
-**The model lab** <span class="pill pill--boarding">boarding</span>
+**The model lab** <span class="pill pill--flying">flying</span>
 
 - Models phase (P4.5). The TUI's lab page over the panes edits a recipe, resolves its
   corpus and streams a run, with the effective request and a two-run comparison.
@@ -220,7 +220,7 @@ The pill on each entry is the same one the other pages use.
 - Promotion is served (`POST /v1/recipes/{id}/promote`, P4.5-9) but the lab has no
   promote key yet. The web and desktop labs do not exist.
 
-**Model-backed agents** <span class="pill pill--boarding">boarding</span>
+**Model-backed agents** <span class="pill pill--flying">flying</span>
 
 - `acpilot-agent-lm` runs a recipe as an `acp-stdio` agent: the model reaches files,
   terminals and permissions only through ACP callbacks.
@@ -228,7 +228,7 @@ The pill on each entry is the same one the other pages use.
   agent is listed by `GET /v1/agents` and started by the session routes like any
   other.
 
-**Skills** <span class="pill pill--boarding">boarding</span>
+**Skills** <span class="pill pill--flying">flying</span>
 
 - `acpilot-skills` discovers `SKILL.md` from the workspace, the profile and activated
   extensions. The model lab creates and edits a skill.
@@ -242,7 +242,7 @@ The pill on each entry is the same one the other pages use.
   with every visible skill ticked. A recipe agent is not offered the picker, because
   it resolves skills from its recipe.
 
-**Remote drivers over ACP** <span class="pill pill--boarding">boarding</span>
+**Remote drivers over ACP** <span class="pill pill--flying">flying</span>
 
 - Models phase (P4.5-10). The **local** transport is served: `acpilotd --acp` answers
   ACP over stdin/stdout for one profile.
@@ -251,10 +251,10 @@ The pill on each entry is the same one the other pages use.
   mode changes. It cancels the turn.
 - The remote half is HTTP/JSON-RPC with tokens, pairing, scopes, a fixed rate limit
   and `GET /v1/acp/*`, and it is served too.
-- The store's session and audit rows still do not carry the driver id. A token is
-  required even on loopback.
+- A session and a grant record the driver that opened or answered it, so the
+  transcript answers who asked. A token is required even on loopback.
 
-**Extensions (themes, presets, grammars)** <span class="pill pill--boarding">boarding</span>
+**Extensions (themes, presets, grammars)** <span class="pill pill--flying">flying</span>
 
 - Mod shop phase (P4.6). Its loader, checksummed store and per-profile activation
   with precedence are done.
@@ -262,9 +262,9 @@ The pill on each entry is the same one the other pages use.
   three surfaces use, and a curated marketplace list.
 - A pack's wasm grammars, highlight queries and file extensions load lazily in the
   editor. The editor badges `grammar missing` when one will not load. The signed
-  index remains.
+  index ships, and a listing must match its signature before it installs.
 
-**Integration stats** <span class="pill pill--boarding">boarding</span>
+**Integration stats** <span class="pill pill--flying">flying</span>
 
 - `GET /v1/stats` lists one row per configured agent. `acpilot-stats` turns a row into
   a track and a sentence for every surface.
@@ -294,9 +294,13 @@ The pill on each entry is the same one the other pages use.
 
 - Profiles phase (P4), done.
 
-**SSH and WSL hosts** <span class="pill pill--hangar">hangar</span>
+**SSH and WSL hosts** <span class="pill pill--boarding">boarding</span>
 
-- Remote hosts phase (P8) and Windows phase (P9).
+- Remote hosts phase (P8) and Windows phase (P9). A remote terminal runs on the
+  host through `acpilotd-helper`, and a remote workspace's tree carries git
+  letters and hidden rows.
+- SSH authentication beyond a key file, remote agents, polling watch and the WSL
+  path remain.
 
 ## The flight plan
 
@@ -307,16 +311,17 @@ The pill on each entry is the same one the other pages use.
 | Engine phase (P2) | ACP engine, sessions, permission broker (headless, mock agent) | **done** |
 | Service phase (P3) | Daemon API: SSE, files, terminals, SQLite | **done**. It has the routes `docs/api.md` freezes, the tower layers, and `--token` on a TCP listener. Sessions have an SSE transcript and replay. The files API has read/list/write/remove/mkdir, ETags and traversal guards. Terminals have an attach socket. SQLite history has retention, hosts are supported, and remote workspaces are reached through `acpilotd-helper`. Files, hidden rows and git letters are all asked of the host the code is on. Language servers run on the host too, through the same helper (P7-11). The browser half is P11-5 |
 | Profiles phase (P4) | Profiles and preferences | **done**. The six-layer settings cascade (defaults, global, inherited profile files, workspace, `ACPILOT_*`, flags) ships with origin tracking, `acpilot config explain`, per-profile secrets, state and preferences |
-| Models phase (P4.5) | Local models: LM Studio, the model lab, promotion, ACP bridge for remote drivers | in progress. Providers, discovery, recipes, prompt assembly, the agent, the run log, the model API, promotion and the bridge's local stdio transport are done. The bridge's remote half and integration stats remain |
-| Mod shop phase (P4.6) | Extensions: declarative packs (themes, presets, grammars), signed index, per-profile activation | store, activation, theme import and wasm grammar loading done |
-| Command line phase (P5) | CLI: full API coverage | |
+| Models phase (P4.5) | Local models: LM Studio, the model lab, promotion, ACP bridge for remote drivers | **done**. Providers, discovery, recipes, prompt assembly, the agent, the run log, the model API, promotion, skills, integration stats and both bridge transports ship |
+| Mod shop phase (P4.6) | Extensions: declarative packs (themes, presets, grammars), signed index, per-profile activation | **done**. The loader, checksummed store, activation, theme import, wasm grammars, the signed index and the extension routes ship |
+| Command line phase (P5) | CLI: full API coverage | not started. The verbs that exist belong to the daemons they call |
 | Editor phase (P6) | TUI: an editor you could use daily | in progress. The client half and the text model work. The panes that draw and edit a buffer remain |
+| Version control phase (P6.5) | Git and the commit writer | in progress. Status, diff, tree, log, stage, discard, checkout and the commit message ship |
 | Language intelligence phase (P7) | Language servers | in progress. References and diagnostics come from a real server (detected on `PATH`, one per language and root, stopped when idle). A server can start on an SSH or WSL host through `acpilotd-helper` (P7-11). Requiring a pin before a server's first use (P7-12), the TUI's problems panel (P7-14), definition/hover and agents reading diagnostics remain |
 | Remote hosts phase (P8) | SSH hosts | in progress. The helper installs itself on a host. A remote workspace's tree gets git letters and hidden rows, and its terminals run there (P3-9, P8-6). SSH hosts, remote agents, polling watch and the `sshd` fixture remain |
-| Windows phase (P9) | Windows + WSL | |
+| Windows phase (P9) | Windows + WSL | not started |
 | Desktop phase (P10) | Desktop app (gpui) | in progress. The window, menu bar, stats bar and source control ship. Panes and the editor (P10-3) and session ownership (P10-4) remain |
 | Web phase (P11) | Web UI + `acpilot serve` | **done**. Every P11 ticket is closed. The daemon serves the page, and the browser panels read the same routes as the other surfaces |
-| Release phase (P12) | Packaging, docs, v0.1 | |
+| Release phase (P12) | Packaging, docs, v0.1 | in progress |
 
 ## How this page stays honest
 

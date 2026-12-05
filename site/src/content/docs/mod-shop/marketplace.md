@@ -3,7 +3,7 @@ title: The marketplace
 description: A curated list of repositories, changed by pull request, with no service behind it.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; curated list landed. Downloads are task P4.6-4
+<span class="pill pill--flying">flying</span> &nbsp; the curated list, the signed index, and downloads
 
 The marketplace is a file in this repository: [`marketplace/index.toml`](https://github.com/skamansam/acpilot/blob/main/marketplace/index.toml).
 It lists extension repositories that a human reviewed. There is no account
@@ -60,6 +60,6 @@ same check either way.
 <Aside type="note" title="Why not a marketplace service">
 A registry is hosting, moderation, accounts, and a compromise plan. A repository
 is review, history, and `git revert`. For a list of a few dozen packs, the second
-one is cheaper and easier to audit. When the signed index arrives, it is still a
-static document, not a service.
+one is cheaper and easier to audit. The signed index is still a static document,
+not a service.
 </Aside>

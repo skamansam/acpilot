@@ -3,7 +3,7 @@ title: Recipes
 description: One model, one prompt, one budget — as a file you can diff, review, and share.
 ---
 
-<span class="pill pill--boarding">boarding</span> &nbsp; Models phase (P4.5-3, P4.5-7)
+<span class="pill pill--flying">flying</span> &nbsp; Models phase (P4.5-3, P4.5-7)
 
 A **recipe** is a tuned configuration for one model of one provider. It is TOML in
 the profile, and you can review it in a diff. Sharing one means sending a file.

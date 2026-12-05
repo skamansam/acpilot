@@ -3,7 +3,7 @@ title: Planned extensions
 description: The shelf — component systems that render, a blog that stays files, and what each one needs before it can be built.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Mod shop phase (P4.6) &nbsp;·&nbsp; none of these install today
+<span class="pill pill--hangar">hangar</span> &nbsp; Planned extensions &nbsp;·&nbsp; post-v0.1. None of these install today
 
 The [marketplace](../marketplace/) lists what you can install. This page lists what
 we intend to build and what each one needs first. It exists because "Svelte

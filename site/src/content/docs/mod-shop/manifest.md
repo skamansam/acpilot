@@ -3,7 +3,7 @@ title: The manifest
 description: extension.toml, every field, and the checks that run before the loader reads anything.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Mod shop phase (P4.6-1)
+<span class="pill pill--flying">flying</span> &nbsp; Mod shop phase (P4.6-1)
 
 An extension is a directory with an `extension.toml` at its root. The manifest is
 the entire interface. There is no install script, no build step at install time,

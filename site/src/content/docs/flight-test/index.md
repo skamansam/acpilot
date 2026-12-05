@@ -3,7 +3,7 @@ title: The model lab
 description: Point Acpilot at a model you already run, tune the prompt and the knobs, then keep the result as an agent.
 ---
 
-<span class="pill pill--hangar">hangar</span> &nbsp; Models phase (P4.5)
+<span class="pill pill--flying">flying</span> &nbsp; Models phase (P4.5)
 
 A **local model** is not an agent. It is an HTTP endpoint that continues text. It
 has never heard of your repository, cannot open a file, and will cheerfully agree
@@ -67,9 +67,8 @@ Providers, discovery, recipes, prompt assembly, the run log, the model API and t
 agent (`acpilot-agent-lm`) are built and tested. A recipe is created over the API, a run
 streams and appends its record, and a page of runs is served. The shim reads a recipe,
 runs the model loop and reaches files, terminals and permissions only through ACP
-callbacks. What is missing is the surface: the lab panes (P4.5-8) and the promotion
-command that writes the manifest entry (P4.5-9). Until P4.5-9, the shim is started by
-hand.
+callbacks. The TUI's lab page (P4.5-8) edits a recipe, resolves its corpus and streams a
+run, and promotion (P4.5-9) writes the manifest entry from the route.
 
 <Aside type="caution" title="Altitude check">
 Pages in this section describe the models phase (P4.5). The [flight status](../status/) page

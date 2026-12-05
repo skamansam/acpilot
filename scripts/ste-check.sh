@@ -59,7 +59,7 @@ fi
 if [ "$mode" = files ]; then
     : # the file list came from the hook
 else
-    mapfile -t files < <(git diff --name-only --diff-filter=ACM "${base}...HEAD")
+    mapfile -t files < <(git diff --name-only --diff-filter=ACM "$base")
     mapfile -t untracked < <(git ls-files --others --exclude-standard)
     files+=("${untracked[@]}")
 fi
@@ -79,15 +79,16 @@ fi
 # The added line numbers, from the same diff the file list came from. The hook
 # reads the index, because that is what a commit takes; every other mode reads
 # the branch against its base.
+# The working tree, not a blob: the hook runner has already set the unstaged
+# edits aside, and a person who runs the script by hand is looking at the file in
+# front of them. Text and line numbers therefore come from the same tree.
 ranges=$(mktemp)
 patch=$(mktemp)
 trap 'rm -f "$ranges" "$patch"' EXIT
-revision="HEAD:"
 if [ "$mode" = files ]; then
-    revision=":"
-    git diff --cached -U0 --no-color --no-ext-diff HEAD -- "${targets[@]}" > "$patch"
+    git diff -U0 --no-color --no-ext-diff HEAD -- "${targets[@]}" > "$patch"
 else
-    git diff -U0 --no-color --no-ext-diff "${base}...HEAD" -- "${targets[@]}" > "$patch"
+    git diff -U0 --no-color --no-ext-diff "$base" -- "${targets[@]}" > "$patch"
 fi
 awk '
 function note(p) {
@@ -119,9 +120,9 @@ END {
 
 echo "ste-check: linting ${#targets[@]} file(s): ${targets[*]}"
 if [ "$mode" = all ]; then
-    lint_args=(--revision "$revision" "${targets[@]}")
+    lint_args=("${targets[@]}")
 else
-    lint_args=(--ranges "$ranges" --revision "$revision" "${targets[@]}")
+    lint_args=(--ranges "$ranges" "${targets[@]}")
 fi
 
 set +e

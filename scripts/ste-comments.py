@@ -21,9 +21,9 @@ to read as one sentence, or the rules that span lines report a fragment. A findi
 keeps its place when any line it affects was added, which is how a long sentence
 that starts above the change, or a synonym that repeats one, is still reported.
 
---revision reads the text from `HEAD:` or `:`, the index. Pass the revision that
-supplied RANGES: a staged paragraph must be linted as it is staged, not as an
-unstaged edit above it moved it.
+RANGES and the text come from the same tree. `scripts/ste-check.sh` diffs the
+working tree, never a blob, so an unstaged edit above a staged paragraph cannot
+move a line out of its range.
 
 Usage:
     ste-comments.py [--ranges RANGES] FILE [FILE ...]
@@ -318,31 +318,15 @@ def keep_mask(path):
     return None
 
 
-def read_text(path, revision=None):
-    """PATH at REVISION (`HEAD:` or `:` for the index), else the working copy.
-
-    The line ranges come from a revision, so the text has to come from the same
-    one. An untracked path has no blob there, and the working copy is the answer.
-    """
-    if revision:
-        proc = subprocess.run(["git", "show", f"{revision}{path}"],
-                              capture_output=True)
-        if proc.returncode == 0:
-            return proc.stdout.decode("utf-8", "replace")
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    except OSError:
-        return None
-
-
-def shadow(path, revision=None):
+def shadow(path):
     """The lintable text for PATH, or None when the type has no comment syntax."""
     ext = os.path.splitext(path)[1].lower()
     if ext in SKIP:
         return None
-    text = read_text(path, revision)
-    if text is None:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
         return None
     if ext in PROSE:
         return text
@@ -379,20 +363,13 @@ def read_ranges(path):
 
 def main():
     files = sys.argv[1:]
-    usage = "usage: ste-comments.py [--ranges RANGES] [--revision REV] FILE [FILE ...]"
+    usage = "usage: ste-comments.py [--ranges RANGES] FILE [FILE ...]"
     ranges = None
-    revision = None
     if files[:1] == ["--ranges"]:
         if len(files) < 2:
             print(usage, file=sys.stderr)
             return 2
         ranges = read_ranges(files[1])
-        files = files[2:]
-    if files[:1] == ["--revision"]:
-        if len(files) < 2:
-            print(usage, file=sys.stderr)
-            return 2
-        revision = files[1]
         files = files[2:]
     if not files:
         print(usage, file=sys.stderr)
@@ -406,7 +383,7 @@ def main():
             spans = ranges.get(path) if ranges is not None else None
             if spans == []:
                 continue
-            text = shadow(path, revision)
+            text = shadow(path)
             if text is None:
                 continue
             name = os.path.join(tmp, f"s{len(shadows)}.txt")

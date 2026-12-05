@@ -24,7 +24,7 @@ accepted, and each concept names its original file under `sources`.
 | [0001](../../decisions/0001-record-architecture-decisions/) | Record architecture decisions |
 | [0002](../../decisions/0002-local-models-and-the-model-lab/) | Local models, the model lab, and remote ACP drivers |
 | [0003](../../decisions/0003-extensions-are-data-first/) | Extensions are data first |
-| [0004](../../decisions/0004-daemon-centric-process-model/) | One daemon per user, spawned on demand; projects are workspaces |
+| [0004](../../decisions/0004-daemon-centric-process-model/) | One daemon per user spawned on demand, with projects as workspaces |
 | [0007](../../decisions/0007-profiles-isolation-and-storage/) | One database per profile, and a small global index |
 | [0009](../../decisions/0009-gui-framework/) | GUI framework: gpui 0.2.2, pinned exactly |
 | [0010](../../decisions/0010-install-provenance/) | An install says how it was installed, and only some may replace themselves |

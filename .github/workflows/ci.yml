@@ -461,7 +461,8 @@ jobs:
       - name: History rules
         run: cargo xtask history-check --base "origin/${{ github.base_ref || 'main' }}"
 
-  # docs/git-howto.md §3.2, §5.2 and §7.2, checked from one pull request. A phase
+  # site/src/content/docs/developers/workflow/branches-and-prs.md §3.2, §5.2 and §7.2,
+  # checked from one pull request. A phase
   # PR targets `main`. It starts `Phase <N>: ` and `Stack: phase root`, and it
   # keeps an open item PR while unblocked work remains. An item PR targets the
   # branch below it, never `main`. Its title is `[<N>.<seq>] <title> (#<issue>)`.
@@ -483,7 +484,7 @@ jobs:
       HEAD_REF: ${{ github.head_ref || '' }}
       BASE_REF: ${{ github.base_ref || '' }}
     steps:
-      - name: The phase and item shape from docs/git-howto.md
+      - name: The phase and item shape from the git workflow concept
         run: |
           set -euo pipefail
           if [ -z "$PR" ]; then
@@ -590,7 +591,7 @@ jobs:
               || fail "the body does not close #$issue"
           fi
 
-          echo "$HEAD_REF has the shape docs/git-howto.md asks for"
+          echo "$HEAD_REF has the shape the git workflow concept asks for"
   # One check to require in branch protection. The rule then does not need a
   # restatement every time a job arrives, and it cannot silently stop covering a
   # job that someone renames. This job needs every gate above and passes only if

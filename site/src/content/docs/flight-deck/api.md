@@ -7,7 +7,8 @@ description: One control plane for every client, with an error envelope you can 
 
 Every client uses this API: CLI, TUI, desktop, and browser. There is no privileged
 back channel. That is why we design the API before the UIs, rather than
-extract it from them afterwards. `docs/api.md` in the repository is the frozen v1
+extract it from them afterwards. [The v1 API reference](../../developers/reference/api/)
+is the frozen v1
 contract, including the event taxonomy and the reconnect rules. This page is the
 short version.
 

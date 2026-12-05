@@ -25,7 +25,7 @@ teaches, instructs and specifies at once is three pages that nobody finished.[^a
 | --- | --- | --- |
 | Tutorial | to learn by doing | `ground-school/installation`, `ground-school/first-flight` |
 | How-to guide | to finish one task | `flight-deck/update`, `systems/hosts`, `safety/` |
-| Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api` |
+| Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `developers/reference/api` |
 | Explanation | to understand why | `systems/`, `ground-school/design`, `docs/adr/` |
 
 Starlight serves the manual from `site/`, and `site/astro.config.mjs` holds the
@@ -46,9 +46,9 @@ something.[^agents]
 
 ## What a change has to update
 
-The UI copy is not the contract. `docs/api.md`, `site/src/content/docs/` and
-`docs/notes/` describe behaviour, so a change that leaves them saying the old
-thing is not finished.[^agents]
+The UI copy is not the contract. `site/src/content/docs/developers/reference/api.md`,
+`site/src/content/docs/` and `docs/notes/` describe behaviour, so a change that
+leaves them saying the old thing is not finished.[^agents]
 
 - A route that lands moves out of the `Planned` table of the API page and into
   `Today`. `scripts/docs-facts.py` fails until it does, and it fails the other way

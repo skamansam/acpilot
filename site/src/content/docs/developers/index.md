@@ -29,13 +29,17 @@ source wins and the concept is wrong.
 
 ## Reference
 
+- [The v1 API, frozen](reference/api/) - the route list, the event taxonomy and the conventions every client speaks.
 - [Decisions](reference/decisions/) - the architecture decision records, each one a concept under `decisions/`.
 - [Measurements](reference/measurements/) - the notes that hold numbers, each one a concept under `measurements/`.
 - [Rules that will bite you](reference/rules/) - the conventions that a review will send back.
+- [Bundle history](changelog/) - what changed in this section, newest date first.
 
 The decision and measurement concepts are copies of records that `docs/adr/` and
-`docs/notes/` hold, and each concept names its original file. `docs/index.md` says
-that the directory is historical. A change belongs in the concept.
+`docs/notes/` hold, and each concept names its original file. The API page and the
+git workflow are full copies of `docs/api.md` and `docs/git-howto.md`. `docs/index.md`
+says that the directory is historical. A change belongs in the concept, and the
+change is recorded in [the bundle history](changelog/).
 
 ## Keeping this section true
 

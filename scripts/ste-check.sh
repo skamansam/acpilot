@@ -15,7 +15,8 @@
 #
 # TODO.md is exempt: it is a ledger edited on every ticket close, not
 # documentation prose. Fixtures are excluded: they are test data, and linting
-# them can break the tests that read them.
+# them can break the tests that read them. `CHANGELOG.md` is generated from the
+# commit subjects, so a finding there is a finding about a message, not a file.
 #
 # The linter's own files stay out. Their fixtures must contain the violations
 # the rules detect, so linting them would fail on purpose.
@@ -30,7 +31,7 @@ cd "$(git rev-parse --show-toplevel)"
 # their own words. Editing one to satisfy this lint would change what they agreed, so
 # they keep the accepted wording until the comparison with `docs/` is finished. Every
 # other page in the bundle is linted.
-EXCLUDE='^(scripts/ste-|target/|node_modules/|site/dist/|probes/fixtures/|crates/acpilot-web/assets/|web/src/api/schema\.d\.ts$|site/src/content/docs/developers/(decisions|measurements)/|TODO\.md$)'
+EXCLUDE='^(scripts/ste-|target/|node_modules/|site/dist/|probes/fixtures/|crates/acpilot-web/assets/|web/src/api/schema\.d\.ts$|site/src/content/docs/developers/(decisions|measurements)/|TODO\.md$|^CHANGELOG\.md$)'
 
 mode=diff
 files=()

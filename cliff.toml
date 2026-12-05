@@ -1,0 +1,61 @@
+# The changelog's shape, read by git-cliff.
+#
+# A commit message decides its section, so the prefix is the only thing an author
+# chooses. The commit itself is linked, because the message is the summary and the
+# diff is the detail.
+#
+# `scripts/changelog.sh` runs this file for the checked-in `CHANGELOG.md` and for
+# the notes of one release. The release workflow runs the same script, so a tag's
+# notes and a person's preview are the same text.
+
+[changelog]
+header = """# Changelog
+
+Every released version, newest first, with the commits that made it. The text is
+generated from the history by `scripts/changelog.sh`, so edit a commit message
+rather than this file. The project keeps no hand-written version of it: a release
+publishes the same section through `git cliff`.
+
+"""
+body = """{% if version %}\
+## {{ version | trim_start_matches(pat="v") }} — {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## Unreleased
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | trim }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/skamansam/acpilot/commit/{{ commit.id }})){% endfor %}
+{% endfor %}\n\n"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+# The repository's subjects carry a gitmoji after the prefix (`fix(ste): 🐛 …`).
+# It is a marker for the author, not a word for a reader, so it goes.
+commit_preprocessors = [
+  { pattern = ': [\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}\x{FE0F}\x{200D}]+ ', replace = ': ' },
+]
+# An unlabelled message is history from before the prefix rule, and a release that
+# hid it would be a release that hid half the project. It lands under Changes.
+commit_parsers = [
+  { message = "^Merge ", skip = true },
+  { message = "^Revert ", group = "Reverted" },
+  { message = "^feat", group = "Added" },
+  { message = "^fix", group = "Fixed" },
+  { message = "^perf", group = "Performance" },
+  { message = "^refactor|^style", group = "Changed" },
+  { message = "^docs", group = "Documentation" },
+  { message = "^test", group = "Tests" },
+  { message = "^ci", group = "Continuous integration" },
+  { message = "^build|^chore|^deps", group = "Build and chores" },
+  { message = ".*", group = "Changes" },
+]
+protect_breaking_commits = false
+filter_commits = true
+tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+"
+skip_tags = ""
+sort_commits = "oldest"

@@ -13,6 +13,12 @@ sources:
   - id: dist
     resource: "https://github.com/skamansam/acpilot/blob/main/dist-workspace.toml"
     title: "The cargo-dist configuration"
+  - id: cliff
+    resource: "https://github.com/skamansam/acpilot/blob/main/cliff.toml"
+    title: "The changelog configuration"
+  - id: changelog
+    resource: "https://github.com/skamansam/acpilot/blob/main/scripts/changelog.sh"
+    title: "The changelog script"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
   at: "2026-12-05T10:20:00Z"
@@ -63,6 +69,32 @@ The version comes from the labels, and cargo-dist names a release after
 the installers and the formula after dist writes them, since dist refuses a
 `--tag` that disagrees with the manifest.[^dist]
 
+## The changelog
+
+`CHANGELOG.md` is generated, not written by hand. `cliff.toml` decides its shape
+and `scripts/changelog.sh` renders it.[^cliff] A commit's prefix decides its
+section, so a `feat` commit lands under Added and a `fix` commit under Fixed. The
+gitmoji after the prefix is dropped, because a reader does not need it.
+
+`scripts/changelog.sh` rewrites the whole file from the tags and from the commits
+after the last one. `scripts/changelog.sh notes vX.Y.Z` prints the section that
+one tag would publish.[^changelog] The `publish` job installs git-cliff and runs
+that second command. It passes the tag the run is about to create. So the release
+body and a local preview are the same text.
+
+A merge commit never appears. Git says which commits have two parents, and the
+script names each one to git-cliff as a skipped commit. A tag on a merge still
+ends its version, because skipping a commit does not remove it from the walk.
+
+`notes` refuses a tag that already exists. `--unreleased` would put the new
+commits under a version that never had them, and a published version already has
+its section in `CHANGELOG.md`.
+
+A message without a prefix is kept rather than dropped. The history starts before
+the prefix rule, and the section named Changes holds those commits.
+
 [^release]: The release workflow
 [^version]: Next version
 [^dist]: The cargo-dist configuration
+[^cliff]: The changelog configuration
+[^changelog]: The changelog script

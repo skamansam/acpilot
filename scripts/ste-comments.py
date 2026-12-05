@@ -17,7 +17,13 @@ one `path<TAB>start-end,...` line per file the diff touched, and a file whose li
 is empty lost lines without adding any, so it is not linted at all. A file with no
 line is reported in full, which is the right answer for a new file. The text is
 linted whole either way: a sentence an added line shares with an unchanged one has
-to read as one sentence, or the rules that span lines report a fragment.
+to read as one sentence, or the rules that span lines report a fragment. A finding
+keeps its place when any line it affects was added, which is how a long sentence
+that starts above the change, or a synonym that repeats one, is still reported.
+
+--revision reads the text from `HEAD:` or `:`, the index. Pass the revision that
+supplied RANGES: a staged paragraph must be linted as it is staged, not as an
+unstaged edit above it moved it.
 
 Usage:
     ste-comments.py [--ranges RANGES] FILE [FILE ...]
@@ -312,15 +318,31 @@ def keep_mask(path):
     return None
 
 
-def shadow(path):
+def read_text(path, revision=None):
+    """PATH at REVISION (`HEAD:` or `:` for the index), else the working copy.
+
+    The line ranges come from a revision, so the text has to come from the same
+    one. An untracked path has no blob there, and the working copy is the answer.
+    """
+    if revision:
+        proc = subprocess.run(["git", "show", f"{revision}{path}"],
+                              capture_output=True)
+        if proc.returncode == 0:
+            return proc.stdout.decode("utf-8", "replace")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def shadow(path, revision=None):
     """The lintable text for PATH, or None when the type has no comment syntax."""
     ext = os.path.splitext(path)[1].lower()
     if ext in SKIP:
         return None
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
+    text = read_text(path, revision)
+    if text is None:
         return None
     if ext in PROSE:
         return text
@@ -357,13 +379,20 @@ def read_ranges(path):
 
 def main():
     files = sys.argv[1:]
-    usage = "usage: ste-comments.py [--ranges RANGES] FILE [FILE ...]"
+    usage = "usage: ste-comments.py [--ranges RANGES] [--revision REV] FILE [FILE ...]"
     ranges = None
+    revision = None
     if files[:1] == ["--ranges"]:
         if len(files) < 2:
             print(usage, file=sys.stderr)
             return 2
         ranges = read_ranges(files[1])
+        files = files[2:]
+    if files[:1] == ["--revision"]:
+        if len(files) < 2:
+            print(usage, file=sys.stderr)
+            return 2
+        revision = files[1]
         files = files[2:]
     if not files:
         print(usage, file=sys.stderr)
@@ -377,7 +406,7 @@ def main():
             spans = ranges.get(path) if ranges is not None else None
             if spans == []:
                 continue
-            text = shadow(path)
+            text = shadow(path, revision)
             if text is None:
                 continue
             name = os.path.join(tmp, f"s{len(shadows)}.txt")
@@ -417,8 +446,12 @@ def main():
             if source is None:
                 continue
             lines = added.get(source)
-            if lines is not None and finding.get("line") not in lines:
-                continue
+            if lines is not None:
+                first, last = finding.get("span") or (None, None)
+                first = finding["line"] if first is None else min(first, last)
+                last = finding["line"] if last is None else max(first, last)
+                if not any(line in lines for line in range(first, last + 1)):
+                    continue
             kept.append((source, finding))
     for source, finding in kept:
         print(f"{source}:{finding['line']}:{finding['col']} {finding['rule']}: "

@@ -82,7 +82,9 @@ fi
 ranges=$(mktemp)
 patch=$(mktemp)
 trap 'rm -f "$ranges" "$patch"' EXIT
+revision="HEAD:"
 if [ "$mode" = files ]; then
+    revision=":"
     git diff --cached -U0 --no-color --no-ext-diff HEAD -- "${targets[@]}" > "$patch"
 else
     git diff -U0 --no-color --no-ext-diff "${base}...HEAD" -- "${targets[@]}" > "$patch"
@@ -117,9 +119,9 @@ END {
 
 echo "ste-check: linting ${#targets[@]} file(s): ${targets[*]}"
 if [ "$mode" = all ]; then
-    lint_args=("${targets[@]}")
+    lint_args=(--revision "$revision" "${targets[@]}")
 else
-    lint_args=(--ranges "$ranges" "${targets[@]}")
+    lint_args=(--ranges "$ranges" --revision "$revision" "${targets[@]}")
 fi
 
 set +e

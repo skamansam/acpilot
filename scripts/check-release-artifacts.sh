@@ -123,7 +123,10 @@ for path in "${archives[@]}"; do
     if ! (cd "$dist" && sha256sum -c --quiet "$sidecar"); then
         fail "$name does not match the digest in $sidecar"
     fi
-    if ! members_of "$path" | grep -qx 'install.json'; then
+    # A tarball's members sit under a directory named for the archive. A zip's sit at
+    # the root. So the marker is at the top of one and one level down in the other.
+    # Which is which is dist's business. That it is in the archive is ours.
+    if ! members_of "$path" | sed 's|.*/||' | grep -qx 'install.json'; then
         fail "$name carries no install.json, so a copy it installs cannot update itself"
         continue
     fi

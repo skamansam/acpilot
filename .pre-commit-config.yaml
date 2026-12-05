@@ -19,6 +19,18 @@
 repos:
   - repo: local
     hooks:
+      # Documentation facts have no compiler, so a pill or a route drifts in a
+      # review nobody can see. This is the same script as CI's `facts` job. It
+      # reads the repository, so it runs in a second or two. First, because it
+      # is the cheapest failure to report.
+      - id: docs-facts
+        name: docs facts (pills and routes)
+        entry: python3 scripts/docs-facts.py
+        language: system
+        files: '(^TODO\.md$|^site/src/content/docs/.*\.(md|mdx)$|^crates/acpilotd/src/.*\.rs$|^scripts/docs-facts\.py$)'
+        pass_filenames: false
+        require_serial: true
+
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all -- --check

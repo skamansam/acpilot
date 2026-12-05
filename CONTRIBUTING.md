@@ -183,11 +183,11 @@ PowerShell and cmd.exe callers. Use PowerShell, cmd, or the distro's own shell f
 distro half, not `bash.exe` out of an application's install directory.
 
 `.pre-commit-config.yaml` is the commit-time version of that gate, run by
-[prek](https://prek.j178.dev). It runs `cargo fmt`, clippy with `-D warnings`, the
-nextest workspace, the `docs`-feature test, `cargo deny` and the STE lint. The OpenAPI
-snapshot and WCAG contrast checks are inside the nextest run, so they are not
-duplicated as separate hooks. The STE hook lints the lines the commit adds, not the
-whole file, so existing text does not block a new paragraph.
+[prek](https://prek.j178.dev). It runs the docs-facts check, `cargo fmt`, clippy with
+`-D warnings`, the nextest workspace, the `docs`-feature test, `cargo deny` and the STE
+lint. The OpenAPI snapshot and WCAG contrast checks are inside the nextest run, so they
+are not duplicated as separate hooks. The STE hook lints the lines the commit adds, not
+the whole file, so existing text does not block a new paragraph.
 
 `prek run --all-files` runs the same hooks without committing. The hooks are a
 convenience, not an authority. CI is what protects `main`, so if a hook ever disagrees
@@ -640,8 +640,11 @@ whose name starts with `_`, so it is a skeleton rather than a route.
 `scripts/docs-facts.py` is the mechanical half of two rules. It compares the pill
 on each page's opening line with the boxes in `TODO.md` for the phase or ticket
 that line names. It also compares the API page's `Today`, `Planned` and remote
-driver lists with the routes `crates/acpilotd` registers. CI's `facts` job and
-`cargo xtask check` both run it.
+driver lists with the routes `crates/acpilotd` registers. Every other `/v1` route
+a page names is checked against the same router, with the method beside it. A
+wildcard says less than a route, and the relay page documents `acpilot-relay`
+rather than the daemon, so both are left out. CI's `facts` job, `cargo xtask
+check` and the commit hook all run it.
 
 A page is ready when every line here is true:
 
@@ -651,7 +654,8 @@ A page is ready when every line here is true:
 - [ ] The status pill matches `status.md`, and `python3 scripts/docs-facts.py`
       accepts the page's opening pill.
 - [ ] Every route the page lists is registered by the daemon, or the page says it
-      is planned. `scripts/docs-facts.py` checks the API page's lists.
+      is planned. `scripts/docs-facts.py` checks the API page's lists and every
+      `/v1` route the page names.
 - [ ] Every command is in a fenced block with its output, and none is a
       placeholder.
 - [ ] A reference page has no narrative between the facts.

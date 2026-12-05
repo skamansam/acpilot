@@ -41,8 +41,9 @@ repository state looks wrong.
 - Format: `cargo fmt --all -- --check`
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
 - Docs facts: `python3 scripts/docs-facts.py` — each page's phase pill against
-  `TODO.md`, and the API page's route lists against the daemon's router.
-  `cargo xtask check` runs it.
+  `TODO.md`, the API page's route lists, and every other `/v1` route a page
+  names against the daemon's router. `cargo xtask check` and the commit hook
+  run it.
 - Test: `cargo nextest run --workspace` (fall back to `cargo test --workspace`)
 - Run the gate at workspace level. `-p <crate>` alone can pass where the workspace fails.
   `cargo nextest` does not run doctests, which is why CI has a separate
@@ -84,7 +85,9 @@ cargo xtask check --no-web # the Rust-only loop, when Node is not the point
   `git commit --no-verify`. The same failure is waiting in CI.
 - A route that lands moves out of `site/src/content/docs/flight-deck/api.md`'s
   `Planned` table and into `Today`. `python3 scripts/docs-facts.py` fails until it
-  does, and it fails the other way for a route listed that does not exist.
+  does, and it fails the other way for a route listed that does not exist. It
+  also fails for a stale route named on any other page, with or without a
+  method.
 - A wire change also moves `crates/acpilot-proto/tests/snapshots/openapi_snapshot__openapi.snap`:
   regenerate with `INSTA_UPDATE=always cargo test -p acpilot-proto` and review the
   diff. `crates/acpilot-proto/tests/wire_contract.rs` is a contract, not coverage —

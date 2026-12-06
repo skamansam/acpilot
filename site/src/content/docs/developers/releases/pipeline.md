@@ -40,6 +40,7 @@ merge.[^release]
 | --- | --- |
 | `version` | Reads the labels, and sets `publish=true` only for a tag that does not exist yet |
 | `archives <triple>` | Builds one target's archives on the runner of that architecture, and uploads each archive with its `.sha256` and the `*-dist-manifest.json` |
+| `notes` | Renders the section this tag publishes, and keeps it as this run's artifact |
 | `installers` | Builds the shell and PowerShell installers, the formula and the SBOMs once for the release |
 | `artifacts` | Reads the uploaded set back and refuses a set whose installers verify nothing |
 | `homebrew` | Installs both formulae with Homebrew on a macOS runner, and reads the marker and the `acpilot update` answer |
@@ -77,6 +78,14 @@ signs it with the release key. It verifies that signature before it pushes. Then
 publishes with `--verify-tag`, so `gh` uses that tag rather than making one. One
 key signs every archive's `.sha256` and the tag. The public key a binary carries
 answers both questions. `signing-key.md` has the command that verifies a tag.
+
+## When a run stops after the tag
+
+`publish` pushes the tag and then creates the release, so a run can stop between
+the two. The notes are this run's artifact, so rerun the failed `publish` job and it
+publishes without rendering them again. A fresh run sees the tag and publishes
+nothing, because the tag already names a version. Finish the release from the run
+that made the tag.
 
 ## The changelog
 

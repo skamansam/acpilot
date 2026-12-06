@@ -59,6 +59,9 @@ The key is compiled into the binary, so a rotation is two releases and a window:
 
 1. Release a version whose `ACPILOT_RELEASE_PUBKEY` is the **new** key. It verifies the
    new key's signatures, and everyone on an older build still verifies the old one.
+   The old key signs that release's tag and its checksums, so the tag checks against
+   the old key while the binary carries the new one. `release-tag.sh` prints a note
+   for that pair rather than refusing it, because the bridge release is the point.
 2. Once that version is the oldest anyone is likely to run, sign with the new key and
    let the old one go.
 

@@ -15,8 +15,17 @@
 # Git signs through `ssh-keygen` when `gpg.format` is `ssh`, and `ssh-keygen` reads
 # OpenSSH private keys rather than PKCS#8 PEM. The command therefore wraps the key's
 # 32-byte seed into the OpenSSH format in a temporary directory, and removes the
-# directory when it ends. The seed is the tail of the PEM's DER body, and
-# `ACPILOT_RELEASE_PUBKEY` names the public key that pairs with it.
+# directory when it ends. The seed is the tail of the PEM's DER body, and `openssl`
+# reads the public half out of the same file.
+#
+# # The rotation window
+#
+# The command checks the signature against the key that made it, and `openssl` reads
+# that public half from the same PEM. Checking against `ACPILOT_RELEASE_PUBKEY`
+# instead would stop the bridge release a rotation needs. That release embeds the new
+# key while the old one still signs. The pairing is deliberate, and `signing-key.md`
+# has the rotation steps. A mismatch is therefore a note on stderr rather than a
+# failure.
 #
 # This command checks the signature before it exits, so a release never pushes a tag
 # that its own key rejects.
@@ -49,7 +58,12 @@ if [ -z "${ACPILOT_SIGNING_KEY:-}" ]; then
 fi
 
 if [ -z "${ACPILOT_RELEASE_PUBKEY:-}" ]; then
-  echo "ACPILOT_RELEASE_PUBKEY is not set, so the signature cannot be checked." >&2
+  echo "ACPILOT_RELEASE_PUBKEY is not set, so a rotation cannot be named." >&2
+  exit 1
+fi
+
+if ! command -v openssl >/dev/null 2>&1; then
+  echo "openssl is not on PATH, so the signing key's public half cannot be read." >&2
   exit 1
 fi
 
@@ -63,9 +77,24 @@ trap 'rm -rf "$work"' EXIT
 
 printf '%s\n' "$ACPILOT_SIGNING_KEY" > "$work/release.pem"
 
-# The seed and the public key in one file git can read. `ssh-keygen` writes no
+# The public half of the key that is about to sign. This is the pair the tag is
+# checked against, because it is the pair that made the signature.
+derived_hex=$(openssl pkey -in "$work/release.pem" -pubout -outform DER 2>/dev/null \
+  | tail -c 32 | od -An -tx1 -v | tr -d ' \n')
+if [ "${#derived_hex}" -ne 64 ]; then
+  echo "the signing key has no 32-byte public half, so it is not an ed25519 key" >&2
+  exit 1
+fi
+
+expected=$(printf '%s' "$ACPILOT_RELEASE_PUBKEY" | tr 'A-F' 'a-f')
+if [ "$derived_hex" != "$expected" ]; then
+  echo "note: the signing key is not ACPILOT_RELEASE_PUBKEY. That is the rotation" >&2
+  echo "window: these binaries carry the next key while this one signs the release." >&2
+fi
+
+# The seed and the public half in one file git can read. `ssh-keygen` writes no
 # passphrase-protected key from here, and the file lives only inside `$work`.
-python3 - "$work/release.pem" "$ACPILOT_RELEASE_PUBKEY" "$work/release.key" <<'PY'
+python3 - "$work/release.pem" "$derived_hex" "$work/release.key" <<'PY'
 import base64
 import struct
 import sys
@@ -84,7 +113,7 @@ seed = der[-32:]
 
 public = bytes.fromhex(pub_hex)
 if len(public) != 32:
-    sys.exit(f"ACPILOT_RELEASE_PUBKEY is {len(public)} bytes, not 32")
+    sys.exit(f"the public half is {len(public)} bytes, not 32")
 
 def string(data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + data
@@ -129,24 +158,8 @@ chmod 600 "$work/release.key"
 # A mismatch here is a wrong seed, and a tag signed with it would be a signature
 # nobody can check.
 derived=$(ssh-keygen -y -f "$work/release.key" | awk '{ print $2 }')
-expected=$(python3 -c 'import base64, struct, sys
-public = bytes.fromhex(sys.argv[1])
-blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + public
-print(base64.b64encode(blob).decode())' "$ACPILOT_RELEASE_PUBKEY")
-if [ "$derived" != "$expected" ]; then
-  echo "the private key and ACPILOT_RELEASE_PUBKEY do not describe one pair" >&2
-  exit 1
-fi
-
-git config user.name "acpilot release"
-git config user.email "noreply@github.com"
-
-# The tag names the commit the release built, not whatever HEAD happens to be.
-git -c gpg.format=ssh -c user.signingkey="$work/release.key" \
-  tag -s "$tag" "$commit" -m "Acpilot ${tag#v}"
-
-# The public key in the shape `ssh-keygen -Y verify` reads.
-python3 - "$work/release.pub" "$ACPILOT_RELEASE_PUBKEY" <<'PY'
+# The public key in the shape `ssh-keygen -Y verify` and git read.
+python3 - "$work/release.pub" "$derived_hex" <<'PY'
 import base64
 import struct
 import sys
@@ -159,9 +172,22 @@ with open(path, "w", encoding="ascii") as handle:
     handle.write(line)
 PY
 
+readable=$(awk '{ print $3 }' "$work/release.pub")
+if [ "$derived" != "$readable" ]; then
+  echo "the OpenSSH key and the public half do not describe one pair" >&2
+  exit 1
+fi
+
+git config user.name "acpilot release"
+git config user.email "noreply@github.com"
+
+# The tag names the commit the release built, not whatever HEAD happens to be.
+git -c gpg.format=ssh -c user.signingkey="$work/release.key" \
+  tag -s "$tag" "$commit" -m "Acpilot ${tag#v}"
+
 if ! git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$work/release.pub" \
   verify-tag "$tag"; then
-  echo "$tag does not verify with ACPILOT_RELEASE_PUBKEY, so it is not pushed" >&2
+  echo "$tag does not verify with the key that signed it, so it is not pushed" >&2
   exit 1
 fi
 

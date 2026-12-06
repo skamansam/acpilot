@@ -42,7 +42,7 @@ request is a review the next person cannot read.
 | Command injection | No shell, and an argument list it did not build from a string |
 | Language-server trust | A stored fingerprint per program, written by one route |
 | Cross-profile secrets | Keyring entries namespaced by the profile name |
-| Helper upload | Bytes from the signed binary, written through the transport's own channel |
+| Helper upload | Bytes from the signed binary, written through the transport's own channel, then hashed and matched before the start |
 | `cargo audit` | `cargo deny check advisories` answers `advisories ok` |
 
 ## Token handling
@@ -118,15 +118,21 @@ quoted heredoc on the transport's own stdin, which SSH authenticates and checks
 with its MAC. The write goes to a temporary name and then a rename, so the daemon
 replaces a running helper rather than truncating it. The handshake names a protocol
 number, and the daemon refuses a helper that speaks another one instead of parsing
-it optimistically.[^helper]
+it optimistically. The daemon then hashes the file on the host, with `sha256sum`,
+`shasum` or `openssl`. It compares the answer with the SHA-256 of the bytes it
+sent. A different digest stops the connection before the process starts, so a
+helper that somebody replaced after the write never runs. The check needs no key
+of its own, because the pin is the release binary the daemon already carries. A
+host that tries to hash the file and fails also stops the connection. An unreadable
+copy is what a hostile one looks like, and it never starts.[^helper]
 
 ## What remains open
 
-- **The host's copy has no hash pin.** Anyone who can write the helper's directory
-  on a remote host can replace the helper. The daemon will then run the new file.
-  That is the same power as writing any file the person can write, so the transport
-  is the boundary here. A recorded fingerprint would name the day it happened, and
-  no code does that yet.
+- **The pin covers one file at one moment.** A host with no `sha256sum`, `shasum`
+  or `openssl` cannot hash its copy. The daemon logs that it could not check and
+  starts the helper it just wrote. A helper that comes from the host's `PATH` has
+  no bundled bytes to compare, so nothing pins it. Hashing and starting are two
+  operations, so a process that writes the file between them still wins.
 - `cargo audit` is `cargo deny`. Both read the same advisory database. The CI job is
   `licences and advisories`. The review ran `cargo deny check advisories` on
   2026-12-06. It answered `advisories ok`.

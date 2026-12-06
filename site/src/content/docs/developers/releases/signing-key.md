@@ -66,6 +66,30 @@ A single-key updater cannot check two keys at once, which is the cost of not hav
 keyring. The window above is what keeps the transition from stranding a machine that
 skipped a release.
 
+## The tag
+
+This same key annotates and signs the release tag. The archives say what each build
+contains. The tag says which commit it came from. One public key answers both
+questions. `scripts/release-tag.sh` makes the tag in the `publish` job, checks the
+signature against `ACPILOT_RELEASE_PUBKEY`, and pushes it only after that check
+passes.
+
+Check a tag yourself with the public key, in the form `ssh-keygen` reads:
+
+```bash
+hex=<ACPILOT_RELEASE_PUBKEY>
+blob=$(python3 -c 'import base64, struct, sys
+public = bytes.fromhex(sys.argv[1])
+print(base64.b64encode(struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + public).decode())' "$hex")
+printf 'acpilot-release ssh-ed25519 %s\n' "$blob" > allowed_signers
+git -c gpg.ssh.allowedSignersFile=$PWD/allowed_signers verify-tag v0.2.19
+```
+
+`Good "git" signature for acpilot-release with ED25519 key` is the answer a
+published tag gives. A tag that a person makes by hand is lightweight, and so is
+one that a run before this change made. Neither carries anything to check:
+`git cat-file -t` answers `commit` rather than `tag`.
+
 ## What is not signed
 
 The installers and the formula are not signed, and `--from` is not checked at all. The

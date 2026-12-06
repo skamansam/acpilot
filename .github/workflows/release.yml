@@ -35,6 +35,11 @@ name: release
 # `install.json`, every digest matches its sidecar, and every installer verifies each
 # archive it names. `publish` waits for it as well, so an installer that trusts the
 # transport stops the release rather than reaching a user.
+#
+# `publish` signs the tag as well as the archives. One key signs both, so
+# `ACPILOT_RELEASE_PUBKEY` verifies a checksum and the tag that names the commit it
+# belongs to. This workflow makes the tag itself. `gh` makes a lightweight one and
+# cannot sign it, so `--verify-tag` publishes the tag this run already pushed.
 on:
   push:
     branches: [main]
@@ -601,9 +606,33 @@ jobs:
           test -s notes.md
           cat notes.md
 
+      # A tag that names a release has to say who made it. A lightweight tag is a
+      # name for a commit and nothing else, so a moved tag and a rebuilt one look
+      # the same. This step annotates and signs it with the release key, which is the
+      # key whose public half every binary carries.
+      #
+      # This step runs after the notes, because `scripts/changelog.sh notes` refuses a
+      # tag that already exists. It pushes immediately before the release, so the
+      # window in which a tag exists without a release is one step. A signature that
+      # does not verify with `ACPILOT_RELEASE_PUBKEY` stops the script before the
+      # push.
+      - name: Sign the tag this release publishes under
+        env:
+          ACPILOT_SIGNING_KEY: ${{ secrets.ACPILOT_SIGNING_KEY }}
+          ACPILOT_RELEASE_PUBKEY: ${{ vars.ACPILOT_RELEASE_PUBKEY }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          scripts/release-tag.sh "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
       # One archive per program, named after the package and the target. The tag
       # says which version. Every `.sha256` has a `.sig` beside it, and `acpilot
       # update` reads the signature before it reads the digest.
+      #
+      # `--verify-tag` publishes the tag the step above made. Without it, `gh` would
+      # create a lightweight one when none is present, which is the unsigned tag this
+      # workflow no longer makes.
       #
       # The `*-dist-manifest.json` files came along with the archive artifacts because
       # the installers job needs them. They describe how the release was built, not what
@@ -614,7 +643,7 @@ jobs:
         run: |
           rm -f dist/*-dist-manifest.json
           gh release create "${{ needs.version.outputs.tag }}" \
-            --target "${{ github.sha }}" \
+            --verify-tag \
             --title "Acpilot ${{ needs.version.outputs.version }}" \
             --notes-file notes.md \
             dist/*

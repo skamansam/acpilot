@@ -59,12 +59,39 @@ The key is compiled into the binary, so a rotation is two releases and a window:
 
 1. Release a version whose `ACPILOT_RELEASE_PUBKEY` is the **new** key. It verifies the
    new key's signatures, and everyone on an older build still verifies the old one.
+   The old key signs that release's tag and its checksums, so the tag checks against
+   the old key while the binary carries the new one. `release-tag.sh` prints a note
+   for that pair rather than refusing it, because the bridge release is the point.
 2. Once that version is the oldest anyone is likely to run, sign with the new key and
    let the old one go.
 
 A single-key updater cannot check two keys at once, which is the cost of not having a
 keyring. The window above is what keeps the transition from stranding a machine that
 skipped a release.
+
+## The tag
+
+This same key annotates and signs the release tag. The archives say what each build
+contains. The tag says which commit it came from. One public key answers both
+questions. `scripts/release-tag.sh` makes the tag in the `publish` job, checks the
+signature against `ACPILOT_RELEASE_PUBKEY`, and pushes it only after that check
+passes.
+
+Check a tag yourself with the public key, in the form `ssh-keygen` reads:
+
+```bash
+hex=<ACPILOT_RELEASE_PUBKEY>
+blob=$(python3 -c 'import base64, struct, sys
+public = bytes.fromhex(sys.argv[1])
+print(base64.b64encode(struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + public).decode())' "$hex")
+printf 'acpilot-release ssh-ed25519 %s\n' "$blob" > allowed_signers
+git -c gpg.ssh.allowedSignersFile=$PWD/allowed_signers verify-tag v0.2.19
+```
+
+`Good "git" signature for acpilot-release with ED25519 key` is the answer a
+published tag gives. A tag that a person makes by hand is lightweight, and so is
+one that a run before this change made. Neither carries anything to check:
+`git cat-file -t` answers `commit` rather than `tag`.
 
 ## What is not signed
 

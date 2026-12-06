@@ -126,6 +126,22 @@ of its own, because the pin is the release binary the daemon already carries. A
 host that tries to hash the file and fails also stops the connection. An unreadable
 copy is what a hostile one looks like, and it never starts.[^helper]
 
+## Fuzzing
+
+Two generative suites attack the two doors above. They draw from a generator
+rather than from a corpus, and both run in `cargo nextest run --workspace`.
+
+`crates/acpilot-lsp/tests/wire_fuzz.rs` gives the `Content-Length` reader arbitrary
+bytes. Each case ends in a message, a clean end or a framing error. A returned body
+stays under the 64 MiB ceiling. A short body is a truncation rather than a message
+the JSON parser meets. A written body reads back byte for byte, even when it spells
+a header or a delimiter.
+
+`crates/acpilotd/src/files.rs` gives `relative_path` generated strings. It refuses a
+`..` component wherever it sits and whatever surrounds it. It refuses an absolute
+path too. Every accepted path stays relative, holds only normal components, and
+joins under its root.[^files]
+
 ## What remains open
 
 - **The pin covers one file at one moment.** A host with no `sha256sum`, `shasum`
@@ -136,8 +152,11 @@ copy is what a hostile one looks like, and it never starts.[^helper]
 - `cargo audit` is `cargo deny`. Both read the same advisory database. The CI job is
   `licences and advisories`. The review ran `cargo deny check advisories` on
   2026-12-06. It answered `advisories ok`.
-- No fuzzing ran. No harness throws a hostile path at the daemon. None sends a
-  hostile frame either. The code and its tests carry every claim above.
+- **Fuzzing covers two doors, not the whole binary.** `crates/acpilot-lsp/tests/wire_fuzz.rs`
+  feeds arbitrary bytes to the `Content-Length` reader. `crates/acpilotd/src/files.rs`
+  generates paths for `relative_path`. Both draw from a generator, so they do not grow
+  a corpus the way a coverage-guided fuzzer does, and no harness reaches the HTTP
+  router. The code and its tests carry every claim above.
 
 [^auth]: Token boundary
 [^accounts]: Accounts and tokens

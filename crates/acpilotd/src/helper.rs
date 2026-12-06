@@ -24,6 +24,14 @@
 //! beside an old helper is the expected failure. `hello` names the protocol this
 //! build speaks and the helper refuses another by number; a handshake that answered
 //! something unexpected is reported rather than parsed optimistically.
+//!
+//! # Why the daemon checks the file
+//!
+//! The transport authenticates the upload, and the file then belongs to the host. A
+//! process that can write `~/.local/bin` can replace the helper between the write and
+//! the start. So the daemon asks the host to hash the file and holds the answer to the
+//! bytes it carries. A different digest stops the connection. A host with none of the
+//! tools that hash answers nothing, and the daemon logs that it could not check.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -34,6 +42,7 @@ use std::time::{Duration, Instant};
 
 use acpilot_proto::host::{HostCapabilities, HostKind};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::base64::encode_lines;
 
@@ -550,6 +559,108 @@ fn install_within(
     }
 }
 
+/// What checking the installed helper against this build's bytes found.
+enum PinCheck {
+    /// The host's copy is the helper this daemon wrote.
+    Matches,
+    /// The host's copy is not the helper this daemon wrote, and must not run.
+    Changed(String),
+    /// The host could not hash its copy, so this build cannot say.
+    Unchecked(String),
+}
+
+/// Ask the host to hash the installed helper and hold the answer to this build.
+fn pin_check(transport: &Transport, dir: &str, bytes: &[u8]) -> PinCheck {
+    let (program, args) = crate::hosts::remote_command_with(
+        transport.kind,
+        &transport.address,
+        &transport.ssh,
+        transport.identity.as_ref(),
+        crate::hosts::Step::Digest,
+        dir,
+    );
+    let expected = fingerprint(bytes);
+    match hash_within(&program, &args, CALL_TIMEOUT) {
+        Ok(found) if found == expected => PinCheck::Matches,
+        Ok(found) => PinCheck::Changed(format!(
+            "the helper on the host is not the one this build installs: {found}, not {expected}"
+        )),
+        Err(reason) => PinCheck::Unchecked(reason),
+    }
+}
+
+/// The pin for a helper's bytes: `sha256:<hex>`.
+fn fingerprint(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("sha256:{}", hex(&hasher.finalize()))
+}
+
+/// The digest an answer names, when it names one.
+///
+/// Three tools write three formats: `sha256sum` and `shasum` put the hex first and
+/// `openssl dgst` puts it last. The 64 hex characters are the part they share.
+fn digest_in(said: &str) -> Option<String> {
+    said.split_whitespace()
+        .find(|word| word.len() == 64 && word.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .map(|word| format!("sha256:{}", word.to_ascii_lowercase()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Run a hashing command on a host and answer with the digest it printed.
+///
+/// This call waits with a deadline, for the reason [`install_within`] gives. The script
+/// exits `3` with no output when the host has no hashing tool. A caller reads that
+/// error as "cannot check" rather than "check failed".
+fn hash_within(program: &str, args: &[String], timeout: Duration) -> Result<String, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{program}: {error}"))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut said = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    let _ = stdout.read_to_string(&mut said);
+                }
+                if status.success() {
+                    return digest_in(&said).ok_or_else(|| {
+                        format!(
+                            "the host named no sha256 digest for the helper: {}",
+                            said.trim()
+                        )
+                    });
+                }
+                let mut why = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    let _ = stderr.read_to_string(&mut why);
+                }
+                return Err(format!(
+                    "the host could not hash the helper ({status}): {}",
+                    why.trim()
+                ));
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "hashing the helper on the host did not finish within {timeout:?}"
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(error) => return Err(format!("{program}: {error}")),
+        }
+    }
+}
+
 /// The helpers this daemon has running, one per host.
 ///
 /// A failed call drops the connection, so the next test dials again rather than
@@ -770,6 +881,15 @@ impl Connections {
             );
             match install_within(&program, &args, &dir, &bytes, CALL_TIMEOUT) {
                 Ok(()) => {
+                    match pin_check(transport, &dir, &bytes) {
+                        PinCheck::Matches => {}
+                        // A changed helper is not one to start, and the host's `PATH`
+                        // has no bytes to compare: this is a failure, not a fallback.
+                        PinCheck::Changed(problem) => return Err(problem),
+                        PinCheck::Unchecked(reason) => {
+                            tracing::warn!(%reason, "the helper on the host could not be pinned");
+                        }
+                    }
                     let (program, args) = crate::hosts::remote_command_with(
                         transport.kind,
                         &transport.address,

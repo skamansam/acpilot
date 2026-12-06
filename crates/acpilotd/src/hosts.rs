@@ -414,6 +414,8 @@ pub(crate) enum Step {
     Installed,
     /// A shell reading the install script from stdin.
     Install,
+    /// A shell that prints the installed helper's SHA-256.
+    Digest,
 }
 
 /// The program and arguments that run the helper on a host.
@@ -475,13 +477,18 @@ pub(crate) fn remote_command_with(
             args.push(destination);
             match step {
                 Step::Path => args.push(crate::helper::INSTALL_NAME.to_owned()),
-                // `ssh` hands the rest of the line to the remote user's shell, so the
-                // launch is quoted once here and expanded (`$HOME`) there.
+                // `ssh` hands the rest of the line to the remote user's shell. That
+                // shell keeps the script as one argument, and the inner shell expands
+                // `$HOME`.
                 Step::Installed => args.push(format!(
                     "sh -c '{}'",
                     launch_script(dir).replace('\'', "'\\''")
                 )),
                 Step::Install => args.push("sh -s".to_owned()),
+                Step::Digest => args.push(format!(
+                    "sh -c '{}'",
+                    digest_script(dir).replace('\'', "'\\''")
+                )),
             }
             (ssh.to_owned(), args)
         }
@@ -501,6 +508,11 @@ pub(crate) fn remote_command_with(
                     args.push("sh".to_owned());
                     args.push("-s".to_owned());
                 }
+                Step::Digest => {
+                    args.push("sh".to_owned());
+                    args.push("-c".to_owned());
+                    args.push(digest_script(dir));
+                }
             }
             (program, args)
         }
@@ -508,6 +520,7 @@ pub(crate) fn remote_command_with(
             Step::Path => (crate::helper::INSTALL_NAME.to_owned(), Vec::new()),
             Step::Installed => ("sh".to_owned(), vec!["-c".to_owned(), launch_script(dir)]),
             Step::Install => ("sh".to_owned(), vec!["-s".to_owned()]),
+            Step::Digest => ("sh".to_owned(), vec!["-c".to_owned(), digest_script(dir)]),
         },
     }
 }
@@ -515,6 +528,25 @@ pub(crate) fn remote_command_with(
 /// The program a shell should `exec` to start the installed helper on a host.
 fn launch_script(dir: &str) -> String {
     format!("exec \"{}\"", helper_path(dir))
+}
+
+/// The script a host's shell runs to print the installed helper's digest.
+///
+/// Three tools, because a host may have any one of them: `sha256sum` on Linux,
+/// `shasum` on macOS, `openssl` almost everywhere. Exit status `3` with no output
+/// means the host has none of the three, and the daemon says so instead of
+/// pretending it checked.
+fn digest_script(dir: &str) -> String {
+    format!(
+        concat!(
+            "p=\"{path}\"\n",
+            "if command -v sha256sum >/dev/null 2>&1; then sha256sum \"$p\"; exit; fi\n",
+            "if command -v shasum >/dev/null 2>&1; then shasum -a 256 \"$p\"; exit; fi\n",
+            "if command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 \"$p\"; exit; fi\n",
+            "exit 3\n",
+        ),
+        path = helper_path(dir),
+    )
 }
 
 /// Where an installed helper lives, as the host's shell spells it.

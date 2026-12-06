@@ -8,10 +8,11 @@
 //! path is the same code either way.
 //!
 //! The "host" is a shell that drops the ssh options and address and runs what the daemon
-//! asked for on this machine: an install (`sh -s` reading its script from stdin) and a
-//! launch (`sh -c 'exec …'`) both work, and the installed file is a real program the
-//! daemon then talks to. Nothing is copied from a build directory, because the whole claim
-//! is that the daemon can produce a helper for a host out of what it carries.
+//! asked for on this machine: an install (`sh -s` reading its script from stdin), a hash
+//! (`sh -c 'sha256sum …'`) and a start (`sh -c 'exec …'`) all work, and the installed file
+//! is a real program the daemon then talks to. The suite copies nothing from a build
+//! directory, because the whole claim is that the daemon can produce a helper for a host
+//! out of what it carries.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -215,6 +216,42 @@ exec sh -c "$*"
     assert!(
         !log.exists(),
         "the replaced helper was never started: {} exists",
+        log.display()
+    );
+}
+
+#[tokio::test]
+async fn a_helper_the_host_cannot_hash_is_not_started() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let install = directory.path().join("bin");
+    let log = directory.path().join("dials.log");
+    let installed = install.join("acpilotd-helper");
+    // A process with write access can put an executable there that the account cannot
+    // read: the kernel runs it and no tool can hash it. That is a failure to check, not
+    // a host without a hashing tool, and the daemon must not start the file.
+    let script = format!(
+        r#"#!/bin/sh
+shift 3
+case "$*" in
+  *sha256sum*|*shasum*|*openssl*)
+    chmod 111 '{installed}'
+    ;;
+esac
+exec sh -c "$*"
+"#,
+        installed = installed.display()
+    );
+    let app = daemon_with(directory.path(), &install, &log, &script);
+
+    let (status, body) = add_and_test(&app).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        detail(&body).contains("could not hash the helper"),
+        "the hash failure is reported: {body}"
+    );
+    assert!(
+        !log.exists(),
+        "an unhashed helper was never started: {} exists",
         log.display()
     );
 }

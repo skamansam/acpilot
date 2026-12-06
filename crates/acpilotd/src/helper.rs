@@ -31,7 +31,9 @@
 //! process that can write `~/.local/bin` can replace the helper between the write and
 //! the start. So the daemon asks the host to hash the file and holds the answer to the
 //! bytes it carries. A different digest stops the connection. A host with none of the
-//! tools that hash answers nothing, and the daemon logs that it could not check.
+//! tools that hash gets one warning, and the helper it just wrote runs. A host that
+//! tries to hash the file and fails gets no such benefit, because an unreadable copy
+//! is exactly what a hostile one looks like.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -565,8 +567,10 @@ enum PinCheck {
     Matches,
     /// The host's copy is not the helper this daemon wrote, and must not run.
     Changed(String),
-    /// The host could not hash its copy, so this build cannot say.
+    /// The host has no tool that hashes, so this build cannot check the file.
     Unchecked(String),
+    /// The host tried to hash the file and failed, which is not a reason to run it.
+    Failed(String),
 }
 
 /// Ask the host to hash the installed helper and hold the answer to this build.
@@ -581,11 +585,14 @@ fn pin_check(transport: &Transport, dir: &str, bytes: &[u8]) -> PinCheck {
     );
     let expected = fingerprint(bytes);
     match hash_within(&program, &args, CALL_TIMEOUT) {
-        Ok(found) if found == expected => PinCheck::Matches,
-        Ok(found) => PinCheck::Changed(format!(
+        Ok(Some(found)) if found == expected => PinCheck::Matches,
+        Ok(Some(found)) => PinCheck::Changed(format!(
             "the helper on the host is not the one this build installs: {found}, not {expected}"
         )),
-        Err(reason) => PinCheck::Unchecked(reason),
+        Ok(None) => PinCheck::Unchecked("the host has no sha256sum, shasum or openssl".to_owned()),
+        // An unreadable file, a missing one or a dead transport. A host that could
+        // not hash its copy is not a host whose copy this build may start.
+        Err(reason) => PinCheck::Failed(reason),
     }
 }
 
@@ -612,10 +619,15 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Run a hashing command on a host and answer with the digest it printed.
 ///
-/// This call waits with a deadline, for the reason [`install_within`] gives. The script
-/// exits `3` with no output when the host has no hashing tool. A caller reads that
-/// error as "cannot check" rather than "check failed".
-fn hash_within(program: &str, args: &[String], timeout: Duration) -> Result<String, String> {
+/// This call waits with a deadline, for the reason [`install_within`] gives. `Ok(None)`
+/// is the script's `3` with no output: the host has none of the tools this build knows.
+/// Every other failure is an `Err`, because a file the host cannot hash is not a file
+/// this build may start.
+fn hash_within(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Result<Option<String>, String> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -632,12 +644,16 @@ fn hash_within(program: &str, args: &[String], timeout: Duration) -> Result<Stri
                     let _ = stdout.read_to_string(&mut said);
                 }
                 if status.success() {
-                    return digest_in(&said).ok_or_else(|| {
-                        format!(
+                    return match digest_in(&said) {
+                        Some(digest) => Ok(Some(digest)),
+                        None => Err(format!(
                             "the host named no sha256 digest for the helper: {}",
                             said.trim()
-                        )
-                    });
+                        )),
+                    };
+                }
+                if status.code() == Some(3) && said.trim().is_empty() {
+                    return Ok(None);
                 }
                 let mut why = String::new();
                 if let Some(mut stderr) = child.stderr.take() {
@@ -885,7 +901,9 @@ impl Connections {
                         PinCheck::Matches => {}
                         // A changed helper is not one to start, and the host's `PATH`
                         // has no bytes to compare: this is a failure, not a fallback.
-                        PinCheck::Changed(problem) => return Err(problem),
+                        PinCheck::Changed(problem) | PinCheck::Failed(problem) => {
+                            return Err(problem);
+                        }
                         PinCheck::Unchecked(reason) => {
                             tracing::warn!(%reason, "the helper on the host could not be pinned");
                         }

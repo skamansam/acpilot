@@ -119,10 +119,12 @@ with its MAC. The write goes to a temporary name and then a rename, so the daemo
 replaces a running helper rather than truncating it. The handshake names a protocol
 number, and the daemon refuses a helper that speaks another one instead of parsing
 it optimistically. The daemon then hashes the file on the host, with `sha256sum`,
-`shasum` or `openssl`, and compares the answer with the SHA-256 of the bytes it
+`shasum` or `openssl`. It compares the answer with the SHA-256 of the bytes it
 sent. A different digest stops the connection before the process starts, so a
 helper that somebody replaced after the write never runs. The check needs no key
-of its own, because the pin is the release binary the daemon already carries.[^helper]
+of its own, because the pin is the release binary the daemon already carries. A
+host that tries to hash the file and fails also stops the connection. An unreadable
+copy is what a hostile one looks like, and it never starts.[^helper]
 
 ## What remains open
 

@@ -637,6 +637,20 @@ pub enum ProfileCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
+    /// Move a pre-profile layout into the default profile.
+    ///
+    /// A build from before profiles kept `config.toml`, `agents.toml`, the
+    /// database and the transcripts at the config and data roots. Nothing reads
+    /// those places now, so this verb moves them into `default`, the name a
+    /// launch falls back to. A file the profile already has stays where it is,
+    /// and so does the root copy beside it.
+    Adopt {
+        /// Print the plan, and move nothing.
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
     /// Move a profile and its state to the OS trash, or remove them with `--purge`.
     ///
     /// The config directory and every separate state root are moved, so the
@@ -1267,6 +1281,118 @@ fn create_profile(
     exit::SUCCESS
 }
 
+/// `acpilot profile adopt`.
+///
+/// The files the old layout left at the roots are the ones no command reads any
+/// more. Without a verb, an upgrade keeps yesterday's policy and conversations
+/// somewhere the next launch cannot see, and nothing says so.
+fn adopt_pre_profile(config: &ConfigArgs, dry_run: bool) -> u8 {
+    let root = profile_config_root(config);
+    let id = match ProfileId::parse(acpilot_profile::adopt::ADOPTED_PROFILE) {
+        Ok(id) => id,
+        Err(error) => {
+            eprintln!("acpilot profile adopt: {error}");
+            return exit::FAILURE;
+        }
+    };
+    let roots = profile_roots(&root, &id);
+    // A `--config` root holds the whole portable tree, so the old state sits
+    // there too. Without it the state root is the platform's own, which is not
+    // under the config root on Linux or Windows.
+    let data = if config.config.is_some() {
+        root.clone()
+    } else {
+        acpilot_profile::data_dir()
+    };
+    let layout = match acpilot_profile::adopt::Layout::detect(&root, &data, roots.clone()) {
+        Ok(Some(layout)) => layout,
+        Ok(None) => {
+            outln!(
+                "nothing to adopt · {} holds no pre-profile files",
+                root.display()
+            );
+            return exit::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("acpilot profile adopt: {error}");
+            return exit::FAILURE;
+        }
+    };
+
+    if dry_run {
+        for entry in &layout.database {
+            outln!(
+                "would move {} -> {}",
+                entry.from.display(),
+                entry.to.display()
+            );
+        }
+        for entry in &layout.files {
+            outln!(
+                "would move {} -> {}",
+                entry.from.display(),
+                entry.to.display()
+            );
+        }
+        for entry in &layout.directories {
+            outln!(
+                "would move {}/* -> {}/",
+                entry.from.display(),
+                entry.to.display()
+            );
+        }
+        for key in layout.tables.keys() {
+            outln!("would carry [{key}] into {}", roots.config_file().display());
+        }
+        return exit::SUCCESS;
+    }
+
+    let adopted = match layout.adopt() {
+        Ok(adopted) => adopted,
+        Err(error) => {
+            eprintln!("acpilot profile adopt: {error}");
+            return exit::FAILURE;
+        }
+    };
+    for entry in &adopted.moved {
+        outln!("moved {} -> {}", entry.from.display(), entry.to.display());
+    }
+    for entry in &adopted.kept {
+        outln!(
+            "kept {} · the profile already has {}",
+            entry.from.display(),
+            entry.to.display()
+        );
+    }
+    for key in &adopted.carried {
+        outln!("carried [{key}] into {}", roots.config_file().display());
+    }
+    // A transcript from `v0.2.4` has no database row behind it, because that
+    // build listed no sessions across a restart. The files survive and a listing
+    // cannot name them, and saying so is better than an empty history.
+    if adopted.without_rows {
+        eprintln!(
+            "acpilot profile adopt: the transcripts from a build before 0.2.5 have no database \
+             rows, so a client cannot list them. The files are in {id}."
+        );
+    }
+    if adopted.moved.is_empty() && adopted.carried.is_empty() {
+        outln!("nothing to adopt · every file the old layout left is already in {id}");
+        return exit::SUCCESS;
+    }
+    outln!(
+        "adopted {} {} into {id} at {}",
+        adopted.moved.len(),
+        if adopted.moved.len() == 1 {
+            "file"
+        } else {
+            "files"
+        },
+        roots.config.display()
+    );
+    exit::SUCCESS
+}
+
 /// `acpilot profile ls`.
 ///
 /// The registry is one way to make a profile, not the list of every one that
@@ -1650,6 +1776,7 @@ fn run_profile(command: ProfileCommand) -> u8 {
         ProfileCommand::Use { name, config } => use_profile(&name, &config),
         ProfileCommand::Import { file, config } => import_profile(&file, &config),
         ProfileCommand::Diff { a, b, config } => diff_profiles(&a, &b, &config),
+        ProfileCommand::Adopt { dry_run, config } => adopt_pre_profile(&config, dry_run),
         ProfileCommand::Export {
             name,
             output,

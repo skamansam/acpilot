@@ -44,6 +44,56 @@ Only `acpilot-profile` is allowed to call `directories`. Every other crate
 resolves mutable paths through it, so "where does this file go" has exactly one
 answer.
 
+## Stable paths since 0.1
+
+These paths are a promise. Settings stay under the config root and state stays
+under the data root, with one subtree per profile. A release may add a file inside
+these roots. It does not move one that is already there.
+
+| What | Where |
+| --- | --- |
+| Global settings and the profile registry | `<config>/config.toml` |
+| One profile's settings | `<config>/profiles/<name>/config.toml` |
+| One profile's agents, providers and recipes | `<config>/profiles/<name>/` |
+| One profile's database and transcripts | `<data>/profiles/<name>/` |
+| The cross-profile index | `<data>/index.sqlite` |
+
+`acpilot doctor` prints the config root, the profile and the five roots that
+profile owns, so a copy on any machine answers "where is this file" itself.
+
+## Upgrading from a pre-profile layout
+
+A build from before profiles kept every file at the roots: `config.toml` and
+`agents.toml` under the config root, the database and the transcripts under the
+data root. That build had one identity, and its files are a profile now.
+
+`acpilot profile adopt` moves them into `default`, the name profile resolution
+already falls back to. It prints each move. `--dry-run` prints the plan and
+touches nothing.
+
+| Before | After |
+| --- | --- |
+| `<config>/config.toml` (`[policy]`, `[hosts]`, `[lsp]`) | the same tables in `profiles/default/config.toml` |
+| `<config>/agents.toml` | `profiles/default/agents.toml` |
+| `<data>/profile.sqlite`, or the older `<data>/acpilot.db`, and its journal | `profiles/default/profile.sqlite` |
+| `<data>/sessions/<id>/`, or the older `<data>/transcripts/<id>/` | `profiles/default/sessions/<id>/` |
+
+A database and its journal move together or not at all. A log moved away from
+its database is a log applied to the wrong file. The newer of the two database
+names wins when a root holds both.
+
+`v0.2.4` wrote transcripts and no database rows, so it could not list its own
+sessions after a restart. Adoption preserves those files and says that no client
+can list them.
+
+A global table stays in the root file. The cascade reads `[preferences]` and the
+registry there, so moving one would pin a value the person meant to change once.
+
+The verb never replaces a file. A profile that already has a database keeps it,
+and the root copy stays beside it for a person to compare. `acpilot doctor` prints
+a line when a machine still has a pre-profile layout. A conversation in the wrong
+directory is not something a later run can report.
+
 ## Global config
 
 ```toml

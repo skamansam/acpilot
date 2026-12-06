@@ -1221,3 +1221,63 @@ fn agents_rm_removes_a_promoted_entry_and_refuses_a_hand_written_one() {
         hand_written
     );
 }
+
+#[test]
+fn a_pre_profile_layout_is_adopted_by_one_verb() {
+    let home = TempDir::new();
+    fs::create_dir_all(home.path().join("sessions/s1")).expect("sessions");
+    fs::write(
+        home.path().join("config.toml"),
+        "schema_version = 1\n\n[policy]\nmode = \"ask\"\n",
+    )
+    .expect("root config");
+    fs::write(home.path().join("acpilot.db"), "db").expect("database");
+    fs::write(home.path().join("sessions/s1/session.jsonl"), "{}\n").expect("transcript");
+
+    let adopt = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_acpilot"))
+            .args(args)
+            .env("ACPILOT_HOME", home.path())
+            .output()
+            .expect("run acpilot")
+    };
+
+    // A dry run prints the plan and leaves every file where it was. A person can
+    // read what the verb would take before it takes it.
+    let plan = adopt(&["profile", "adopt", "--dry-run"]);
+    assert!(plan.status.success(), "{}", stderr(&plan));
+    let printed = String::from_utf8_lossy(&plan.stdout).into_owned();
+    assert!(printed.contains("would move"), "{printed}");
+    assert!(
+        home.path().join("acpilot.db").is_file(),
+        "a dry run moves nothing: {printed}"
+    );
+
+    let output = adopt(&["profile", "adopt"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(printed.contains("adopted"), "{printed}");
+
+    let profile = home.path().join("profiles/default");
+    assert_eq!(
+        fs::read_to_string(profile.join("profile.sqlite")).expect("the database"),
+        "db"
+    );
+    assert!(
+        profile.join("sessions/s1/session.jsonl").is_file(),
+        "the transcript followed its profile"
+    );
+    assert!(
+        !home.path().join("acpilot.db").exists(),
+        "the old name is not left at the root"
+    );
+    let settings = fs::read_to_string(profile.join("config.toml")).expect("the settings");
+    assert!(settings.contains("[policy]"), "{settings}");
+
+    // A second run has nothing left to do. That is what makes the verb safe on a
+    // machine whose history is already in the profile.
+    let again = adopt(&["profile", "adopt"]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    let printed = String::from_utf8_lossy(&again.stdout).into_owned();
+    assert!(printed.contains("nothing to adopt"), "{printed}");
+}

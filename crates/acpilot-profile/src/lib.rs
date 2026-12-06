@@ -14,6 +14,7 @@
 //! that *does* exist but has no `[policy]` table is a different thing: the
 //! profile has said nothing about permissions, so the shipped policy applies.
 
+pub mod adopt;
 pub mod catalog;
 pub mod export;
 pub mod launch;

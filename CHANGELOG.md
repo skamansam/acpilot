@@ -5,7 +5,33 @@ generated from the history by `scripts/changelog.sh`, so edit a commit message
 rather than this file. The project keeps no hand-written version of it: a release
 publishes the same section through `git cliff`.
 
-## Unreleased
+## 0.2.21 — 2026-12-06
+
+### Documentation
+
+- record the P12-6 review with the code behind it ([f49de2d](https://github.com/skamansam/acpilot/commit/f49de2dc39e47b2d880156278267043943d3bbea))
+
+## 0.2.20 — 2026-12-06
+
+### Added
+
+- sign the tag a release publishes under ([8fb0032](https://github.com/skamansam/acpilot/commit/8fb0032d16d39783cf443a832ab13c06a322cec8))
+
+### Fixed
+
+- verify the tag with the key that signed it ([3a7858a](https://github.com/skamansam/acpilot/commit/3a7858ae7fb9ac523a0dfdf722d46d03bd418362))
+
+## 0.2.19 — 2026-12-06
+
+### Added
+
+- adopt the layout a build from before profiles left behind ([d4cba6f](https://github.com/skamansam/acpilot/commit/d4cba6f6e68b9b3697364bb36d2f5d7cdf766f59))
+
+### Fixed
+
+- move the database as one unit, and the 0.2.4 transcripts too ([e5be7cf](https://github.com/skamansam/acpilot/commit/e5be7cfffeadaa6d2f207dae999394b5d68baff1))
+
+## 0.2.18 — 2026-12-05
 
 ### Added
 
@@ -34,6 +60,8 @@ publishes the same section through `git cliff`.
 - report every line a finding affects, from the revision it lints ([7c73ce6](https://github.com/skamansam/acpilot/commit/7c73ce6d1e28db2c91e6e7fde1dc1f952f68f6a8))
 - diff the working tree so the ranges and the text agree ([69780fe](https://github.com/skamansam/acpilot/commit/69780fe0d7b381e0229f066c273fa6f8f6c9274f))
 - read a route claim wherever the page writes it ([a7d4d5c](https://github.com/skamansam/acpilot/commit/a7d4d5c07f80456bc62be98fa34483d7c5b2427b))
+- skip a merge by its parents, and refuse a published tag ([0c8f585](https://github.com/skamansam/acpilot/commit/0c8f5857bec661de94251ecc4d4527f7dc1b5d10))
+- read the install marker wherever dist puts it ([05b989c](https://github.com/skamansam/acpilot/commit/05b989c68280a4288e3afb8bd920d99ec7bf70fd))
 
 ## 0.2.17 — 2026-12-05
 

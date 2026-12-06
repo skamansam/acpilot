@@ -111,7 +111,13 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
+      # The whole history, because git-cliff walks the tags to find what came after
+      # the last one. A shallow checkout has one commit and no tags, so the section
+      # it renders is the heading and nothing else. `v0.2.20` and `v0.2.21` shipped
+      # with exactly that body before this job asked for the depth.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: taiki-e/install-action@git-cliff
 

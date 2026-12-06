@@ -98,6 +98,18 @@ impl BridgeSettings {
     }
 }
 
+/// The `[telemetry]` table.
+///
+/// One key, and it cannot turn anything on in this build: this build carries no
+/// reporter (see [`crate::telemetry::REPORTER`]). The table exists so a profile that asks
+/// for crash reports gets a log line rather than a setting nobody reads.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TelemetrySettings {
+    /// Send a crash report when the daemon panics. Off unless a file says `true`.
+    pub crash_reports: Option<bool>,
+}
+
 /// What the command line asked for.
 ///
 /// A flag is `Some` only when it was given, so "not mentioned" stays distinct from
@@ -152,6 +164,8 @@ pub struct Config {
     pub cors: bool,
     /// The remote driver bridge (`[acp.bridge]`).
     pub bridge: BridgeSettings,
+    /// Crash reports (`[telemetry]`). Off unless a profile asks.
+    pub telemetry: TelemetrySettings,
 }
 
 /// Resolve the daemon's settings from the files and the flags.
@@ -166,13 +180,18 @@ pub fn resolve(flags: Flags) -> Result<Config, ConfigError> {
     // Read twice: the first pass names the profile, and the profile's file is a
     // layer of the second. Reading one file twice is cheaper than a rule that says
     // "a profile can only be named in a file if the file is the user's".
-    let (first_layers, _) = read(std::slice::from_ref(&user))?;
-    let first = effective(first_layers, &flags);
-    let (layers, bridge) = match &first.profile {
+    let first_layers = read(std::slice::from_ref(&user))?;
+    let first = effective(first_layers.daemon, &flags);
+    let layers = match &first.profile {
         Some(directory) => read(&[user, profile_file(directory)])?,
-        None => (first, BridgeSettings::default()),
+        None => Layered {
+            daemon: first,
+            ..Layered::default()
+        },
     };
-    let settings = effective(layers, &flags);
+    let bridge = layers.acp.bridge;
+    let telemetry = layers.telemetry;
+    let settings = effective(layers.daemon, &flags);
     if bridge.enabled && bridge.bind.is_none() {
         return Err(ConfigError::Endpoint(
             "`[acp.bridge] enabled = true` needs a `bind` address; nothing listens where it \
@@ -208,6 +227,7 @@ pub fn resolve(flags: Flags) -> Result<Config, ConfigError> {
         foreground: settings.foreground.unwrap_or(false),
         cors: settings.cors.unwrap_or(false),
         bridge,
+        telemetry,
     })
 }
 
@@ -233,15 +253,14 @@ pub(crate) fn effective(layers: Daemon, flags: &Flags) -> Daemon {
 ///
 /// A missing file is not an error: every layer is optional by definition, and a
 /// machine that never wrote a `config.toml` runs on the defaults.
-fn read(paths: &[PathBuf]) -> Result<(Daemon, BridgeSettings), ConfigError> {
+fn read(paths: &[PathBuf]) -> Result<Layered, ConfigError> {
     let mut figment = Figment::new();
     for path in paths {
         figment = figment.merge(Toml::file(path));
     }
-    let layered: Layered = figment.extract().map_err(|source| ConfigError::File {
+    figment.extract().map_err(|source| ConfigError::File {
         message: source.to_string(),
-    })?;
-    Ok((layered.daemon, layered.acp.bridge))
+    })
 }
 
 /// The file a profile keeps its `[daemon]` table in.
@@ -270,6 +289,7 @@ struct Layered {
     daemon: Daemon,
     #[serde(default)]
     acp: Acp,
+    telemetry: TelemetrySettings,
 }
 
 /// The `[acp]` table.
@@ -316,12 +336,12 @@ mod tests {
             "[daemon]\nworkspace = \"/srv/profile\"\nforeground = true\n",
         );
 
-        let (layers, _) = read(&[user, profile]).expect("the cascade");
-        assert_eq!(layers.workspace, Some(PathBuf::from("/srv/profile")));
-        assert_eq!(layers.foreground, Some(true));
+        let layers = read(&[user, profile]).expect("the cascade");
+        assert_eq!(layers.daemon.workspace, Some(PathBuf::from("/srv/profile")));
+        assert_eq!(layers.daemon.foreground, Some(true));
 
         let merged = effective(
-            layers,
+            layers.daemon,
             &Flags {
                 workspace: Some(PathBuf::from("/srv/flag")),
                 ..Flags::default()
@@ -338,13 +358,17 @@ mod tests {
     #[test]
     fn a_missing_file_is_the_defaults() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let (layers, bridge) =
-            read(&[directory.path().join("absent.toml")]).expect("no file, no error");
-        assert_eq!(layers, Daemon::default());
+        let layers = read(&[directory.path().join("absent.toml")]).expect("no file, no error");
+        assert_eq!(layers.daemon, Daemon::default());
         assert_eq!(
-            bridge,
+            layers.acp.bridge,
             BridgeSettings::default(),
             "the bridge is off by default"
+        );
+        assert_eq!(
+            layers.telemetry,
+            TelemetrySettings::default(),
+            "and nothing reports anything"
         );
 
         // The bridge table is its own section, and a bind without `enabled` is a
@@ -355,9 +379,9 @@ mod tests {
             &path,
             "[acp.bridge]\nenabled = true\nbind = \"127.0.0.1:0\"\n",
         );
-        let (_, bridge) = read(std::slice::from_ref(&path)).expect("the bridge table");
-        assert!(bridge.enabled);
-        assert_eq!(bridge.bind.as_deref(), Some("127.0.0.1:0"));
+        let layers = read(std::slice::from_ref(&path)).expect("the bridge table");
+        assert!(layers.acp.bridge.enabled);
+        assert_eq!(layers.acp.bridge.bind.as_deref(), Some("127.0.0.1:0"));
     }
 
     #[test]
@@ -394,7 +418,26 @@ mod tests {
             &path,
             "schema_version = 1\n[policy]\ndefault = \"ask\"\n[daemon]\nforeground = true\n",
         );
-        let (layers, _) = read(&[path]).expect("the other tables are ignored");
-        assert_eq!(layers.foreground, Some(true));
+        let layers = read(&[path]).expect("the other tables are ignored");
+        assert_eq!(layers.daemon.foreground, Some(true));
+    }
+
+    #[test]
+    fn a_profile_can_ask_for_crash_reports_and_this_build_refuses_them() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("config.toml");
+        write(&path, "[telemetry]\ncrash_reports = true\n");
+        let layers = read(&[path]).expect("the telemetry table");
+        assert_eq!(
+            layers.telemetry.crash_reports,
+            Some(true),
+            "the ask is read"
+        );
+        let consent = crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports);
+        assert!(
+            consent.refused(),
+            "and no reporter is compiled in to answer it"
+        );
+        assert!(!consent.collects());
     }
 }

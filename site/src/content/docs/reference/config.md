@@ -75,8 +75,16 @@ touches nothing.
 | --- | --- |
 | `<config>/config.toml` (`[policy]`, `[hosts]`, `[lsp]`) | the same tables in `profiles/default/config.toml` |
 | `<config>/agents.toml` | `profiles/default/agents.toml` |
-| `<data>/acpilot.db` and its journal | `profiles/default/profile.sqlite` |
-| `<data>/sessions/<id>/` | `profiles/default/sessions/<id>/` |
+| `<data>/profile.sqlite`, or the older `<data>/acpilot.db`, and its journal | `profiles/default/profile.sqlite` |
+| `<data>/sessions/<id>/`, or the older `<data>/transcripts/<id>/` | `profiles/default/sessions/<id>/` |
+
+A database and its journal move together or not at all. A log moved away from
+its database is a log applied to the wrong file. The newer of the two database
+names wins when a root holds both.
+
+`v0.2.4` wrote transcripts and no database rows, so it could not list its own
+sessions after a restart. Adoption preserves those files and says that no client
+can list them.
 
 A global table stays in the root file. The cascade reads `[preferences]` and the
 registry there, so moving one would pin a value the person meant to change once.

@@ -30,6 +30,12 @@ pub const ADOPTED_PROFILE: &str = "default";
 /// The directory the pre-profile build wrote transcripts into, at the data root.
 pub const SESSIONS_DIR: &str = "sessions";
 
+/// The same directory under the name `v0.2.4` gave it.
+///
+/// That release shipped one day of `transcripts`, and the name changed in
+/// `v0.2.5`. A machine that skipped a release can still hold the older name.
+pub const TRANSCRIPTS_DIR: &str = "transcripts";
+
 /// The tables of the root `config.toml` that belong to a profile now.
 ///
 /// The root file is the global layer of the settings cascade, so a table here is
@@ -70,10 +76,18 @@ pub struct Layout {
     pub roots: ProfileRoots,
     /// The tables the root `config.toml` holds that the profile should set.
     pub tables: BTreeMap<String, toml::Value>,
-    /// Files to move, the database's journal beside it.
+    /// The database and the journal files beside it.
+    ///
+    /// One unit, because a write-ahead log moved away from its database is a
+    /// journal applied to the wrong file. Either the whole unit moves or none of
+    /// it does.
+    pub database: Vec<Entry>,
+    /// Single files to move.
     pub files: Vec<Entry>,
     /// Directories to move, one child at a time.
     pub directories: Vec<Entry>,
+    /// Whether the transcripts came from the name `v0.2.4` used.
+    pub old_transcripts: bool,
 }
 
 impl Layout {
@@ -93,17 +107,8 @@ impl Layout {
         data: &Path,
         roots: ProfileRoots,
     ) -> Result<Option<Self>, AdoptError> {
+        let database = database_entries(data, &roots);
         let mut files = Vec::new();
-        let database = data.join(acpilot_store::LEGACY_FILE_NAME);
-        for suffix in ["", "-wal", "-shm"] {
-            let from = with_suffix(&database, suffix);
-            if from.is_file() {
-                files.push(Entry {
-                    from,
-                    to: with_suffix(&roots.database_path(), suffix),
-                });
-            }
-        }
         let manifest = config.join(acpilot_agent::MANIFEST_FILE);
         if manifest.is_file() {
             files.push(Entry {
@@ -113,10 +118,15 @@ impl Layout {
         }
 
         let mut directories = Vec::new();
-        let sessions = data.join(SESSIONS_DIR);
-        if sessions.is_dir() && is_populated(&sessions) {
+        let mut old_transcripts = false;
+        for name in [SESSIONS_DIR, TRANSCRIPTS_DIR] {
+            let from = data.join(name);
+            if !from.is_dir() || !is_populated(&from) {
+                continue;
+            }
+            old_transcripts |= name == TRANSCRIPTS_DIR;
             directories.push(Entry {
-                from: sessions,
+                from,
                 to: roots.sessions_dir(),
             });
         }
@@ -126,21 +136,26 @@ impl Layout {
         let set = profile_tables(&roots.config_file())?;
         let mut tables = root_tables(config)?;
         tables.retain(|key, _| !set.contains_key(key));
-        if files.is_empty() && directories.is_empty() && tables.is_empty() {
+        if database.is_empty() && files.is_empty() && directories.is_empty() && tables.is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
             roots,
             tables,
+            database,
             files,
             directories,
+            old_transcripts,
         }))
     }
 
     /// Whether the plan would do nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.directories.is_empty() && self.tables.is_empty()
+        self.database.is_empty()
+            && self.files.is_empty()
+            && self.directories.is_empty()
+            && self.tables.is_empty()
     }
 
     /// Move the plan into the profile.
@@ -161,6 +176,18 @@ impl Layout {
             source,
         })?;
         let mut adopted = Adopted::default();
+
+        // One conflict keeps the whole unit: a main file the profile has and a
+        // journal it does not are two halves of one database.
+        if self.database.iter().any(|entry| entry.to.exists()) {
+            adopted.kept.extend(self.database.iter().cloned());
+        } else {
+            for entry in &self.database {
+                if entry.from.exists() {
+                    move_entry(entry, &mut adopted)?;
+                }
+            }
+        }
         for entry in &self.files {
             if entry.to.exists() {
                 adopted.kept.push(entry.clone());
@@ -171,6 +198,7 @@ impl Layout {
             }
             move_entry(entry, &mut adopted)?;
         }
+
         for entry in &self.directories {
             // The profile may have no partition of this directory yet: a profile
             // a launch made holds a database and nothing else.
@@ -202,7 +230,9 @@ impl Layout {
                 move_entry(&Entry { from, to }, &mut adopted)?;
             }
         }
+
         adopted.carried = write_tables(&self.roots.config_file(), &self.tables)?;
+        adopted.without_rows = self.old_transcripts && self.database.is_empty();
         Ok(adopted)
     }
 }
@@ -216,6 +246,11 @@ pub struct Adopted {
     pub kept: Vec<Entry>,
     /// Settings tables written into the profile's `config.toml`.
     pub carried: Vec<String>,
+    /// Whether transcripts arrived from a build that kept no database rows.
+    ///
+    /// `v0.2.4` wrote transcripts and no records, so the files survive and no
+    /// listing can name them until something reads them again.
+    pub without_rows: bool,
 }
 
 /// Why a layout could not be read or adopted.
@@ -270,6 +305,30 @@ fn move_entry(entry: &Entry, adopted: &mut Adopted) -> Result<(), AdoptError> {
     Ok(())
 }
 
+/// The database at the data root, with its journal.
+///
+/// `profile.sqlite` is the name the state root used after `acpilot.db`, so it
+/// wins when a machine holds both. The journal and the shared-memory file are
+/// part of the same database and travel with it.
+fn database_entries(data: &Path, roots: &ProfileRoots) -> Vec<Entry> {
+    let source = [acpilot_store::FILE_NAME, acpilot_store::LEGACY_FILE_NAME]
+        .iter()
+        .map(|name| data.join(name))
+        .find(|path| path.is_file());
+    let Some(source) = source else {
+        return Vec::new();
+    };
+    let target = roots.database_path();
+    ["", "-wal", "-shm"]
+        .iter()
+        .map(|suffix| Entry {
+            from: with_suffix(&source, suffix),
+            to: with_suffix(&target, suffix),
+        })
+        .filter(|entry| entry.from.is_file())
+        .collect()
+}
+
 /// The profile tables the root `config.toml` sets.
 fn root_tables(config: &Path) -> Result<BTreeMap<String, toml::Value>, AdoptError> {
     profile_tables(&config.join(crate::CONFIG_FILE))
@@ -302,6 +361,10 @@ fn profile_tables(path: &Path) -> Result<BTreeMap<String, toml::Value>, AdoptErr
 
 /// Write the profile tables into `path`, creating the file when the profile has
 /// none.
+///
+/// The new text goes to a sibling first, and a rename replaces the settings. A
+/// write that fails part way through therefore leaves the profile's old settings
+/// readable, which matters because a launch parses them.
 fn write_tables(
     path: &Path,
     tables: &BTreeMap<String, toml::Value>,
@@ -351,12 +414,25 @@ fn write_tables(
             path: path.to_path_buf(),
             message: error.to_string(),
         })?;
-        fs::write(path, written).map_err(|source| AdoptError::Write {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        replace_file(path, &written)?;
     }
     Ok(carried)
+}
+
+/// Write `text` beside `path`, then rename it over `path`.
+fn replace_file(path: &Path, text: &str) -> Result<(), AdoptError> {
+    let temporary = with_suffix(path, ".adopt");
+    fs::write(&temporary, text).map_err(|source| AdoptError::Write {
+        path: temporary.clone(),
+        source,
+    })?;
+    fs::rename(&temporary, path).map_err(|source| {
+        let _ = fs::remove_file(&temporary);
+        AdoptError::Write {
+            path: path.to_path_buf(),
+            source,
+        }
+    })
 }
 
 fn is_populated(directory: &Path) -> bool {
@@ -379,7 +455,7 @@ mod tests {
         ProfileId::parse(name).expect("a valid profile name")
     }
 
-    /// A home with one profile's roots and the two global roots beside them.
+    /// A home with one profile's roots, which is also the two global roots.
     fn home() -> (tempfile::TempDir, PathBuf, PathBuf, ProfileRoots) {
         let directory = tempfile::tempdir().expect("temp dir");
         let home = directory.path().to_path_buf();
@@ -428,6 +504,7 @@ mod tests {
         );
         assert!(adopted.kept.is_empty());
         assert_eq!(adopted.carried, ["policy"]);
+        assert!(!adopted.without_rows);
 
         assert_eq!(
             fs::read_to_string(roots.database_path()).expect("the database"),
@@ -457,6 +534,10 @@ mod tests {
         assert!(
             !settings.contains("[preferences]"),
             "a global table stays global: {settings}"
+        );
+        assert!(
+            !with_suffix(&roots.config_file(), ".adopt").exists(),
+            "the staged write leaves no file behind"
         );
     }
 
@@ -504,6 +585,14 @@ mod tests {
             config.join(acpilot_store::LEGACY_FILE_NAME).is_file(),
             "the root copy stays for a person to decide about"
         );
+        assert!(
+            !with_suffix(&roots.database_path(), "-wal").exists(),
+            "the journal stays with the database it belongs to"
+        );
+        assert!(
+            config.join("acpilot.db-wal").is_file(),
+            "the journal is not split off from its database"
+        );
         assert!(adopted.carried.is_empty());
         assert!(
             fs::read_to_string(roots.config_file())
@@ -531,6 +620,59 @@ mod tests {
         assert_eq!(
             fs::read_to_string(theirs.join("session.jsonl")).expect("theirs"),
             "theirs\n"
+        );
+    }
+
+    #[test]
+    fn the_newer_database_name_wins_when_a_root_holds_both() {
+        let (_directory, config, data, roots) = home();
+        fs::write(config.join(crate::CONFIG_FILE), "schema_version = 1\n").expect("config");
+        fs::write(data.join(acpilot_store::LEGACY_FILE_NAME), "old").expect("the old name");
+        fs::write(data.join(acpilot_store::FILE_NAME), "new").expect("the new name");
+
+        let layout = Layout::detect(&config, &data, roots.clone())
+            .expect("detect")
+            .expect("a database at the root");
+        assert_eq!(layout.database.len(), 1, "the main file");
+        assert_eq!(
+            layout.database[0].from,
+            data.join(acpilot_store::FILE_NAME),
+            "`profile.sqlite` is the later name"
+        );
+
+        layout.adopt().expect("adopt");
+        assert_eq!(
+            fs::read_to_string(roots.database_path()).expect("the profile's database"),
+            "new"
+        );
+        assert!(
+            data.join(acpilot_store::LEGACY_FILE_NAME).is_file(),
+            "the older name stays for a person to decide about"
+        );
+    }
+
+    #[test]
+    fn the_old_transcripts_name_is_adopted_and_says_it_has_no_rows() {
+        let (_directory, config, data, roots) = home();
+        fs::write(config.join(crate::CONFIG_FILE), "schema_version = 1\n").expect("config");
+        let session = data.join(TRANSCRIPTS_DIR).join("s1");
+        fs::create_dir_all(&session).expect("the 0.2.4 transcript");
+        fs::write(session.join("session.jsonl"), "{}\n").expect("transcript");
+
+        let layout = Layout::detect(&config, &data, roots.clone())
+            .expect("detect")
+            .expect("the old layout");
+        assert!(layout.old_transcripts);
+
+        let adopted = layout.adopt().expect("adopt");
+        assert!(adopted.without_rows, "one day of 0.2.4 kept no rows");
+        assert!(
+            roots
+                .sessions_dir()
+                .join("s1")
+                .join("session.jsonl")
+                .is_file(),
+            "the transcript is in the profile"
         );
     }
 

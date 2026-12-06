@@ -1320,6 +1320,13 @@ fn adopt_pre_profile(config: &ConfigArgs, dry_run: bool) -> u8 {
     };
 
     if dry_run {
+        for entry in &layout.database {
+            outln!(
+                "would move {} -> {}",
+                entry.from.display(),
+                entry.to.display()
+            );
+        }
         for entry in &layout.files {
             outln!(
                 "would move {} -> {}",
@@ -1359,6 +1366,15 @@ fn adopt_pre_profile(config: &ConfigArgs, dry_run: bool) -> u8 {
     }
     for key in &adopted.carried {
         outln!("carried [{key}] into {}", roots.config_file().display());
+    }
+    // A transcript from `v0.2.4` has no database row behind it, because that
+    // build listed no sessions across a restart. The files survive and a listing
+    // cannot name them, and saying so is better than an empty history.
+    if adopted.without_rows {
+        eprintln!(
+            "acpilot profile adopt: the transcripts from a build before 0.2.5 have no database \
+             rows, so a client cannot list them. The files are in {id}."
+        );
     }
     if adopted.moved.is_empty() && adopted.carried.is_empty() {
         outln!("nothing to adopt · every file the old layout left is already in {id}");

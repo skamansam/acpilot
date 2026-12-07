@@ -100,14 +100,20 @@ impl BridgeSettings {
 
 /// The `[telemetry]` table.
 ///
-/// One key, and it cannot turn anything on in this build: this build carries no
-/// reporter (see [`crate::telemetry::REPORTER`]). The table exists so a profile that asks
-/// for crash reports gets a log line rather than a setting nobody reads.
+/// Two keys, and both have to agree before anything leaves the process. A build with
+/// the `crash-reports` feature (see [`crate::telemetry::REPORTER`]) and a profile that
+/// sets `crash_reports` still need a destination. A build without the reporter logs a
+/// refusal rather than reading a setting nobody can act on.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct TelemetrySettings {
     /// Send a crash report when the daemon panics. Off unless a file says `true`.
     pub crash_reports: Option<bool>,
+    /// The Sentry project reports go to, as `https://<key>@<host>/<project>`.
+    ///
+    /// A string here rather than a parsed value. A build with no reporter never reads
+    /// it, and the sender names the key when it cannot parse one.
+    pub dsn: Option<String>,
 }
 
 /// What the command line asked for.
@@ -454,27 +460,41 @@ mod tests {
             "the bridge keeps its own default"
         );
         assert!(
-            crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports).refused(),
-            "so the gate gets the chance to warn"
+            crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports).asked(),
+            "so the gate gets the chance to answer"
         );
     }
 
     #[test]
-    fn a_profile_can_ask_for_crash_reports_and_this_build_refuses_them() {
+    fn a_profile_can_ask_for_crash_reports_and_name_a_destination() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("config.toml");
-        write(&path, "[telemetry]\ncrash_reports = true\n");
+        write(
+            &path,
+            "[telemetry]\ncrash_reports = true\ndsn = \"https://key@sentry.invalid/7\"\n",
+        );
         let layers = read(&[path]).expect("the telemetry table");
         assert_eq!(
             layers.telemetry.crash_reports,
             Some(true),
             "the ask is read"
         );
-        let consent = crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports);
-        assert!(
-            consent.refused(),
-            "and no reporter is compiled in to answer it"
+        assert_eq!(
+            layers.telemetry.dsn.as_deref(),
+            Some("https://key@sentry.invalid/7"),
+            "and so is the project"
         );
-        assert!(!consent.collects());
+        let consent = crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports);
+        assert!(consent.asked());
+        assert_eq!(consent.collects(), crate::telemetry::REPORTER);
+    }
+
+    #[test]
+    fn a_telemetry_table_without_a_dsn_names_no_destination() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("config.toml");
+        write(&path, "[telemetry]\ncrash_reports = true\n");
+        let layers = read(&[path]).expect("the telemetry table");
+        assert_eq!(layers.telemetry.dsn, None);
     }
 }

@@ -115,11 +115,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     logging(&config);
 
-    // Before the first request: a profile can ask for crash reports. This build
-    // answers with a log line, not a report it cannot send (P12-5).
-    let _reporting = acpilotd::telemetry::install(acpilotd::telemetry::Consent::from_ask(
-        config.telemetry.crash_reports,
-    ));
+    // Before the first request: a profile can ask for crash reports, and the report
+    // needs a destination as well as the ask. A build with no reporter answers with a
+    // log line instead (P12-5). Hold this value for the life of the process, because
+    // dropping it disarms the client.
+    let _reporting = acpilotd::telemetry::install(
+        acpilotd::telemetry::Consent::from_ask(config.telemetry.crash_reports),
+        config.telemetry.dsn.as_deref(),
+    );
 
     // The bridge's local transport before anything binds: a driver owns this
     // process's pipes, and a daemon that also took the socket would be two

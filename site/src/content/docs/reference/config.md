@@ -353,17 +353,19 @@ wrote is the setting that silently does nothing.
 
 ## Telemetry
 
-One key, and it cannot turn anything on in this build. This build carries no
-reporter, so `acpilotd` logs the refusal and sends nothing.
+Two keys, and neither turns anything on by itself. A build without the
+`crash-reports` feature carries no reporter, so `acpilotd` logs the refusal and
+sends nothing. A build with one still needs both keys.
 
 ```toml
 # ~/.config/acpilot/config.toml
 [telemetry]
 crash_reports = false   # the default; true asks a build with a reporter to send
+dsn = "https://<public key>@<host>/<project id>"   # unset by default
 ```
 
-See [Telemetry](../../developers/reference/telemetry/) for the payload and the
-fields it never carries.
+See [Telemetry](../../developers/reference/telemetry/) for the payload, the three
+conditions a report needs, and the fields it never carries.
 
 ## Precedence, not guessing
 

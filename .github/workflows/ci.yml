@@ -74,6 +74,12 @@ jobs:
       - name: Test (docs feature)
         run: cargo test -p acpilotd --features docs
 
+      # Crash reports are the same shape: the default build carries no sender, so
+      # nothing above compiles one. This step does, and it runs the end-to-end test
+      # that points a DSN at a loopback listener and reads the request.
+      - name: Test (crash-reports feature)
+        run: cargo test -p acpilotd --features crash-reports --lib telemetry
+
       # The themes page promises this gate, so it gets a named step. A red build
       # names the check without opening the log. The task measures every foreground
       # token against both surfaces in every built-in theme. A pair below WCAG AA

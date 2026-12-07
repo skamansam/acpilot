@@ -277,6 +277,21 @@ mod tests {
         std::panic::Location::caller()
     }
 
+    /// One hook at a time.
+    ///
+    /// A client and its panic hook are process-wide. Two tests that arm one at the
+    /// same time would race, and the loser's panic would go to the winner's
+    /// destination.
+    #[cfg(feature = "crash-reports")]
+    static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Hold the hook for the length of one test, poisoned or not.
+    #[cfg(feature = "crash-reports")]
+    fn hook() -> std::sync::MutexGuard<'static, ()> {
+        HOOK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn a_profile_that_says_nothing_collects_nothing() {
         let consent = Consent::from_ask(None);
@@ -364,6 +379,7 @@ mod tests {
     #[cfg(feature = "crash-reports")]
     #[test]
     fn text_that_is_not_a_dsn_arms_nothing() {
+        let _hook = hook();
         assert!(sender::arm("not a dsn").is_none());
         assert!(sender::arm("https://key@sentry.invalid/1").is_some());
     }
@@ -376,21 +392,22 @@ mod tests {
     #[cfg(feature = "crash-reports")]
     #[test]
     fn a_panic_reaches_the_destination_the_dsn_names() {
+        let _hook = hook();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let port = listener.local_addr().expect("the bound address").port();
         let dsn = format!("http://key@127.0.0.1:{port}/7");
         // The listener answers on its own thread. The sender may write the request
         // from inside the panic hook, so a reader that waited until after the panic
         // would meet itself.
-        let reader = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("the client connects");
-            read_request(&mut stream)
-        });
+        let reader = std::thread::spawn(move || accept_one(listener));
         let guard = sender::arm(&dsn).expect("a DSN this test wrote");
 
         let _ = std::panic::catch_unwind(|| panic!("the sender says boom"));
 
-        let request = reader.join().expect("the reader thread");
+        let request = reader
+            .join()
+            .expect("the reader thread")
+            .expect("the client connects within the deadline");
         drop(guard);
 
         assert!(
@@ -409,6 +426,33 @@ mod tests {
         assert!(request.contains("\"os\":\""), "{request}");
         assert!(request.contains("\"arch\":\""), "{request}");
         assert!(request.contains("\"version\":\""), "{request}");
+    }
+
+    /// The first request to arrive, or `None` once the deadline passes.
+    ///
+    /// A deadline rather than a blocking `accept`: a report that never arrives must
+    /// fail this test instead of holding CI open.
+    #[cfg(feature = "crash-reports")]
+    fn accept_one(listener: std::net::TcpListener) -> Option<String> {
+        listener
+            .set_nonblocking(true)
+            .expect("a non-blocking listener");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).expect("a blocking stream");
+                    return Some(read_request(&mut stream));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if std::time::Instant::now() >= deadline {
+                        return None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) => panic!("the listener failed: {error}"),
+            }
+        }
     }
 
     /// Read one HTTP request, then answer it so the client stops waiting.

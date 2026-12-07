@@ -115,6 +115,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     logging(&config);
 
+    // Before the first request: a profile can ask for crash reports. This build
+    // answers with a log line, not a report it cannot send (P12-5).
+    let _reporting = acpilotd::telemetry::install(acpilotd::telemetry::Consent::from_ask(
+        config.telemetry.crash_reports,
+    ));
+
     // The bridge's local transport before anything binds: a driver owns this
     // process's pipes, and a daemon that also took the socket would be two
     // endpoints pretending to be one.
@@ -131,7 +137,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every profile under the config root, plus the one the flags named: the
     // daemon answers `GET /v1/profiles`, and a request names its profile in
     // `X-Acpilot-Profile`. A profile that does not load costs its own row, not the
-    // others — except the started one, whose refusal is the launch's.
+    // others — except the active one, whose refusal is the start's.
     let profiles = std::sync::Arc::new(acpilotd::profiles::Profiles::discover(
         config.profile.as_deref(),
         &config.workspace,
@@ -197,8 +203,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// The state is the one a request with that profile's header would reach, so the
 /// bridge and the API cannot disagree about the workspace, the agents or the
 /// broker. A daemon with no profile serves its anonymous state, and the bridge
-/// refuses `session/new` there because there are no agents to start — which is a
-/// better answer than refusing to launch.
+/// refuses `session/new` there because there are no agents to run. That is a
+/// better answer than refusing outright.
 async fn serve_acp(config: &acpilotd::config::Config) -> Result<(), Box<dyn std::error::Error>> {
     let profiles = std::sync::Arc::new(acpilotd::profiles::Profiles::discover(
         config.profile.as_deref(),

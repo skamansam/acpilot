@@ -351,6 +351,20 @@ It fails with the file, line and key, since running on a subset of what someone
 wrote is the setting that silently does nothing.
 </Aside>
 
+## Telemetry
+
+One key, and it cannot turn anything on in this build. This build carries no
+reporter, so `acpilotd` logs the refusal and sends nothing.
+
+```toml
+# ~/.config/acpilot/config.toml
+[telemetry]
+crash_reports = false   # the default; true asks a build with a reporter to send
+```
+
+See [Telemetry](../../developers/reference/telemetry/) for the payload and the
+fields it never carries.
+
 ## Precedence, not guessing
 
 ```bash

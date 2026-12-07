@@ -45,7 +45,7 @@ use utoipa::OpenApi as _;
 // over stdio or over HTTP with a paired token (P4.5-10).
 mod accounts;
 pub mod auth;
-// The second way to obtain the same session: OIDC authorization-code login with
+// The second way to reach the same session: OIDC authorization-code login with
 // PKCE against providers in `<data>/auth.toml` (ADR 0013 §5).
 pub mod oidc;
 // The remote half of that bridge: JSON-RPC over HTTP, the driver's event stream
@@ -92,6 +92,10 @@ pub mod profiles;
 mod sessions;
 mod skills;
 mod stats;
+// Crash reports are off unless a profile asks, and this build has no sender to arm
+// (P12-5). The module holds the gate, the payload, and the reason a request is
+// refused rather than promised.
+pub mod telemetry;
 mod terminals;
 // What a person approved: the fingerprint a `POST /v1/agents/{id}/trust` records and
 // the `untrusted` state it is the only way out of.

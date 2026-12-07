@@ -130,6 +130,10 @@ of its own, because the pin is the release binary the daemon already carries. A
 host that tries to hash the file and fails also stops the connection. An unreadable
 copy is what a hostile one looks like, and it never starts.[^helper]
 
+`scripts/real-ssh-pin.sh` runs the same ladder against a real `sshd` on a loopback
+port, with a fresh key and a real login shell. The suite runs only when somebody
+starts a server, because a CI runner has none to dial.[^helper]
+
 ## Fuzzing
 
 Two generative suites attack the two doors above. They draw from a generator

@@ -253,7 +253,7 @@ jobs:
             . -> target
             probes/wsl-helper -> target
 
-      # Six checks live in xtask: fmt, clippy, the 23 tests, the helper's 4, and the
+      # Six checks live in xtask: fmt, clippy, the 30 tests, the helper's 4, and the
       # process-level protocol checker. One of them formats both the crate and the
       # helper that cargo never sees. The command here and the one a developer runs
       # are therefore the same command. That also keeps the Windows job off bash,

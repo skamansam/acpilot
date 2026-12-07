@@ -184,10 +184,7 @@ pub fn resolve(flags: Flags) -> Result<Config, ConfigError> {
     let first = effective(first_layers.daemon, &flags);
     let layers = match &first.profile {
         Some(directory) => read(&[user, profile_file(directory)])?,
-        None => Layered {
-            daemon: first,
-            ..Layered::default()
-        },
+        None => without_profile(first, first_layers.telemetry),
     };
     let bridge = layers.acp.bridge;
     let telemetry = layers.telemetry;
@@ -261,6 +258,19 @@ fn read(paths: &[PathBuf]) -> Result<Layered, ConfigError> {
     figment.extract().map_err(|source| ConfigError::File {
         message: source.to_string(),
     })
+}
+
+/// The layers for a daemon with no profile: the first read, minus the bridge.
+///
+/// The bridge keeps its default because it needs a `bind` to mean anything. The
+/// telemetry table does not, and a global opt-in must still reach the gate: a refusal
+/// that only profile users hear is not a refusal.
+fn without_profile(daemon: Daemon, telemetry: TelemetrySettings) -> Layered {
+    Layered {
+        daemon,
+        telemetry,
+        ..Layered::default()
+    }
 }
 
 /// The file a profile keeps its `[daemon]` table in.
@@ -420,6 +430,33 @@ mod tests {
         );
         let layers = read(&[path]).expect("the other tables are ignored");
         assert_eq!(layers.daemon.foreground, Some(true));
+    }
+
+    #[test]
+    fn a_global_crash_report_opt_in_survives_a_daemon_with_no_profile() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("config.toml");
+        write(
+            &path,
+            "[telemetry]\ncrash_reports = true\n[acp.bridge]\nenabled = true\nbind = \"127.0.0.1:0\"\n",
+        );
+        let first_layers = read(&[path]).expect("the global file");
+        let first = effective(first_layers.daemon, &Flags::default());
+        let layers = without_profile(first, first_layers.telemetry);
+        assert_eq!(
+            layers.telemetry.crash_reports,
+            Some(true),
+            "the ask survives the no-profile branch"
+        );
+        assert_eq!(
+            layers.acp.bridge,
+            BridgeSettings::default(),
+            "the bridge keeps its own default"
+        );
+        assert!(
+            crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports).refused(),
+            "so the gate gets the chance to warn"
+        );
     }
 
     #[test]

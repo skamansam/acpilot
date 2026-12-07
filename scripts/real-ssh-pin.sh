@@ -11,7 +11,8 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-sshd_bin="${ACPILOT_SSHD:-sshd}"
+# An absolute path: `sshd` re-execs itself and refuses a bare name on PATH.
+sshd_bin=$(command -v "${ACPILOT_SSHD:-sshd}")
 work=$(mktemp -d)
 cleanup() {
     if [ -f "$work/sshd.pid" ]; then

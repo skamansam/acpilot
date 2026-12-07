@@ -149,6 +149,10 @@ tokio-tungstenite = { workspace = true }
 # The diff text is what every pane draws; a snapshot makes a changed hunk a
 # reviewable diff rather than a string assertion somebody has to remember.
 insta = { workspace = true }
+# A path rule is a claim about every string, not about the six the tests name. The
+# generator draws the rest, and the workspace already pins `proptest` for the
+# position and text crates.
+proptest = { workspace = true }
 http-body-util = { workspace = true }
 tempfile = { workspace = true }
 tower = { workspace = true, features = ["util"] }

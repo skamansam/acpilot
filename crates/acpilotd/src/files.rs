@@ -2486,6 +2486,21 @@ fn relative_path(requested: &str) -> Result<PathBuf, ApiError> {
             }
         }
     }
+    // A name a platform reads as a drive (`a:` in `a/a:`) survives the loop as a
+    // prefix, not a component. Pushing it replaced everything built so far. That
+    // path no longer belongs to the root, so it stops here.
+    if !relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(ApiError::new(AcpilotError::invalid(format!(
+            "{requested} leaves the workspace"
+        )))
+        .with_detail(
+            "path",
+            "a name your platform reads as a drive is not a workspace path",
+        ));
+    }
     Ok(relative)
 }
 
@@ -2889,6 +2904,11 @@ mod tests {
         }
     }
 
+    // Windows reads `a:` as a drive, so a component with a colon in it replaces the
+    // path built so far instead of extending it. The generative test caught that on
+    // CI, with `a/a:` as the input. A platform test would need `src/platform/`, and
+    // the property covers every platform this suite runs on.
+
     #[test]
     fn a_plain_path_keeps_its_components() {
         assert_eq!(
@@ -2976,5 +2996,60 @@ mod tests {
             }],
         };
         assert_eq!(apply_format_edits("one\n", &formatted), None);
+    }
+
+    /// Generative tests: the path rule is a claim about every string, and the
+    /// hand-written cases above only name a few of them.
+    mod generative {
+        use super::*;
+        use axum::http::StatusCode;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(512))]
+
+            /// `relative_path` refuses a `..` component before any join, at every
+            /// position and with any neighbours.
+            #[test]
+            fn a_dot_dot_component_is_refused_wherever_it_sits(
+                before in prop::collection::vec("[A-Za-z0-9_-]{1,6}", 0..4),
+                after in prop::collection::vec("[A-Za-z0-9_-]{1,6}", 0..4),
+            ) {
+                let mut parts = before;
+                parts.push("..".to_owned());
+                parts.extend(after);
+                let requested = parts.join("/");
+                let error = relative_path(&requested).expect_err("a `..` never resolves");
+                prop_assert_eq!(error.status(), StatusCode::BAD_REQUEST);
+            }
+
+            /// `relative_path` refuses an absolute path, with or without
+            /// components after it.
+            #[test]
+            fn an_absolute_path_is_refused(
+                parts in prop::collection::vec("[A-Za-z0-9._-]{1,8}", 0..5),
+            ) {
+                let requested = format!("/{}", parts.join("/"));
+                let error = relative_path(&requested).expect_err("an absolute path is not relative");
+                prop_assert_eq!(error.status(), StatusCode::BAD_REQUEST);
+            }
+
+            /// Every accepted path is relative, holds only normal components, and
+            /// stays under the root it joins to.
+            #[test]
+            fn an_accepted_path_never_leaves_the_root(requested in ".{0,64}") {
+                if let Ok(relative) = relative_path(&requested) {
+                    prop_assert!(!relative.is_absolute(), "{requested:?}");
+                    prop_assert!(
+                        relative
+                            .components()
+                            .all(|component| matches!(component, Component::Normal(_))),
+                        "{requested:?} produced {relative:?}"
+                    );
+                    let root = Path::new("/workspace");
+                    prop_assert!(root.join(&relative).starts_with(root), "{requested:?}");
+                }
+            }
+        }
     }
 }

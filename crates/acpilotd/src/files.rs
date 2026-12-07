@@ -2486,6 +2486,21 @@ fn relative_path(requested: &str) -> Result<PathBuf, ApiError> {
             }
         }
     }
+    // A name a platform reads as a drive (`a:` in `a/a:`) survives the loop as a
+    // prefix, not a component. Pushing it replaced everything built so far. That
+    // path no longer belongs to the root, so it stops here.
+    if !relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(ApiError::new(AcpilotError::invalid(format!(
+            "{requested} leaves the workspace"
+        )))
+        .with_detail(
+            "path",
+            "a name your platform reads as a drive is not a workspace path",
+        ));
+    }
     Ok(relative)
 }
 
@@ -2888,6 +2903,11 @@ mod tests {
             );
         }
     }
+
+    // Windows reads `a:` as a drive, so a component with a colon in it replaces the
+    // path built so far instead of extending it. The generative test caught that on
+    // CI, with `a/a:` as the input. A platform test would need `src/platform/`, and
+    // the property covers every platform this suite runs on.
 
     #[test]
     fn a_plain_path_keeps_its_components() {

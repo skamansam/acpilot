@@ -71,6 +71,10 @@ path that must exist goes through `canonicalize` and then a comparison with the
 workspace root, which catches a symlink pointing outside. Listings use the same
 comparison.[^files]
 
+The daemon also refuses a name that Windows reads as a drive (`a:` in `a/a:`). Pushing it
+would replace the built path with a drive-relative one, which is an escape with no
+`..` in it. The generative suite below found that case on a Windows runner.
+
 `terminals.rs` applies the same rule to a terminal's start directory. The daemon
 canonicalises the path, requires it to sit inside the root, and requires a
 directory. A shell can `cd` afterwards, and the check has never claimed otherwise.

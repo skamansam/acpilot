@@ -115,7 +115,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     logging(&config);
 
-    // Before the first request: a profile can ask for crash reports, and the report
+    // The daemon reads a profile's `[telemetry]` table and then ignores it. The log
+    // says so once, rather than leaving the setting looking accepted.
+    if config.telemetry_ignored {
+        tracing::warn!(
+            "`[telemetry]` in a profile's config.toml is ignored: the user's own \
+             config.toml decides what leaves this machine"
+        );
+    }
+
+    // Before the first request: a person can ask for crash reports, and the report
     // needs a destination as well as the ask. A build with no reporter answers with a
     // log line instead (P12-5). Hold this value for the life of the process, because
     // dropping it disarms the client.

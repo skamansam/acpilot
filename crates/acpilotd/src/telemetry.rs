@@ -135,9 +135,12 @@ pub fn install(consent: Consent, dsn: Option<&str>) -> Installed {
     #[cfg(feature = "crash-reports")]
     {
         match sender::arm(dsn) {
-            Some(guard) => Installed::armed(guard),
-            None => {
-                tracing::warn!("`[telemetry] dsn` is not a Sentry DSN, so no report can be sent");
+            Ok(guard) => Installed::armed(guard),
+            Err(refusal) => {
+                tracing::warn!(
+                    reason = refusal.message(),
+                    "no report can be sent, so nothing left this process"
+                );
                 Installed::new(Reporting::NoDsn)
             }
         }
@@ -192,23 +195,79 @@ fn file_name(path: &str) -> &str {
 /// event carries the message and four tags, and nothing else.
 #[cfg(feature = "crash-reports")]
 mod sender {
+    use std::net::IpAddr;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use sentry::protocol::{Event, Level};
-    use sentry::{ClientInitGuard, ClientOptions};
+    use sentry::transports::ReqwestHttpTransportOptions;
+    use sentry::types::Scheme;
+    use sentry::{ClientInitGuard, ClientOptions, TransportOptions};
 
     use super::{CrashReport, crash_report};
 
     /// The most time a panic may spend flushing its one report.
     const FLUSH: Duration = Duration::from_secs(2);
 
+    /// The most time one upload may take, response body included.
+    ///
+    /// A receiver that stops halfway through a response would otherwise hold the
+    /// transport's worker open, and the guard's drop waits for that worker.
+    const UPLOAD: Duration = Duration::from_secs(10);
+
+    /// The most time a connection may take to open.
+    const CONNECT: Duration = Duration::from_secs(5);
+
+    /// Why a destination cannot be used.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Refusal {
+        /// The text is not a Sentry DSN.
+        NotADsn,
+        /// The DSN sends over plaintext to a host this machine cannot vouch for.
+        Plaintext,
+    }
+
+    impl Refusal {
+        /// The sentence the daemon logs.
+        pub(super) fn message(self) -> &'static str {
+            match self {
+                Self::NotADsn => "`[telemetry] dsn` is not a Sentry DSN",
+                Self::Plaintext => {
+                    "`[telemetry] dsn` names `http://` for a host that is not this machine, \
+                     so the report would travel in the clear"
+                }
+            }
+        }
+    }
+
+    /// Whether `host` names this machine.
+    fn loopback(host: &str) -> bool {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+    }
+
     /// Start a client for `dsn` and arm the panic hook.
     ///
-    /// `None` means the text is not a DSN. The caller says so rather than arming a
-    /// client that would silently drop every event.
-    pub(super) fn arm(dsn: &str) -> Option<ClientInitGuard> {
-        dsn.parse::<sentry::types::Dsn>().ok()?;
-        let options = ClientOptions::default()
+    /// A refusal names the problem rather than arming a client that would silently
+    /// drop every event.
+    pub(super) fn arm(dsn: &str) -> Result<ClientInitGuard, Refusal> {
+        let parsed: sentry::types::Dsn = dsn.parse().map_err(|_| Refusal::NotADsn)?;
+        if parsed.scheme() == Scheme::Http && !loopback(parsed.host()) {
+            return Err(Refusal::Plaintext);
+        }
+        // This code builds the client rather than the SDK. It keeps the system proxy
+        // rules, and their exclusions. It refuses an invalid certificate whatever
+        // `SSL_VERIFY` says. It bounds each upload.
+        let client = reqwest::Client::builder()
+            .connect_timeout(CONNECT)
+            .timeout(UPLOAD)
+            .danger_accept_invalid_certs(false)
+            .build()
+            .map_err(|_| Refusal::NotADsn)?;
+        let transport_client = client;
+        let mut options = ClientOptions::default()
             .dsn(dsn)
             .maybe_release(Some(acpilot_core::VERSION))
             // The SDK defaults to `development`, which is a guess this build can
@@ -221,10 +280,24 @@ mod sender {
             .send_default_pii(false)
             .attach_stacktrace(false)
             .default_integrations(false);
+        // This closure builds the transport, so the process environment cannot decide
+        // it, and the client above is the one it uses.
+        options.transport = Some(Arc::new(move |options: &ClientOptions| {
+            // The client asks for a transport only when its options carry a DSN, and
+            // these always do.
+            let transport_options = TransportOptions::try_from_client_options(options)
+                .expect("a client with a DSN has transport options");
+            let transport = ReqwestHttpTransportOptions::from(transport_options)
+                .with_client(transport_client.clone())
+                .build();
+            Arc::new(transport) as Arc<dyn sentry::Transport>
+        }));
         let guard = sentry::init(options);
         // The client rather than the hub: a panic can happen on any thread, and a
         // thread's hub has no client of its own.
-        let client = sentry::Hub::current().client()?;
+        let Some(client) = sentry::Hub::current().client() else {
+            return Err(Refusal::NotADsn);
+        };
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if let Some(location) = info.location() {
@@ -235,7 +308,7 @@ mod sender {
             }
             previous(info);
         }));
-        Some(guard)
+        Ok(guard)
     }
 
     /// The panic's own words, for the `message` field.
@@ -380,8 +453,24 @@ mod tests {
     #[test]
     fn text_that_is_not_a_dsn_arms_nothing() {
         let _hook = hook();
-        assert!(sender::arm("not a dsn").is_none());
-        assert!(sender::arm("https://key@sentry.invalid/1").is_some());
+        assert_eq!(
+            sender::arm("not a dsn").err(),
+            Some(sender::Refusal::NotADsn)
+        );
+        assert!(sender::arm("https://key@sentry.invalid/1").is_ok());
+    }
+
+    /// The sender refuses a plaintext destination unless it names this machine.
+    #[cfg(feature = "crash-reports")]
+    #[test]
+    fn a_plaintext_destination_needs_a_loopback_host() {
+        let _hook = hook();
+        assert_eq!(
+            sender::arm("http://key@sentry.invalid/1").err(),
+            Some(sender::Refusal::Plaintext)
+        );
+        assert!(sender::arm("http://key@127.0.0.1:9/1").is_ok());
+        assert!(sender::arm("http://key@localhost:9/1").is_ok());
     }
 
     /// A panic reaches the store endpoint the DSN names, with the documented fields.

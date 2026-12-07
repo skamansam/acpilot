@@ -355,7 +355,9 @@ wrote is the setting that silently does nothing.
 
 Two keys, and neither turns anything on by itself. A build without the
 `crash-reports` feature carries no reporter, so `acpilotd` logs the refusal and
-sends nothing. A build with one still needs both keys.
+sends nothing. A build with one still needs both keys. `acpilotd` reads the table
+from the user's file only, and a profile that writes one gets a line saying the
+daemon ignored it.
 
 ```toml
 # ~/.config/acpilot/config.toml

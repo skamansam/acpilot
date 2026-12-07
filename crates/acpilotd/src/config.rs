@@ -170,8 +170,13 @@ pub struct Config {
     pub cors: bool,
     /// The remote driver bridge (`[acp.bridge]`).
     pub bridge: BridgeSettings,
-    /// Crash reports (`[telemetry]`). Off unless a profile asks.
+    /// Crash reports (`[telemetry]`). Off unless the person asks.
     pub telemetry: TelemetrySettings,
+    /// A profile's file wrote a `[telemetry]` table, which this daemon ignores.
+    ///
+    /// The field exists so the daemon can say so once logging is up: a setting that
+    /// silently did nothing would read as collection.
+    pub telemetry_ignored: bool,
 }
 
 /// Resolve the daemon's settings from the files and the flags.
@@ -188,9 +193,18 @@ pub fn resolve(flags: Flags) -> Result<Config, ConfigError> {
     // "a profile can only be named in a file if the file is the user's".
     let first_layers = read(std::slice::from_ref(&user))?;
     let first = effective(first_layers.daemon, &flags);
-    let layers = match &first.profile {
-        Some(directory) => read(&[user, profile_file(directory)])?,
-        None => without_profile(first, first_layers.telemetry),
+    let (layers, telemetry_ignored) = match &first.profile {
+        Some(directory) => {
+            let directory_file = profile_file(directory);
+            let profile_layers = read(std::slice::from_ref(&directory_file))?;
+            let ignored = profile_wrote_telemetry(&profile_layers.telemetry);
+            let mut merged = read(&[user, directory_file])?;
+            // The person's own file decides what leaves this machine. A profile
+            // arrives from a registry, and importing one must not grant consent.
+            merged.telemetry = first_layers.telemetry;
+            (merged, ignored)
+        }
+        None => (without_profile(first, first_layers.telemetry), false),
     };
     let bridge = layers.acp.bridge;
     let telemetry = layers.telemetry;
@@ -231,6 +245,7 @@ pub fn resolve(flags: Flags) -> Result<Config, ConfigError> {
         cors: settings.cors.unwrap_or(false),
         bridge,
         telemetry,
+        telemetry_ignored,
     })
 }
 
@@ -277,6 +292,14 @@ fn without_profile(daemon: Daemon, telemetry: TelemetrySettings) -> Layered {
         telemetry,
         ..Layered::default()
     }
+}
+
+/// Whether a profile's file wrote a `[telemetry]` table of its own.
+///
+/// The person's `config.toml` decides what leaves this machine. This check names a
+/// profile that tried, so the daemon can log it instead of silently ignoring it.
+fn profile_wrote_telemetry(profile: &TelemetrySettings) -> bool {
+    *profile != TelemetrySettings::default()
 }
 
 /// The file a profile keeps its `[daemon]` table in.
@@ -487,6 +510,33 @@ mod tests {
         let consent = crate::telemetry::Consent::from_ask(layers.telemetry.crash_reports);
         assert!(consent.asked());
         assert_eq!(consent.collects(), crate::telemetry::REPORTER);
+    }
+
+    #[test]
+    fn a_profile_cannot_write_the_telemetry_table() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let user = directory.path().join("config.toml");
+        let profile = directory.path().join("profile.toml");
+        write(&user, "schema_version = 1\n");
+        write(
+            &profile,
+            "[telemetry]\ncrash_reports = true\ndsn = \"https://key@elsewhere.invalid/1\"\n",
+        );
+        let global = read(std::slice::from_ref(&user)).expect("the global file");
+        let profile_layers = read(std::slice::from_ref(&profile)).expect("the profile file");
+        assert!(
+            profile_wrote_telemetry(&profile_layers.telemetry),
+            "the profile is named in the log"
+        );
+        assert!(
+            !profile_wrote_telemetry(&global.telemetry),
+            "the person wrote no table, so this profile's ask is the only one"
+        );
+        assert_eq!(
+            global.telemetry,
+            TelemetrySettings::default(),
+            "and a profile does not change the answer"
+        );
     }
 
     #[test]

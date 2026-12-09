@@ -163,8 +163,9 @@ fn error_line(id: Value, failure: &Failure) -> Value {
 /// [`call`] does not answer is a promise that fails on first use. A test calls each
 /// name to keep the list true, and the list is in the handshake so a daemon does not
 /// have to assume what the helper it reached can do.
-const METHODS: [&str; 17] = [
+const METHODS: [&str; 18] = [
     "hello",
+    "ping",
     "fs.read",
     "fs.write",
     "fs.list",
@@ -191,6 +192,11 @@ fn call(
 ) -> Result<Value, Failure> {
     match method {
         "hello" => hello(params),
+        // Liveness, and nothing else. A daemon that hears nothing from this process
+        // cannot tell a loaded host from a dead one. Issue #405 is that guess going
+        // wrong. This answers on the same pipe as everything else, so a pong proves the
+        // pipe, the process and this loop all still work.
+        "ping" => Ok(json!({ "pong": true })),
         "fs.read" => read(params),
         "fs.write" => write(params),
         "fs.list" => list(params),

@@ -154,8 +154,8 @@ done"#,
     let error = connection
         .request("fs.list", json!({}))
         .expect_err("an answer to somebody else's request");
-    assert!(error.contains("request 7"), "{error}");
-    assert!(error.contains("not 2"), "{error}");
+    assert!(error.message.contains("request 7"), "{error}");
+    assert!(error.message.contains("not 2"), "{error}");
 }
 
 #[test]
@@ -172,9 +172,9 @@ done"#,
     let error = connection
         .request("fs.read", json!({ "path": "/nope" }))
         .expect_err("a missing file is a refusal");
-    assert!(error.contains("fs.read"), "{error}");
-    assert!(error.contains("no such file: /nope"), "{error}");
-    assert!(error.contains("-32000"), "{error}");
+    assert!(error.message.contains("fs.read"), "{error}");
+    assert!(error.message.contains("no such file: /nope"), "{error}");
+    assert!(error.message.contains("-32000"), "{error}");
 }
 
 #[test]
@@ -192,7 +192,7 @@ done"#,
     let error = connection
         .request("exec", json!({}))
         .expect_err("a helper that stopped reading");
-    assert!(error.contains("did not answer within"), "{error}");
+    assert!(error.message.contains("did not answer within"), "{error}");
 }
 
 /// A shell that stands in for a helper, with the loop the tests above describe.

@@ -35,6 +35,26 @@ pub struct HostCapabilities {
     pub lsp: bool,
 }
 
+/// What the daemon last observed of a host's transport.
+///
+/// The four states exist because "no answer" is not "dead" ([issue
+/// #405](https://github.com/skamansam/acpilot/issues/405)). A host under a build can
+/// leave a pipe silent for seconds while its process table is intact. A client that
+/// treats that silence as a disconnect throws a workspace away. Only `Disconnected`
+/// means the pipe ended or the helper exited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportState {
+    /// The last call answered, or a liveness probe did.
+    Connected,
+    /// The transport is alive and did not answer a probe in time. The host is busy.
+    Degraded,
+    /// The pipe ended, the helper exited, or the transport refused the connection.
+    Disconnected,
+    /// The daemon is establishing a replacement transport after one of the above.
+    Reconciling,
+}
+
 /// The body of `POST /v1/hosts`.
 ///
 /// The kind decides what `address` means: `user@machine` or `machine` for `ssh`,
@@ -59,6 +79,10 @@ pub struct HostSummary {
     pub kind: HostKind,
     /// Whether the last connection attempt succeeded.
     pub connected: bool,
+    /// What the daemon last observed of the transport. Absent until the daemon
+    /// reaches the host once. `degraded` is a live host that is too busy to answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<TransportState>,
     /// Negotiated capabilities, absent until the host has been reached once.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<HostCapabilities>,

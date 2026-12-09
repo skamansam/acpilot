@@ -27,7 +27,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use acpilot_core::AcpilotError;
-use acpilot_proto::host::{CreateHostRequest, HostCapabilities, HostKind, HostSummary};
+use acpilot_proto::host::{
+    CreateHostRequest, HostCapabilities, HostKind, HostSummary, TransportState,
+};
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
@@ -84,9 +86,31 @@ impl Default for Hosts {
 
 impl Hosts {
     /// Every host, the local one first.
+    ///
+    /// The transport is overlaid at read time rather than stored, because it is a fact
+    /// about a connection and the connection lives beside this list. A stored copy would
+    /// be the answer as of the last write, which is exactly the staleness issue #405 is
+    /// about.
     #[must_use]
     pub fn list(&self) -> Vec<HostSummary> {
-        self.lock().clone()
+        let mut hosts = self.lock().clone();
+        for host in &mut hosts {
+            host.transport = if host.kind == HostKind::Local {
+                // This process is on this machine: there is no transport to be unsure of.
+                Some(TransportState::Connected)
+            } else {
+                self.connections.transport(&host.id).or(host.transport)
+            };
+            host.connected = matches!(
+                host.transport,
+                Some(
+                    TransportState::Connected
+                        | TransportState::Degraded
+                        | TransportState::Reconciling
+                )
+            );
+        }
+        hosts
     }
 
     /// The helper connections this daemon keeps, one per remote host.
@@ -222,6 +246,7 @@ impl Hosts {
                 id: record.id,
                 kind: record.kind,
                 connected: false,
+                transport: None,
                 capabilities: None,
             });
         }
@@ -239,6 +264,7 @@ fn local_summary() -> HostSummary {
         label: "this machine".to_owned(),
         kind: HostKind::Local,
         connected: true,
+        transport: Some(TransportState::Connected),
         capabilities: Some(HostCapabilities {
             filesystem: true,
             pty: true,
@@ -301,6 +327,7 @@ async fn create(
         id: id.clone(),
         kind: request.kind,
         connected: false,
+        transport: None,
         capabilities: None,
     };
     if !state.hosts().insert(host.clone()) {
@@ -392,6 +419,7 @@ async fn remote(
         Ok(Ok(Ok(capabilities))) => {
             let connected = HostSummary {
                 connected: true,
+                transport: state.hosts().connections().transport(&id),
                 capabilities: Some(capabilities),
                 ..host.clone()
             };

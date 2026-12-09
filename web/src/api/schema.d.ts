@@ -2101,6 +2101,7 @@ export interface components {
             kind: components["schemas"]["HostKind"];
             /** @description Human-readable label. */
             label: string;
+            transport?: components["schemas"]["TransportState"] | null;
         };
         /**
          * @description Request body for `POST /v1/extensions`.
@@ -3250,6 +3251,17 @@ export interface components {
             /** @description Offer file writes. */
             write_files: boolean;
         };
+        /**
+         * @description What the daemon last observed of a host's transport.
+         *
+         *     The four states exist because "no answer" is not "dead" ([issue
+         *     #405](https://github.com/skamansam/acpilot/issues/405)). A host under a build can
+         *     leave a pipe silent for seconds while its process table is intact. A client that
+         *     treats that silence as a disconnect throws a workspace away. Only `Disconnected`
+         *     means the pipe ended or the helper exited.
+         * @enum {string}
+         */
+        TransportState: "connected" | "degraded" | "disconnected" | "reconciling";
         /**
          * @description Request body for `PATCH /v1/providers/{id}`.
          *

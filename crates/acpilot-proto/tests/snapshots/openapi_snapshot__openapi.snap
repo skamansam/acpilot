@@ -1820,6 +1820,17 @@ expression: canonical(document)
           "label": {
             "description": "Human-readable label.",
             "type": "string"
+          },
+          "transport": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransportState",
+                "description": "What the daemon last observed of the transport. Absent until the daemon\nreaches the host once. `degraded` is a live host that is too busy to answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3912,6 +3923,16 @@ expression: canonical(document)
           "max_steps"
         ],
         "type": "object"
+      },
+      "TransportState": {
+        "description": "What the daemon last observed of a host's transport.\n\nThe four states exist because \"no answer\" is not \"dead\" ([issue\n#405](https://github.com/skamansam/acpilot/issues/405)). A host under a build can\nleave a pipe silent for seconds while its process table is intact. A client that\ntreats that silence as a disconnect throws a workspace away. Only `Disconnected`\nmeans the pipe ended or the helper exited.",
+        "enum": [
+          "connected",
+          "degraded",
+          "disconnected",
+          "reconciling"
+        ],
+        "type": "string"
       },
       "UpdateProviderRequest": {
         "additionalProperties": false,

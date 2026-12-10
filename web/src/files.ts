@@ -268,3 +268,74 @@ export function saveFailure(status: number, message: string): string {
   }
   return said || `The daemon refused the save (${status}).`;
 }
+
+/** Where a tab keeps its buffer id. */
+export const BUFFER_KEY = 'acpilot.buffer';
+
+/** A `BroadcastChannel`, as much of it as the buffer id uses. */
+export interface ClaimChannel {
+  postMessage(id: string): void;
+  addEventListener(type: 'message', listener: (event: { data: string }) => void): void;
+  close(): void;
+}
+
+/** A page's buffer id, and the channel that keeps it unique among live pages. */
+export interface PageBuffer {
+  /** The id to queue under. A duplicated tab replaces it once it sees the copy. */
+  readonly id: string;
+  close(): void;
+}
+
+/**
+ * This page's id for the buffers it hands to the daemon.
+ *
+ * sessionStorage keeps the id across a reload, and a duplicated tab copies it. So
+ * each page announces its id, and a page that hears its own id from another page
+ * mints a new one: two live pages never queue under one id. Storage can be blocked,
+ * and the id then lives in memory for this page only.
+ */
+export function pageBufferId(
+  channel: ClaimChannel | null = defaultChannel(),
+  minted: () => string = () => `web-${Math.random().toString(36).slice(2)}`,
+): PageBuffer {
+  let id = stored() ?? mint(minted());
+  channel?.addEventListener('message', (event) => {
+    if (event.data === id) {
+      id = mint(minted());
+    }
+  });
+  channel?.postMessage(id);
+  return {
+    get id() {
+      return id;
+    },
+    close() {
+      channel?.close();
+    },
+  };
+}
+
+function stored(): string | null {
+  try {
+    return sessionStorage.getItem(BUFFER_KEY);
+  } catch {
+    // Storage is optional: a blocked browser still gets an editor.
+    return null;
+  }
+}
+
+function mint(id: string): string {
+  try {
+    sessionStorage.setItem(BUFFER_KEY, id);
+  } catch {
+    // The id still names this page for as long as it is open.
+  }
+  return id;
+}
+
+function defaultChannel(): ClaimChannel | null {
+  if (typeof BroadcastChannel === 'undefined') {
+    return null;
+  }
+  return new BroadcastChannel(BUFFER_KEY);
+}

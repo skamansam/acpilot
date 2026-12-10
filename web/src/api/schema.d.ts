@@ -2387,6 +2387,15 @@ export interface components {
              *     else's save becomes a diff rather than an overwrite.
              */
             base_etag?: string | null;
+            /**
+             * @description An id the client chooses for this buffer, and repeats for every save of it.
+             *
+             *     A path names a file, not an editor. Two windows that open one file hold two
+             *     buffers, and each of them is a text nobody else has. This is what keeps the
+             *     second window's save from replacing the first window's. Absent means the
+             *     caller keeps one buffer for the file, which is all an older client can say.
+             */
+            buffer?: string | null;
             /** @description Workspace-relative path the buffer belongs to. */
             path: string;
             /** @description The buffer's text, as the editor holds it. */
@@ -2398,6 +2407,13 @@ export interface components {
         OutboxEntry: {
             /** @description The `etag` the client read the buffer at. */
             base_etag?: string | null;
+            /**
+             * @description The buffer id the client queued this text under, when it named one.
+             *
+             *     Two entries with the same path and different buffers are two windows of one
+             *     file. A client reads this to find its own buffer among them.
+             */
+            buffer?: string | null;
             /**
              * Format: int32
              * @description How many saves the entry took. One is a save made while stalled. More is a

@@ -601,11 +601,12 @@ export async function queueEdit(
   path: string,
   text: string,
   baseEtag: string | null,
+  buffer: string,
   token: string,
 ): Promise<OutboxEntry> {
   return answered(
     await client.POST('/v1/files/outbox', {
-      body: { path, text, base_etag: baseEtag ?? undefined },
+      body: { path, text, buffer, base_etag: baseEtag ?? undefined },
       headers: auth(token),
     }),
   );

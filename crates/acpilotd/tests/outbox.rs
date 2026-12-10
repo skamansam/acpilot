@@ -399,3 +399,109 @@ async fn a_file_that_became_a_directory_does_not_stop_the_rest() {
         "a file nobody can read is a decision for a person"
     );
 }
+
+/// A path names a file. Two windows that open it hold two texts, and a queue keyed
+/// by path would keep only the second. Each window names its buffer, so both
+/// survive: the flush writes one and reports the other as a conflict.
+#[tokio::test]
+async fn two_windows_on_one_file_keep_both_texts() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(workspace.path().join("notes.md"), "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    for (buffer, text) in [("window-a", "a\n"), ("window-b", "b\n")] {
+        let (status, entry) = call(
+            &state,
+            "POST",
+            "/v1/files/outbox",
+            Some(serde_json::json!({
+                "path": "notes.md",
+                "text": text,
+                "buffer": buffer,
+                "base_etag": base,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+        assert_eq!(entry["buffer"], buffer);
+    }
+
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 2, "one entry per buffer, not per path");
+    assert_eq!(entries[0]["text"], "a\n");
+    assert_eq!(entries[1]["text"], "b\n");
+
+    let (status, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{flush}");
+    assert_eq!(
+        flush["written"][0]["path"], "notes.md",
+        "the first buffer reaches the file: {flush}"
+    );
+    let conflicts = flush["conflicts"].as_array().expect("conflicts");
+    assert_eq!(conflicts.len(), 1, "the second cannot: {flush}");
+    assert_eq!(
+        conflicts[0]["queued"], "b\n",
+        "and its text is in the answer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("notes.md")).expect("read"),
+        "a\n"
+    );
+
+    // The second window's text is still held, and it is the entry that remains.
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["buffer"], "window-b");
+    assert_eq!(entries[0]["text"], "b\n");
+    assert_eq!(entries[0]["state"], "conflict");
+}
+
+/// A save of one buffer replaces that buffer's text and leaves the other window's
+/// entry alone.
+#[tokio::test]
+async fn a_second_save_of_one_buffer_leaves_the_other_window_queued() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(workspace.path().join("notes.md"), "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    for (buffer, text) in [
+        ("window-a", "a\n"),
+        ("window-b", "b\n"),
+        ("window-a", "a again\n"),
+    ] {
+        let (status, entry) = call(
+            &state,
+            "POST",
+            "/v1/files/outbox",
+            Some(serde_json::json!({
+                "path": "notes.md",
+                "text": text,
+                "buffer": buffer,
+                "base_etag": base,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+    }
+
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 2);
+    let texts: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry["text"].as_str().expect("text"))
+        .collect();
+    assert_eq!(texts, ["a again\n", "b\n"]);
+}

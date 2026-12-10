@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { basicSetup } from 'codemirror';
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
   import { EditorView, gutter } from '@codemirror/view';
@@ -29,6 +29,7 @@
     languageFor,
     listingRows,
     normalisePath,
+    pageBufferId,
     parentOf,
     saveFailure,
     storedTabs,
@@ -40,6 +41,11 @@
   import { gitMarks, gitMarksFor, setGitMarks } from './git-gutter';
 
   let { token, profile = '' }: { token: string; profile?: string } = $props();
+
+  // This tab's id for the buffers it hands to the daemon. Two windows that open one
+  // file hold two texts, and the daemon keys a held text by buffer.
+  const buffer = pageBufferId();
+  onDestroy(() => buffer.close());
 
   // The daemon's answer, not this component's own idea of it: wrap and rulers
   // are the same preferences the TUI and desktop app apply. An absent profile —
@@ -433,6 +439,7 @@
         open.path,
         open.draft,
         open.file?.etag ?? null,
+        buffer.id,
         token,
       ).catch(() => null);
       error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));

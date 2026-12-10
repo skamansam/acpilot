@@ -3820,6 +3820,15 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     on the first `GET /v1/hosts` answer that is `connected` after one that was not. The page queues
     from `save()`'s failure path and flushes when the palette stream reopens. A conflict is carried to
     the status line or the page's note by path, never smoothed over.
+  - **Buffers 2026-12-10:** a queued edit now names the buffer it came from. `OutboxEditRequest`
+    carries an optional `buffer` that `OutboxEntry` echoes, so two windows that open one file keep
+    two entries instead of the second replacing the first. A flush writes the first and answers the
+    other as a conflict with both texts, and the second stays queued for a person. The TUI names
+    `tui-<pid>` and the page names a per-tab id kept in `sessionStorage`. The clients also retry a
+    flush while the daemon holds a writable buffer: every 10 s in the TUI, and on a timer in the
+    page from an `acpilot:held` event. Tests: `two_windows_on_one_file_keep_both_texts` and
+    `a_second_save_of_one_buffer_leaves_the_other_window_queued` in `crates/acpilotd/tests/outbox.rs`,
+    the `OutboxRetry` pair in `acpilot-tui`, and the timer test in `web/src/App.test.ts`.
   - **Open:** a conflict is still a sentence, not the inline diff the ticket asks for, and nothing
     offers a merge against the file's `etag`. The reconnect does not replay the missed event sequence
     before the flush. The desktop app has no editor, so it has nothing to queue.

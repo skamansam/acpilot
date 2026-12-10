@@ -2876,6 +2876,8 @@ const OUTBOX_FILE: &str = "outbox.json";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Queued {
     workspace: Option<String>,
+    /// The client's id for this buffer, when it named one.
+    buffer: Option<String>,
     /// The workspace root this buffer belongs to.
     ///
     /// A queue outlives the process that held it, and a profile opened on another
@@ -2894,6 +2896,7 @@ impl Queued {
     fn entry(&self) -> OutboxEntry {
         OutboxEntry {
             path: self.path.clone(),
+            buffer: self.buffer.clone(),
             base_etag: self.base_etag.clone(),
             text: self.text.clone(),
             revision: self.revision,
@@ -2910,6 +2913,10 @@ impl Queued {
 #[derive(Debug, Serialize, Deserialize)]
 struct Stored {
     workspace: Option<String>,
+    /// A queue written before this field existed holds one entry per path, which is
+    /// what an absent id means.
+    #[serde(default)]
+    buffer: Option<String>,
     /// Empty in a queue written before this field existed. Such an entry adopts
     /// the root that flushes it, because the queue no longer knows its own.
     #[serde(default)]
@@ -2974,6 +2981,7 @@ impl Outbox {
                         .into_iter()
                         .map(|stored| Queued {
                             workspace: stored.workspace,
+                            buffer: stored.buffer,
                             root: stored.root,
                             path: stored.path,
                             base_etag: stored.base_etag,
@@ -3020,11 +3028,13 @@ impl Outbox {
             return Err(too_large(&path, request.text.len() as u64));
         }
         let workspace = request.workspace.filter(|id| !id.is_empty());
+        let buffer = request.buffer.filter(|id| !id.is_empty());
         let mut inner = self.lock();
-        let found = inner
-            .entries
-            .iter()
-            .position(|entry| entry.workspace == workspace && entry.path == path);
+        // The key is the buffer, not the path. Two windows that open one file hold
+        // two texts, and a save of the second must not replace the first's.
+        let found = inner.entries.iter().position(|entry| {
+            entry.workspace == workspace && entry.path == path && entry.buffer == buffer
+        });
         let others: usize = inner
             .entries
             .iter()
@@ -3072,6 +3082,7 @@ impl Outbox {
             None => {
                 let entry = Queued {
                     workspace,
+                    buffer,
                     root,
                     path,
                     base_etag: request.base_etag,
@@ -3122,15 +3133,16 @@ impl Outbox {
         &self,
         workspace: Option<&str>,
         path: &str,
+        buffer: Option<&str>,
         revision: u64,
         outcome: Settled,
     ) {
         let mut inner = self.lock();
-        let Some(index) = inner
-            .entries
-            .iter()
-            .position(|entry| entry.workspace.as_deref() == workspace && entry.path == path)
-        else {
+        let Some(index) = inner.entries.iter().position(|entry| {
+            entry.workspace.as_deref() == workspace
+                && entry.path == path
+                && entry.buffer.as_deref() == buffer
+        }) else {
             return;
         };
         if inner.entries[index].revision != revision {
@@ -3147,7 +3159,11 @@ impl Outbox {
         inner.persist();
     }
 
-    /// Drop one buffer. With no path, drop every buffer for a workspace.
+    /// Drop one file's buffers. With no path, drop every buffer for a workspace.
+    ///
+    /// A path drops every buffer that names it, because the discard a client offers
+    /// beside a conflict names a file. Two windows of one file both go: the person
+    /// chose to drop that file's held text.
     ///
     /// Returns the number of dropped buffers. This is the discard choice a client
     /// offers beside a conflict, and the only path that throws a person's text away.
@@ -3187,6 +3203,7 @@ impl Inner {
             .iter()
             .map(|entry| Stored {
                 workspace: entry.workspace.clone(),
+                buffer: entry.buffer.clone(),
                 root: entry.root.clone(),
                 path: entry.path.clone(),
                 base_etag: entry.base_etag.clone(),
@@ -3321,9 +3338,13 @@ async fn flush(
             // rather than an error that hides every later write.
             Err(error) => {
                 tracing::warn!(?error, path = %queued.path, "a queued edit could not be read");
-                state
-                    .outbox()
-                    .settle(workspace, &queued.path, queued.revision, Settled::Conflict);
+                state.outbox().settle(
+                    workspace,
+                    &queued.path,
+                    queued.buffer.as_deref(),
+                    queued.revision,
+                    Settled::Conflict,
+                );
                 continue;
             }
         };
@@ -3333,9 +3354,13 @@ async fn flush(
                 // equal. Another writer is racing this flush, and a retry is the entry's.
                 continue;
             };
-            state
-                .outbox()
-                .settle(workspace, &queued.path, queued.revision, Settled::Conflict);
+            state.outbox().settle(
+                workspace,
+                &queued.path,
+                queued.buffer.as_deref(),
+                queued.revision,
+                Settled::Conflict,
+            );
             conflicts.push(OutboxConflict {
                 path: queued.path.clone(),
                 base_etag: queued.base_etag.clone(),
@@ -3357,9 +3382,13 @@ async fn flush(
         };
         match answer {
             Ok(Json(content)) => {
-                state
-                    .outbox()
-                    .settle(workspace, &queued.path, queued.revision, Settled::Written);
+                state.outbox().settle(
+                    workspace,
+                    &queued.path,
+                    queued.buffer.as_deref(),
+                    queued.revision,
+                    Settled::Written,
+                );
                 written.push(content);
             }
             // The buffer is still unsent, and the entry stays where it is. A `409`
@@ -3579,6 +3608,7 @@ mod tests {
         let outbox = Outbox::new();
         let request = |text: &str| OutboxEditRequest {
             workspace: None,
+            buffer: None,
             path: "notes.md".to_owned(),
             text: text.to_owned(),
             base_etag: None,
@@ -3593,13 +3623,13 @@ mod tests {
 
         // The flush in flight processed revision 1. Settling by path alone would
         // discard revision 2, whose text no write ever carried.
-        outbox.settle(None, "notes.md", 1, Settled::Written);
+        outbox.settle(None, "notes.md", None, 1, Settled::Written);
         let entries = outbox.list(None);
         assert_eq!(entries.len(), 1, "the newer text is not on disk");
         assert_eq!(entries[0].text, "two\n");
 
         // The revision the flush did process is the one it may settle.
-        outbox.settle(None, "notes.md", 2, Settled::Written);
+        outbox.settle(None, "notes.md", None, 2, Settled::Written);
         assert!(outbox.list(None).is_empty());
     }
 

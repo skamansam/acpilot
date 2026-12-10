@@ -2296,6 +2296,13 @@
               "null"
             ]
           },
+          "buffer": {
+            "description": "An id the client chooses for this buffer, and repeats for every save of it.\n\nA path names a file, not an editor. Two windows that open one file hold two\nbuffers, and each of them is a text nobody else has. This is what keeps the\nsecond window's save from replacing the first window's. Absent means the\ncaller keeps one buffer for the file, which is all an older client can say.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "path": {
             "description": "Workspace-relative path the buffer belongs to.",
             "type": "string"
@@ -2323,6 +2330,13 @@
         "properties": {
           "base_etag": {
             "description": "The `etag` the client read the buffer at.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "buffer": {
+            "description": "The buffer id the client queued this text under, when it named one.\n\nTwo entries with the same path and different buffers are two windows of one\nfile. A client reads this to find its own buffer among them.",
             "type": [
               "string",
               "null"

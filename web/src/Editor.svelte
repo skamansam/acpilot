@@ -41,6 +41,20 @@
 
   let { token, profile = '' }: { token: string; profile?: string } = $props();
 
+  // This tab's id for the buffers it hands to the daemon. Two windows that open one
+  // file hold two texts, and the daemon keys a held text by buffer. sessionStorage
+  // gives the id to this tab alone, and keeps it across a reload.
+  const BUFFER_ID = (() => {
+    const key = 'acpilot.buffer';
+    const stored = sessionStorage.getItem(key);
+    if (stored) {
+      return stored;
+    }
+    const made = `web-${Math.random().toString(36).slice(2)}`;
+    sessionStorage.setItem(key, made);
+    return made;
+  })();
+
   // The daemon's answer, not this component's own idea of it: wrap and rulers
   // are the same preferences the TUI and desktop app apply. An absent profile —
   // the component mounted on its own in a test — leaves the editor modeless
@@ -433,6 +447,7 @@
         open.path,
         open.draft,
         open.file?.etag ?? null,
+        BUFFER_ID,
         token,
       ).catch(() => null);
       error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));

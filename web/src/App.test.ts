@@ -97,6 +97,10 @@ function json(body: unknown, status = 200): Response {
 let target: HTMLDivElement;
 let fetchMock: ReturnType<typeof vi.fn>;
 let cleanups: (() => void)[];
+// The outbox the daemon holds for the page. A flush answer returns it once and
+// then reports an empty queue, which is what stops the page's retry timer.
+let heldFlushes = 0;
+let heldRemaining: unknown[] = [];
 
 /**
  * `EventSource`, as much of it as the page uses.
@@ -201,6 +205,8 @@ beforeEach(() => {
   // decide the address the next one starts at.
   history.replaceState({}, '', '/');
   cleanups = [];
+  heldFlushes = 0;
+  heldRemaining = [];
   // The repaint writes inline style onto the document element; a test that starts
   // with yesterday's colours would pass for the wrong reason.
   document.documentElement.removeAttribute('style');
@@ -232,6 +238,12 @@ beforeEach(() => {
     // file answers the read route itself; an empty root is enough here.
     if (route === '/v1/files/list') {
       return json([]);
+    }
+    if (route === '/v1/files/outbox/flush') {
+      heldFlushes += 1;
+      const remaining = heldRemaining;
+      heldRemaining = [];
+      return json({ written: [], conflicts: [], remaining });
     }
     return new Response('not found', { status: 404 });
   });
@@ -819,5 +831,42 @@ describe('disconnecting', () => {
     await vi.waitFor(() => expect(target.querySelector('input#token')).not.toBeNull());
     expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(target.textContent).not.toContain('acpilotd');
+  });
+});
+
+describe('a buffer the daemon holds', () => {
+  it('asks the daemon again on a timer, and stops when nothing is left', async () => {
+    sessionStorage.setItem(TOKEN_KEY, 'stored');
+    render();
+    // The page's own load has to finish before the timer is what is under test.
+    await vi.waitFor(() => expect(target.textContent).toContain('a session that exists'));
+
+    heldRemaining = [
+      {
+        path: 'notes.md',
+        buffer: 'web-tab',
+        text: 'mine\n',
+        revision: 1,
+        edits: 1,
+        state: 'queued',
+      },
+    ];
+    vi.useFakeTimers();
+    try {
+      // The editor refused a save and the daemon holds it. The page asks at once,
+      // and then keeps asking, because no event reports that the file agreed.
+      window.dispatchEvent(new CustomEvent('acpilot:held'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heldFlushes).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(heldFlushes).toBe(2);
+
+      // The second answer held nothing, so the timer is gone.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(heldFlushes).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

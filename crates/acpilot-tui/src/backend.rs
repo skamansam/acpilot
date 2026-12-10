@@ -40,6 +40,44 @@ const POLL: Duration = Duration::from_secs(1);
 /// file costs one request per interval.
 const FLUSH_POLL: Duration = Duration::from_secs(10);
 
+/// When this client asks the daemon to write the buffers it holds.
+///
+/// Two moments. A transport that came back is one, because a buffer queued before
+/// this process may be waiting. A buffer the daemon still holds is the other, and
+/// it needs a clock: a file that becomes writable again changes no host row.
+#[derive(Debug)]
+struct OutboxRetry {
+    /// Whether the daemon holds a buffer this client handed it.
+    held: bool,
+    /// The earliest moment the next attempt may happen.
+    next: tokio::time::Instant,
+}
+
+impl OutboxRetry {
+    fn new(now: tokio::time::Instant) -> Self {
+        Self {
+            held: false,
+            next: now,
+        }
+    }
+
+    /// A save went to the outbox, so the next poll may write it.
+    fn queued(&mut self) {
+        self.held = true;
+    }
+
+    /// Whether this poll asks the daemon, now that every host answered.
+    fn due(&self, returned: bool, now: tokio::time::Instant) -> bool {
+        (returned || self.held) && now >= self.next
+    }
+
+    /// Record what the flush left, and wait one interval before trying again.
+    fn settled(&mut self, still_held: bool, now: tokio::time::Instant) {
+        self.held = still_held;
+        self.next = now + FLUSH_POLL;
+    }
+}
+
 /// How long to wait before reopening a stream that failed.
 const RECONNECT: Duration = Duration::from_secs(2);
 
@@ -618,6 +656,14 @@ fn start_attach(
     TerminalLink { commands, task }
 }
 
+/// This client's id for the buffers it queues.
+///
+/// The daemon keys a held text by buffer, so two windows on one file keep two
+/// entries. One process holds one editor, and a pid tells two windows apart.
+fn buffer_id() -> String {
+    format!("tui-{}", std::process::id())
+}
+
 /// Write every buffer the daemon holds, and say what happened to them.
 ///
 /// Called when the transports answer again, and on a timer while the daemon still
@@ -709,10 +755,7 @@ async fn run(
     // the moment the outbox can be written. The first answer counts as a reconnect,
     // so a TUI started beside a restarted daemon drains the queue too.
     let mut reached = false;
-    // A save the daemon is holding. A file that becomes writable again does not
-    // change the host rows, so a flush waits on this flag as well as a transition.
-    let mut held = false;
-    let mut next_flush = tokio::time::Instant::now();
+    let mut outbox = OutboxRetry::new(tokio::time::Instant::now());
     let mut poll = tokio::time::interval(POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats = tokio::time::interval(STATS_POLL);
@@ -742,9 +785,10 @@ async fn run(
                         // only on a transition. The cause of a refusal can go away
                         // without a host row changing: a read-only file, or a helper
                         // that was restarting.
-                        if (returned || held) && tokio::time::Instant::now() >= next_flush {
-                            held = flush_outbox(&client, &updates).await;
-                            next_flush = tokio::time::Instant::now() + FLUSH_POLL;
+                        let now = tokio::time::Instant::now();
+                        if outbox.due(returned, now) {
+                            let still_held = flush_outbox(&client, &updates).await;
+                            outbox.settled(still_held, tokio::time::Instant::now());
                         }
                     } else {
                         reached = false;
@@ -925,6 +969,7 @@ async fn run(
                             let queued = client
                                 .queue_edit(&acpilot_proto::file::OutboxEditRequest {
                                     workspace: None,
+                                    buffer: Some(buffer_id()),
                                     path: path.clone(),
                                     text: text.clone(),
                                     base_etag: Some(etag),
@@ -948,7 +993,9 @@ async fn run(
                                 Err(_) => describe(&error),
                             };
                             let _ = updates.send(Update::Status(message));
-                            held |= accepted;
+                            if accepted {
+                                outbox.queued();
+                            }
                         }
                     }
                 }
@@ -2148,8 +2195,53 @@ fn describe(error: &ClientError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::listed;
+    use super::{FLUSH_POLL, OutboxRetry, listed};
     use acpilot_proto::terminal::{TerminalSize, TerminalSummary};
+    use std::time::Duration;
+
+    #[test]
+    fn a_held_buffer_is_retried_after_the_interval() {
+        let start = tokio::time::Instant::now();
+        let mut retry = OutboxRetry::new(start);
+        assert!(
+            !retry.due(false, start),
+            "nothing is held and no transport came back"
+        );
+
+        retry.queued();
+        assert!(
+            retry.due(false, start),
+            "a refused save is attempted on the next poll"
+        );
+
+        // The flush left it queued, which is what a read-only file does.
+        retry.settled(true, start);
+        assert!(
+            !retry.due(false, start + Duration::from_secs(5)),
+            "the retry waits one interval"
+        );
+        assert!(
+            retry.due(false, start + FLUSH_POLL),
+            "and is attempted when the interval is up"
+        );
+
+        // This time the file took the write.
+        retry.settled(false, start + FLUSH_POLL);
+        assert!(
+            !retry.due(false, start + FLUSH_POLL + FLUSH_POLL),
+            "an empty outbox is not asked again"
+        );
+    }
+
+    #[test]
+    fn a_transport_that_came_back_flushes_with_nothing_held() {
+        let now = tokio::time::Instant::now();
+        let retry = OutboxRetry::new(now);
+        assert!(
+            retry.due(true, now),
+            "the first answer drains a buffer queued by an earlier process"
+        );
+    }
 
     fn pane(id: &str, session: Option<&str>) -> TerminalSummary {
         TerminalSummary {

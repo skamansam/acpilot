@@ -377,6 +377,14 @@ pub struct OutboxEditRequest {
     pub path: String,
     /// The buffer's text, as the editor holds it.
     pub text: String,
+    /// An id the client chooses for this buffer, and repeats for every save of it.
+    ///
+    /// A path names a file, not an editor. Two windows that open one file hold two
+    /// buffers, and each of them is a text nobody else has. This is what keeps the
+    /// second window's save from replacing the first window's. Absent means the
+    /// caller keeps one buffer for the file, which is all an older client can say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<String>,
     /// The `etag` the client read the buffer at, absent for a file that does not
     /// exist yet.
     ///
@@ -405,6 +413,12 @@ pub enum OutboxState {
 pub struct OutboxEntry {
     /// Workspace-relative path.
     pub path: String,
+    /// The buffer id the client queued this text under, when it named one.
+    ///
+    /// Two entries with the same path and different buffers are two windows of one
+    /// file. A client reads this to find its own buffer among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<String>,
     /// The `etag` the client read the buffer at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_etag: Option<String>,

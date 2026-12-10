@@ -1855,6 +1855,17 @@ pub(crate) fn source(state: &AppState, workspace: Option<&str>) -> Result<Source
     })
 }
 
+/// The root a queued buffer records, so a later flush can tell it apart.
+///
+/// A local root is the path as the daemon spells it. A remote root is the path as
+/// the host spells it, which is the one the helper writes into.
+fn root_of(source: &Source) -> String {
+    match source {
+        Source::Local(root) => root.to_string_lossy().into_owned(),
+        Source::Remote { root, .. } => root.clone(),
+    }
+}
+
 /// [`write`], through a host this daemon reaches with its helper.
 ///
 /// The token a client sends back is the one [`read_remote`] produced — this daemon's hash
@@ -2865,6 +2876,12 @@ const OUTBOX_FILE: &str = "outbox.json";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Queued {
     workspace: Option<String>,
+    /// The workspace root this buffer belongs to.
+    ///
+    /// A queue outlives the process that held it, and a profile opened on another
+    /// directory uses the same queue. A flush compares this against its own root.
+    /// That is what keeps one workspace's text out of another's file.
+    root: String,
     path: String,
     base_etag: Option<String>,
     text: String,
@@ -2893,6 +2910,10 @@ impl Queued {
 #[derive(Debug, Serialize, Deserialize)]
 struct Stored {
     workspace: Option<String>,
+    /// Empty in a queue written before this field existed. Such an entry adopts
+    /// the root that flushes it, because the queue no longer knows its own.
+    #[serde(default)]
+    root: String,
     path: String,
     base_etag: Option<String>,
     text: String,
@@ -2953,6 +2974,7 @@ impl Outbox {
                         .into_iter()
                         .map(|stored| Queued {
                             workspace: stored.workspace,
+                            root: stored.root,
                             path: stored.path,
                             base_etag: stored.base_etag,
                             text: stored.text,
@@ -2982,7 +3004,11 @@ impl Outbox {
     /// # Errors
     ///
     /// A path that escapes the workspace (`400`), and a queue at its limit (`409`).
-    pub fn enqueue(&self, request: OutboxEditRequest) -> Result<OutboxEntry, ApiError> {
+    pub fn enqueue(
+        &self,
+        request: OutboxEditRequest,
+        root: String,
+    ) -> Result<OutboxEntry, ApiError> {
         let relative = relative_path(request.path.trim())?;
         let path = relative.to_string_lossy().replace('\\', "/");
         if path.is_empty() {
@@ -3021,6 +3047,10 @@ impl Outbox {
                 let entry = &mut inner.entries[index];
                 let was = entry.state;
                 entry.text = request.text;
+                // The text is the one the client just typed, in the workspace the
+                // client just typed it in. An older entry from another root is that
+                // root's buffer, and this one replaces it rather than mixing them.
+                entry.root = root;
                 entry.revision = entry.revision.saturating_add(1);
                 entry.edits = entry.edits.saturating_add(1);
                 match (&request.base_etag, &entry.base_etag) {
@@ -3042,6 +3072,7 @@ impl Outbox {
             None => {
                 let entry = Queued {
                     workspace,
+                    root,
                     path,
                     base_etag: request.base_etag,
                     text: request.text,
@@ -3083,7 +3114,17 @@ impl Outbox {
     }
 
     /// Record what a flush did with one buffer.
-    pub(crate) fn settle(&self, workspace: Option<&str>, path: &str, outcome: Settled) {
+    ///
+    /// `revision` is the buffer the flush actually processed. A client can queue a
+    /// newer text while the write is in flight. Settling by path alone would then
+    /// delete text no write ever carried, so a newer revision keeps its entry.
+    pub(crate) fn settle(
+        &self,
+        workspace: Option<&str>,
+        path: &str,
+        revision: u64,
+        outcome: Settled,
+    ) {
         let mut inner = self.lock();
         let Some(index) = inner
             .entries
@@ -3092,6 +3133,11 @@ impl Outbox {
         else {
             return;
         };
+        if inner.entries[index].revision != revision {
+            // The client queued newer text while this entry was in flight. That text
+            // is nowhere on disk, so its entry stays queued for the next flush.
+            return;
+        }
         match outcome {
             Settled::Written => {
                 inner.entries.remove(index);
@@ -3141,6 +3187,7 @@ impl Inner {
             .iter()
             .map(|entry| Stored {
                 workspace: entry.workspace.clone(),
+                root: entry.root.clone(),
                 path: entry.path.clone(),
                 base_etag: entry.base_etag.clone(),
                 text: entry.text.clone(),
@@ -3156,12 +3203,21 @@ impl Inner {
             tracing::warn!(%error, "the outbox directory could not be made");
             return;
         }
+        // The queue holds text from buffers, and a local account that cannot read
+        // the workspace can still read a world-readable profile file. The mode is
+        // set on the temporary file, so the rename cannot leave it wide.
+        if let Err(error) = acpilot_host::private_dir(dir) {
+            tracing::warn!(%error, "the outbox directory could not be made private");
+        }
         // Written beside the queue and renamed over it: a crash mid-write leaves the
         // previous queue, not half a JSON document.
         let temporary = dir.join(format!("{OUTBOX_FILE}.tmp"));
         if let Err(error) = std::fs::write(&temporary, text) {
             tracing::warn!(%error, "the queued edits could not be written");
             return;
+        }
+        if let Err(error) = acpilot_host::private_file(&temporary) {
+            tracing::warn!(%error, "the queued edits could not be made private");
         }
         if let Err(error) = std::fs::rename(&temporary, dir.join(OUTBOX_FILE)) {
             tracing::warn!(%error, "the queued edits could not be replaced");
@@ -3181,8 +3237,11 @@ async fn queue(
     })?;
     // The daemon checks the workspace now rather than at the flush. A buffer queued
     // for a workspace this daemon does not serve is a client editing something else.
-    let _ = source(&state, request.workspace.as_deref())?;
-    Ok((StatusCode::CREATED, Json(state.outbox().enqueue(request)?)))
+    let source = source(&state, request.workspace.as_deref())?;
+    Ok((
+        StatusCode::CREATED,
+        Json(state.outbox().enqueue(request, root_of(&source))?),
+    ))
 }
 
 /// `GET /v1/files/outbox` — what the daemon is holding.
@@ -3236,12 +3295,38 @@ async fn flush(
         )))
     })?;
     let source = source(&state, request.workspace.as_deref())?;
+    let root = root_of(&source);
     let workspace = request.workspace.as_deref().filter(|id| !id.is_empty());
     let path = request.path.as_deref().filter(|path| !path.is_empty());
     let mut written = Vec::new();
     let mut conflicts = Vec::new();
     for queued in state.outbox().due(workspace, path) {
-        let current = current(&state, &source, &queued.path).await?;
+        // An entry can outlive its workspace. The queue lives in the profile's data
+        // directory, and that directory does not move when the profile opens on
+        // another root. Writing the buffer here would put one workspace's text in
+        // another's file, so it waits.
+        if !queued.root.is_empty() && queued.root != root {
+            tracing::warn!(
+                path = %queued.path,
+                queued_in = %queued.root,
+                served = %root,
+                "a queued edit belongs to another workspace; it stays queued"
+            );
+            continue;
+        }
+        let current = match current(&state, &source, &queued.path).await {
+            Ok(current) => current,
+            // One file the daemon cannot read is not the queue's problem. The other
+            // entries still flush, and this one becomes a conflict a person can see
+            // rather than an error that hides every later write.
+            Err(error) => {
+                tracing::warn!(?error, path = %queued.path, "a queued edit could not be read");
+                state
+                    .outbox()
+                    .settle(workspace, &queued.path, queued.revision, Settled::Conflict);
+                continue;
+            }
+        };
         if current.as_ref().map(|content| content.etag.clone()) != queued.base_etag {
             let Some(current) = current else {
                 // Both sides are absent, which the comparison above would have called
@@ -3250,7 +3335,7 @@ async fn flush(
             };
             state
                 .outbox()
-                .settle(workspace, &queued.path, Settled::Conflict);
+                .settle(workspace, &queued.path, queued.revision, Settled::Conflict);
             conflicts.push(OutboxConflict {
                 path: queued.path.clone(),
                 base_etag: queued.base_etag.clone(),
@@ -3274,7 +3359,7 @@ async fn flush(
             Ok(Json(content)) => {
                 state
                     .outbox()
-                    .settle(workspace, &queued.path, Settled::Written);
+                    .settle(workspace, &queued.path, queued.revision, Settled::Written);
                 written.push(content);
             }
             // The buffer is still unsent, and the entry stays where it is. A `409`
@@ -3488,6 +3573,35 @@ pub fn operations() -> Vec<(&'static str, HttpMethod, Operation)> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_settled_flush_keeps_a_buffer_queued_when_a_newer_text_arrived() {
+        let outbox = Outbox::new();
+        let request = |text: &str| OutboxEditRequest {
+            workspace: None,
+            path: "notes.md".to_owned(),
+            text: text.to_owned(),
+            base_etag: None,
+        };
+        outbox
+            .enqueue(request("one\n"), "/work".to_owned())
+            .expect("queued");
+        let second = outbox
+            .enqueue(request("two\n"), "/work".to_owned())
+            .expect("queued");
+        assert_eq!(second.revision, 2);
+
+        // The flush in flight processed revision 1. Settling by path alone would
+        // discard revision 2, whose text no write ever carried.
+        outbox.settle(None, "notes.md", 1, Settled::Written);
+        let entries = outbox.list(None);
+        assert_eq!(entries.len(), 1, "the newer text is not on disk");
+        assert_eq!(entries[0].text, "two\n");
+
+        // The revision the flush did process is the one it may settle.
+        outbox.settle(None, "notes.md", 2, Settled::Written);
+        assert!(outbox.list(None).is_empty());
+    }
 
     #[test]
     fn a_dot_dot_path_is_refused_before_it_is_joined() {

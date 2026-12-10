@@ -438,6 +438,9 @@
       error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));
       if (held) {
         note = `${open.path} is held by the daemon; it writes the buffer when the file agrees.`;
+        // The page retries the flush on a timer, because nothing on this page
+        // reports that a read-only file became writable again.
+        window.dispatchEvent(new CustomEvent('acpilot:held'));
       }
     } finally {
       saving = false;

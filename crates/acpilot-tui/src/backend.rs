@@ -32,6 +32,14 @@ use crate::keymap::Keymap;
 /// is faster than a person reads the status line, and the request is tiny.
 const POLL: Duration = Duration::from_secs(1);
 
+/// How often a client asks the daemon to write a buffer it is holding.
+///
+/// The daemon writes only when the file still matches the version the buffer holds.
+/// A retry is then a comparison and a write at most. Ten seconds is the same order
+/// as the host poll that raises the badge. It is also slow enough that a read-only
+/// file costs one request per interval.
+const FLUSH_POLL: Duration = Duration::from_secs(10);
+
 /// How long to wait before reopening a stream that failed.
 const RECONNECT: Duration = Duration::from_secs(2);
 
@@ -428,6 +436,9 @@ pub enum Update {
         path: String,
         /// The token the next save must send, which is the new file's.
         etag: String,
+        /// The text the daemon wrote. A flush of an older held buffer answers with
+        /// that text. The pane keeps its newer edits on screen when the two differ.
+        text: String,
     },
     /// A save the formatter rewrote before writing.
     ///
@@ -609,18 +620,23 @@ fn start_attach(
 
 /// Write every buffer the daemon holds, and say what happened to them.
 ///
-/// Called when the transports answer again. A conflict is the one answer the status
-/// line must carry. The daemon did not write it, and somebody has to decide.
-async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) {
+/// Called when the transports answer again, and on a timer while the daemon still
+/// holds something. A conflict is the one answer the status line must carry. The
+/// daemon did not write it, and somebody has to decide.
+///
+/// Answers whether a later flush could still write something. A conflict cannot:
+/// it waits for a person.
+async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) -> bool {
     let Ok(answer) = client.flush_outbox().await else {
         // A flush that could not be made is the next reconnect's work. The badge
         // already says the transport is not there.
-        return;
+        return true;
     };
     for content in &answer.written {
         let _ = updates.send(Update::Saved {
             path: content.path.clone(),
             etag: content.etag.clone(),
+            text: content.text.clone(),
         });
     }
     let conflicts: Vec<&str> = answer
@@ -644,6 +660,10 @@ async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) {
             paths.join(", ")
         )));
     }
+    answer
+        .remaining
+        .iter()
+        .any(|entry| entry.state != acpilot_proto::file::OutboxState::Conflict)
 }
 
 async fn run(
@@ -689,6 +709,10 @@ async fn run(
     // the moment the outbox can be written. The first answer counts as a reconnect,
     // so a TUI started beside a restarted daemon drains the queue too.
     let mut reached = false;
+    // A save the daemon is holding. A file that becomes writable again does not
+    // change the host rows, so a flush waits on this flag as well as a transition.
+    let mut held = false;
+    let mut next_flush = tokio::time::Instant::now();
     let mut poll = tokio::time::interval(POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats = tokio::time::interval(STATS_POLL);
@@ -712,9 +736,15 @@ async fn run(
                     );
                     let _ = updates.send(Update::Hosts(hosts));
                     if worst == Some(acpilot_proto::host::TransportState::Connected) {
-                        if !reached {
-                            reached = true;
-                            flush_outbox(&client, &updates).await;
+                        let returned = !reached;
+                        reached = true;
+                        // Ask every FLUSH_POLL while the daemon holds a buffer, not
+                        // only on a transition. The cause of a refusal can go away
+                        // without a host row changing: a read-only file, or a helper
+                        // that was restarting.
+                        if (returned || held) && tokio::time::Instant::now() >= next_flush {
+                            held = flush_outbox(&client, &updates).await;
+                            next_flush = tokio::time::Instant::now() + FLUSH_POLL;
                         }
                     } else {
                         reached = false;
@@ -883,6 +913,7 @@ async fn run(
                                 let _ = updates.send(Update::Saved {
                                     path: content.path,
                                     etag: content.etag,
+                                    text,
                                 });
                             }
                         },
@@ -899,21 +930,25 @@ async fn run(
                                     base_etag: Some(etag),
                                 })
                                 .await;
+                            let mut accepted = false;
                             let message = match queued {
                                 Ok(entry)
                                     if entry.state
                                         == acpilot_proto::file::OutboxState::Conflict =>
                                 {
+                                    accepted = true;
                                     format!(
                                         "held {path} · the file changed on disk; the daemon keeps this buffer until it is resolved"
                                     )
                                 }
-                                Ok(_) => format!(
-                                    "held {path} · the daemon writes it when the file agrees"
-                                ),
+                                Ok(_) => {
+                                    accepted = true;
+                                    format!("held {path} · the daemon writes it when the file agrees")
+                                }
                                 Err(_) => describe(&error),
                             };
                             let _ = updates.send(Update::Status(message));
+                            held |= accepted;
                         }
                     }
                 }

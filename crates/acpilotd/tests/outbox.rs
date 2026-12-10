@@ -280,3 +280,122 @@ async fn a_path_that_leaves_the_workspace_is_refused_before_it_is_queued() {
     let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
     assert_eq!(list["entries"].as_array().expect("entries").len(), 0);
 }
+
+/// A queue outlives the workspace that filled it. The profile data directory does
+/// not move when the profile opens on another directory. An entry has to remember
+/// its own root, or a flush writes it into the wrong tree.
+#[tokio::test]
+async fn a_buffer_queued_in_another_workspace_is_not_written() {
+    let first = tempfile::tempdir().expect("first workspace");
+    let second = tempfile::tempdir().expect("second workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(first.path().join("notes.md"), "one\n").expect("seed");
+    std::fs::write(second.path().join("notes.md"), "theirs\n").expect("seed");
+
+    let mine = state(first.path(), queue.path());
+    let base = etag_of(&mine, "notes.md").await;
+    let (status, entry) = call(
+        &mine,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({ "path": "notes.md", "text": "mine\n", "base_etag": base })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+
+    // The same daemon, opened on another workspace, reads the same queue.
+    let other = state(second.path(), queue.path());
+    let (status, flush) = call(
+        &other,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{flush}");
+    assert_eq!(
+        flush["written"].as_array().expect("written").len(),
+        0,
+        "the buffer belongs to the workspace it was typed in"
+    );
+    assert_eq!(
+        std::fs::read_to_string(second.path().join("notes.md")).expect("read"),
+        "theirs\n",
+        "and the other workspace's file is untouched"
+    );
+    let (_, list) = call(&other, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(
+        list["entries"].as_array().expect("entries").len(),
+        1,
+        "it stays queued for the workspace it was typed in"
+    );
+
+    // The workspace that queued it still flushes it.
+    let (_, flush) = call(
+        &mine,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(flush["written"].as_array().expect("written").len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(first.path().join("notes.md")).expect("read"),
+        "mine\n"
+    );
+}
+
+/// One file the daemon cannot read is one entry's problem. A flush that stopped at
+/// it would hold every later buffer hostage, and the answer would say nothing
+/// about the writes that did land.
+#[tokio::test]
+async fn a_file_that_became_a_directory_does_not_stop_the_rest() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(workspace.path().join("draft.md"), "held\n").expect("seed");
+    std::fs::write(workspace.path().join("notes.md"), "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let draft_base = etag_of(&state, "draft.md").await;
+    let notes_base = etag_of(&state, "notes.md").await;
+    for (path, text, base) in [
+        ("draft.md", "held\n", draft_base),
+        ("notes.md", "two\n", notes_base),
+    ] {
+        let (status, entry) = call(
+            &state,
+            "POST",
+            "/v1/files/outbox",
+            Some(serde_json::json!({ "path": path, "text": text, "base_etag": base })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+    }
+    // The first buffer's file is now a directory.
+    std::fs::remove_file(workspace.path().join("draft.md")).expect("clear the file");
+    std::fs::create_dir(workspace.path().join("draft.md")).expect("replace with a directory");
+
+    let (status, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{flush}");
+    assert_eq!(
+        flush["written"][0]["path"], "notes.md",
+        "the buffer after the unreadable one still flushes: {flush}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("notes.md")).expect("read"),
+        "two\n"
+    );
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["path"], "draft.md");
+    assert_eq!(
+        entries[0]["state"], "conflict",
+        "a file nobody can read is a decision for a person"
+    );
+}

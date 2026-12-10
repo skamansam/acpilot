@@ -77,6 +77,32 @@
   // What the last flush of a held buffer did. Held text is a promise, so the page
   // says when the daemon kept it and when a conflict stopped it.
   let queueNote = $state<string | null>(null);
+  // How often the page asks the daemon to write a buffer it is holding. A refused
+  // save has no event behind it. The file can become writable while the theme
+  // stream stays open, so a reconnect is not the moment to wait for.
+  const HELD_POLL_MS = 10000;
+  let heldTimer: ReturnType<typeof setInterval> | null = null;
+
+  function watchHeld(): void {
+    if (heldTimer !== null) {
+      return;
+    }
+    heldTimer = setInterval(() => void flushQueued(), HELD_POLL_MS);
+  }
+
+  function stopHeld(): void {
+    if (heldTimer !== null) {
+      clearInterval(heldTimer);
+      heldTimer = null;
+    }
+  }
+
+  // The editor refused a save and the daemon holds the buffer. The page starts
+  // asking, because nothing else on this page reports that the file agreed again.
+  function heldByDaemon(): void {
+    watchHeld();
+    void flushQueued();
+  }
   let integrations = $state<StatRow[]>([]);
   // Why the bar is empty when the daemon has nothing to say about it: a bar that
   // could not be read is not a roster of none, and an older daemon that never
@@ -211,9 +237,17 @@
       } else {
         queueNote = null;
       }
+      // Keep asking while the daemon holds something it could still write. A
+      // conflict cannot be written until a person decides, so it stops the poll.
+      if (answer.remaining.some((entry) => entry.state !== 'conflict')) {
+        watchHeld();
+      } else {
+        stopHeld();
+      }
     } catch {
       // A flush that could not be made is the next reconnect's work. The editor's
       // own note already says where the buffer went.
+      watchHeld();
     }
   }
 
@@ -522,12 +556,17 @@
 
   onMount(() => {
     window.addEventListener('popstate', followed);
+    // The editor's refused save reaches the page as an event, not a prop. The
+    // editor owns the queue call, and the page owns the retry.
+    window.addEventListener('acpilot:held', heldByDaemon);
     if (token) {
       void load();
     }
     followPalette();
     return () => {
       window.removeEventListener('popstate', followed);
+      window.removeEventListener('acpilot:held', heldByDaemon);
+      stopHeld();
       controller?.abort();
       paletteSource?.close();
       paletteSource = null;

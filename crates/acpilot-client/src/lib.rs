@@ -278,6 +278,15 @@ impl Client {
         self.send(builder, path).await
     }
 
+    /// `GET /v1/files/outbox`: the buffers the daemon holds.
+    ///
+    /// A client reads this to find its own buffer among them. The flush answer names
+    /// paths only, so a write from another window is otherwise indistinguishable from
+    /// this one's.
+    pub async fn outbox(&self) -> Result<acpilot_proto::file::OutboxSummary, ClientError> {
+        self.get("/v1/files/outbox").await
+    }
+
     /// `POST /v1/files/outbox/flush`: write the buffers the daemon holds.
     ///
     /// Called when the transports answer again. A buffer whose file moved is a

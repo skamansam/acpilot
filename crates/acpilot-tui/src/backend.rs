@@ -664,6 +664,16 @@ fn buffer_id() -> String {
     format!("tui-{}", std::process::id())
 }
 
+/// The paths whose held text belongs to this client's buffer.
+fn own_paths(summary: &acpilot_proto::file::OutboxSummary, buffer: &str) -> Vec<String> {
+    summary
+        .entries
+        .iter()
+        .filter(|entry| entry.buffer.as_deref() == Some(buffer))
+        .map(|entry| entry.path.clone())
+        .collect()
+}
+
 /// Write every buffer the daemon holds, and say what happened to them.
 ///
 /// Called when the transports answer again, and on a timer while the daemon still
@@ -673,12 +683,22 @@ fn buffer_id() -> String {
 /// Answers whether a later flush could still write something. A conflict cannot:
 /// it waits for a person.
 async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) -> bool {
+    // Which of the held texts are this pane's own. A flush writes every buffer the
+    // daemon holds, and its answer names paths only. Adopting another window's etag
+    // would let the next Ctrl-S overwrite that window's text without a merge. When
+    // the listing fails, this pane reports no save: a write that is not ours must
+    // never become this pane's version.
+    let ours = client
+        .outbox()
+        .await
+        .map(|summary| own_paths(&summary, &buffer_id()))
+        .unwrap_or_default();
     let Ok(answer) = client.flush_outbox().await else {
         // A flush that could not be made is the next reconnect's work. The badge
         // already says the transport is not there.
         return true;
     };
-    for content in &answer.written {
+    for content in answer.written.iter().filter(|c| ours.contains(&c.path)) {
         let _ = updates.send(Update::Saved {
             path: content.path.clone(),
             etag: content.etag.clone(),
@@ -2195,7 +2215,7 @@ fn describe(error: &ClientError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_POLL, OutboxRetry, listed};
+    use super::{FLUSH_POLL, OutboxRetry, listed, own_paths};
     use acpilot_proto::terminal::{TerminalSize, TerminalSummary};
     use std::time::Duration;
 
@@ -2231,6 +2251,27 @@ mod tests {
             !retry.due(false, start + FLUSH_POLL + FLUSH_POLL),
             "an empty outbox is not asked again"
         );
+    }
+
+    #[test]
+    fn only_this_windows_buffer_counts_as_a_save() {
+        let entry = |path: &str, buffer: Option<&str>| acpilot_proto::file::OutboxEntry {
+            path: path.to_owned(),
+            buffer: buffer.map(ToOwned::to_owned),
+            base_etag: None,
+            text: String::new(),
+            revision: 1,
+            edits: 1,
+            state: acpilot_proto::file::OutboxState::Queued,
+        };
+        let summary = acpilot_proto::file::OutboxSummary {
+            entries: vec![
+                entry("mine.md", Some("tui-1")),
+                entry("theirs.md", Some("tui-2")),
+                entry("legacy.md", None),
+            ],
+        };
+        assert_eq!(own_paths(&summary, "tui-1"), ["mine.md"]);
     }
 
     #[test]

@@ -3807,6 +3807,23 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - The outbox is mirrored in daemon state so a second window can see that edits are queued, and the
     queue is reported as unsent when a daemon restart loses it. A reconnect is a replay of the
     missed sequence, then a flush, then connected.
+  - **Started 2026-12-09:** the daemon half is in. `POST /v1/files/outbox` parks a buffer with its
+    `base_etag`. `GET /v1/files/outbox` lets a second window see the queue. `POST /v1/files/outbox/flush`
+    compares each file against that base and writes only an unchanged one. `DELETE /v1/files/outbox`
+    discards. A later save of one buffer replaces the earlier text and keeps the first base, so three
+    saves land as one write. The queue is bounded at 64 buffers and 4 MiB, and it refuses an edit
+    rather than evicting one. It is kept in `<data>/outbox.json`, and a restart lists what it inherited
+    as `unsent`. Tests: six in `crates/acpilotd/tests/outbox.rs` cover the flush, the conflict, the
+    replace, the restart, the bound and a path that escapes.
+  - **Clients 2026-12-10:** the TUI and the web editor both hand a refused save to the outbox instead
+    of dropping it. The TUI writes with `queue_edit` when `PUT /v1/files` fails, and flushes the queue
+    on the first `GET /v1/hosts` answer that is `connected` after one that was not. The page queues
+    from `save()`'s failure path and flushes when the palette stream reopens. A conflict is carried to
+    the status line or the page's note by path, never smoothed over.
+  - **Open:** a conflict is still a sentence, not the inline diff the ticket asks for, and nothing
+    offers a merge against the file's `etag`. The reconnect does not replay the missed event sequence
+    before the flush. The desktop app has no editor, so it has nothing to queue.
+    The permission clause is untouched: that answer is already idempotent by id on its own route.
   - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
     the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather
     than replaying it silently; a permission answer is retried with the same id and applied once.
@@ -3848,12 +3865,33 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - One badge and three choices: Retry, Keep editing offline, Inspect logs. The TUI puts it in the
     status line, the desktop app in its chrome, the browser in the session header, and all three read
     the same state. A degraded host is never a modal and never a reload.
+  - **Started 2026-12-09:** the TUI badge is in. The window polls `/v1/hosts` on its session tick,
+    keeps the most serious state, and draws `degraded`, `disconnected` or `reconnecting` on the status
+    line beside the connection dot. A `connected` host draws nothing extra, because the dot says it.
+    The badge is a word, never a card, so it cannot take the keyboard from a buffer. `acpilot-client`
+    gained `hosts()`, which is the call the desktop app needs. Test:
+    `ui::tests::the_status_line_names_a_stalled_host_and_says_nothing_about_a_healthy_one`.
+  - **Clients 2026-12-10:** the other two surfaces draw it. The desktop window polls `follow_hosts`
+    every 3 s and draws `degraded`, `disconnected` or `reconnecting` in its header, and the page draws
+    the same word in its topbar. All three read `TransportState::worst`, which is now one function in
+    `acpilot-proto` rather than a ranking per client, so the three cannot disagree about which host is
+    the worst one.
+  - **Open:** `Retry`, `Keep editing offline` and `Inspect logs` have no home: every surface shows the
+    state and has no choice to offer. The page's badge is only as fresh as its load, because it is
+    read with the rest of the page rather than polled.
   - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
     no path in any client reloads a workspace because a transport stalled.
 - [ ] **P19-8 · Measurement and docs** (1d)
   - Record the numbers the thresholds rest on: time to detect a stall, typing latency during one,
     frames dropped under coalescing, and recovery time to `connected`. The note lives under
     `site/src/content/docs/developers/measurements/` and the design page cites it.
+  - **Started 2026-12-09:** `measurements/transport.md` holds the numbers from a named machine: a
+    2.5 ms handshake, a 1.6 ms round trip, a stall named at 20.000 s, and a host connected again
+    3.8 ms after it answers. `crates/acpilotd/tests/transport_measure.rs` is the instrument and
+    prints them.
+  - **Open:** the design note's 3 s and 45 s thresholds are not the shipped ones. The note now says
+    so, and cites the measurement, rather than implying the detector measures them. No operator page
+    says what the badge means yet.
   - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
     cite it; the operator page says what the badge means and which choice to take.
 

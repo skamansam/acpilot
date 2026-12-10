@@ -5,7 +5,9 @@
     activateProfile,
     agents as listAgents,
     createSession,
+    flushOutbox,
     health,
+    hosts as listHosts,
     readToken,
     sessions as listSessions,
     stats as readStats,
@@ -22,7 +24,9 @@
     type StatRow,
     type TerminalSummary,
     type Track,
+    type TransportState,
     type WorkspaceSummary,
+    worstTransport,
   } from './api';
   import { DEFAULT_PROFILE, parseRoute, routePath, scopeSessions, type Route } from './routes';
   import Editor from './Editor.svelte';
@@ -65,6 +69,14 @@
   function scopeRows(list: SessionSummary[]): SessionSummary[] {
     return scopeSessions(list, route.workspace, workspaceList);
   }
+  // The daemon's transport state, as one word in the topbar. It is the daemon's
+  // reading of its hosts rather than this tab's own timeout. The terminal and the
+  // desktop window read the same state, so all three say the same thing about the
+  // same host.
+  let transport = $state<TransportState | null>(null);
+  // What the last flush of a held buffer did. Held text is a promise, so the page
+  // says when the daemon kept it and when a conflict stopped it.
+  let queueNote = $state<string | null>(null);
   let integrations = $state<StatRow[]>([]);
   // Why the bar is empty when the daemon has nothing to say about it: a bar that
   // could not be read is not a roster of none, and an older daemon that never
@@ -167,9 +179,42 @@
   function followPalette(): void {
     paletteSource?.close();
     paletteSource = new EventSource('/app/palette/events');
+    // The stream reconnects on its own, and a connection that came back is the
+    // moment the daemon can write a held buffer. An empty outbox answers with no
+    // work, so the first open costs one request and says nothing.
+    paletteSource.addEventListener('open', () => void flushQueued());
     paletteSource.addEventListener('palette', (event) => {
       applyPalette(event as MessageEvent<string>);
     });
+  }
+
+  /**
+   * Write the buffers the daemon holds for this profile.
+   *
+   * A conflict is the answer that matters. The daemon did not write the buffer, so
+   * a person has to decide which text wins. The note names the path rather than
+   * repeating a status code.
+   */
+  async function flushQueued(): Promise<void> {
+    if (!token) {
+      return;
+    }
+    try {
+      const answer = await flushOutbox(token);
+      const conflicts = answer.conflicts.map((conflict) => conflict.path);
+      if (conflicts.length) {
+        queueNote = `${conflicts.join(', ')} changed on disk; the held buffer was not written.`;
+      } else if (answer.written.length) {
+        const paths = answer.written.map((file) => file.path).join(', ');
+        queueNote = `Wrote the held buffer: ${paths}.`;
+        void load();
+      } else {
+        queueNote = null;
+      }
+    } catch {
+      // A flush that could not be made is the next reconnect's work. The editor's
+      // own note already says where the buffer went.
+    }
   }
 
   async function load(): Promise<void> {
@@ -183,7 +228,8 @@
     loading = true;
     error = null;
     try {
-      const [status, sessions, bar, terminals, agents, profiles, workspaces] = await Promise.all([
+      const [status, sessions, bar, terminals, agents, profiles, workspaces, hostRows] =
+        await Promise.all([
         health(token, current.signal),
         listSessions(token, current.signal),
         // The bar is the one part of the page a daemon older than this build may
@@ -204,8 +250,12 @@
         // The workspaces the picker offers. The daemon's own is in health even
         // when this route is absent, so the address still has a workspace.
         listWorkspaces(token, current.signal).catch(() => null),
+        // The badge's rows. A daemon older than this build costs the badge, not the
+        // page, and `null` is drawn as no badge rather than as healthy.
+        listHosts(token, current.signal).catch(() => null),
       ]);
       healthInfo = status;
+      transport = hostRows ? worstTransport(hostRows) : null;
       allRows = sessions;
       profileList = profiles ?? [];
       workspaceList = workspaces ?? [];
@@ -290,6 +340,7 @@
       agentsNote = null;
       chosenAgent = '';
       openPane = null;
+      transport = null;
       if (cause instanceof ApiError) {
         error = cause.message;
         // A rejected token is not going to start working; forget it so the form
@@ -455,7 +506,7 @@
       return;
     }
     // The header is how every request names a profile, so the change re-reads the
-    // page's data rather than filtering rows fetched for the old identity.
+    // page's data. Filtering rows it listed for the old identity would be wrong.
     navigate({ profile: value, ...(route.workspace ? { workspace: route.workspace } : {}) });
     followPalette();
     void load();
@@ -532,6 +583,11 @@
         {/if}
       </select>
     </div>
+    {#if transport && transport !== 'connected'}
+      <span class="transport" data-state={transport} role="status">
+        {transport === 'reconciling' ? 'reconnecting' : transport}
+      </span>
+    {/if}
     <span class="version">Version {version}</span>
   </header>
 
@@ -544,6 +600,9 @@
       </p>
       {#if profileError}
         <p class="error" role="alert">{profileError}</p>
+      {/if}
+      {#if queueNote}
+        <p class="note" role="status">{queueNote}</p>
       {/if}
 
       <dl class="facts">

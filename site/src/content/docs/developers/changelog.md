@@ -11,6 +11,15 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-09
+
+- **Added** `measurements/transport.md`: the stall detection and recovery numbers,
+  measured on 2026-12-09, and what they do not support.
+- **Changed** `architecture/resilient-transport.md` to name that measurement and to
+  say that the shipped detector uses the call budget, not a 3 s pong.
+- **Recorded** the edit outbox (P19-3), the TUI transport badge (P19-7, one of three
+  surfaces) and the measurement (P19-8) in `TODO.md`.
+
 ## 2026-12-08
 
 - **Added** `architecture/`, five concepts, and a section in the root index that

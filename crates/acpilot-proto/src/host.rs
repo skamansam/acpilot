@@ -55,6 +55,23 @@ pub enum TransportState {
     Reconciling,
 }
 
+impl TransportState {
+    /// The state a set of hosts adds up to: the worst one.
+    ///
+    /// One badge stands for the daemon, and a healthy local host does not cancel a
+    /// stalled remote one. `None` when the daemon has no host state yet, which is
+    /// not the same as every host connected.
+    #[must_use]
+    pub fn worst(states: impl IntoIterator<Item = Self>) -> Option<Self> {
+        states.into_iter().max_by_key(|state| match state {
+            Self::Connected => 0,
+            Self::Reconciling => 1,
+            Self::Degraded => 2,
+            Self::Disconnected => 3,
+        })
+    }
+}
+
 /// The body of `POST /v1/hosts`.
 ///
 /// The kind decides what `address` means: `user@machine` or `machine` for `ssh`,
@@ -86,4 +103,35 @@ pub struct HostSummary {
     /// Negotiated capabilities, absent until the host has been reached once.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<HostCapabilities>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TransportState;
+
+    #[test]
+    fn the_worst_host_is_the_one_the_badge_reports() {
+        assert_eq!(
+            TransportState::worst(std::iter::empty()),
+            None,
+            "no host observed is not every host being connected"
+        );
+        assert_eq!(
+            TransportState::worst([TransportState::Connected, TransportState::Connected]),
+            Some(TransportState::Connected)
+        );
+        assert_eq!(
+            TransportState::worst([
+                TransportState::Connected,
+                TransportState::Reconciling,
+                TransportState::Degraded,
+            ]),
+            Some(TransportState::Degraded),
+            "a healthy host does not cancel a stalled one"
+        );
+        assert_eq!(
+            TransportState::worst([TransportState::Degraded, TransportState::Disconnected]),
+            Some(TransportState::Disconnected)
+        );
+    }
 }

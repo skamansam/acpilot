@@ -92,6 +92,18 @@ export type LineMark = components['schemas']['LineMark'];
 /** One row of `GET /v1/workspaces`: a directory this daemon may serve. */
 export type WorkspaceSummary = components['schemas']['WorkspaceSummary'];
 
+/** One row of `GET /v1/hosts`: a machine this daemon can reach. */
+export type HostSummary = components['schemas']['HostSummary'];
+
+/** What the daemon last observed of a host's transport. */
+export type TransportState = components['schemas']['TransportState'];
+
+/** One buffer the daemon is holding, as `POST /v1/files/outbox` answers it. */
+export type OutboxEntry = components['schemas']['OutboxEntry'];
+
+/** What a flush wrote, what it refused, and what is still held. */
+export type OutboxFlush = components['schemas']['OutboxFlush'];
+
 /** What happened to a path on one side of the index. */
 export type GitChangeKind = components['schemas']['GitChangeKind'];
 
@@ -326,6 +338,44 @@ export function workspaces(token: string, signal?: AbortSignal): Promise<Workspa
   return get<WorkspaceSummary[]>('/v1/workspaces', token, signal);
 }
 
+/**
+ * `GET /v1/hosts` — the rows the transport badge is drawn from.
+ *
+ * Off the document, like `/v1/workspaces`: the route exists but the daemon
+ * registers no `utoipa` path for it, so the generated client cannot know it. An
+ * older daemon answers 404, which costs the badge and not the page.
+ */
+export function hosts(token: string, signal?: AbortSignal): Promise<HostSummary[]> {
+  return get<HostSummary[]>('/v1/hosts', token, signal);
+}
+
+/**
+ * The one state a badge stands for: the worst host's.
+ *
+ * The page does not decide this from its own timeout. A page, a terminal and a
+ * desktop window that each measured separately would disagree about the same host,
+ * and they would disagree exactly when somebody needs them to agree (P19-7).
+ * `null` means the daemon reported no host state, which is not "connected".
+ */
+export function worstTransport(rows: HostSummary[]): TransportState | null {
+  const rank: Record<TransportState, number> = {
+    connected: 0,
+    reconciling: 1,
+    degraded: 2,
+    disconnected: 3,
+  };
+  let worst: TransportState | null = null;
+  for (const row of rows) {
+    if (!row.transport) {
+      continue;
+    }
+    if (worst === null || rank[row.transport] > rank[worst]) {
+      worst = row.transport;
+    }
+  }
+  return worst;
+}
+
 /** `GET /v1/profiles` — every profile this daemon serves, the active one marked. */
 export async function profiles(token: string, signal?: AbortSignal): Promise<ProfileSummary[]> {
   return answered(await client.GET('/v1/profiles', { headers: auth(token), signal }));
@@ -535,6 +585,42 @@ export async function writeFile(
   return answered(
     await client.PUT('/v1/files', {
       body: { path, text, if_match: ifMatch },
+      headers: auth(token),
+    }),
+  );
+}
+
+/**
+ * `POST /v1/files/outbox` — hold a save the page could not make.
+ *
+ * The daemon keeps the buffer, so a refused or unreachable save does not lose the
+ * text. `base_etag` is the version the client read the buffer at, and the flush
+ * compares the file against it before it writes anything.
+ */
+export async function queueEdit(
+  path: string,
+  text: string,
+  baseEtag: string | null,
+  token: string,
+): Promise<OutboxEntry> {
+  return answered(
+    await client.POST('/v1/files/outbox', {
+      body: { path, text, base_etag: baseEtag ?? undefined },
+      headers: auth(token),
+    }),
+  );
+}
+
+/**
+ * `POST /v1/files/outbox/flush` — write the buffers the daemon holds.
+ *
+ * Called when the page's connection is back. A buffer whose file moved is a
+ * conflict rather than a write, so the answer names what nobody wrote.
+ */
+export async function flushOutbox(token: string): Promise<OutboxFlush> {
+  return answered(
+    await client.POST('/v1/files/outbox/flush', {
+      body: {},
       headers: auth(token),
     }),
   );

@@ -1,0 +1,282 @@
+//! The edit outbox: a save the daemon holds when the file cannot be written now.
+//!
+//! These run through the router, as `http.rs` does, because the contract is what a
+//! client reads: queue, see, flush, conflict, restart. The queue holds text a person
+//! typed, so every test here is about which of those keeps it.
+
+use std::path::Path;
+
+use acpilotd::{AppState, router_with};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+async fn call(
+    state: &AppState,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+    let response = router_with(state.clone())
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(body)
+                .expect("request"),
+        )
+        .await
+        .expect("router is infallible");
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+/// A daemon over `workspace`, holding its queue in `outbox`.
+fn state(workspace: &Path, outbox: &Path) -> AppState {
+    acpilotd::state_for(None, workspace)
+        .expect("state")
+        .with_outbox(outbox.to_path_buf())
+}
+
+/// The `etag` a client would have opened the buffer from.
+async fn etag_of(state: &AppState, path: &str) -> String {
+    let (status, file) = call(state, "GET", &format!("/v1/files?path={path}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    file["etag"].as_str().expect("an etag").to_owned()
+}
+
+#[tokio::test]
+async fn a_queued_edit_flushes_when_the_file_never_moved() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(workspace.path().join("notes.md"), "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    let (status, entry) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({ "path": "notes.md", "text": "two\n", "base_etag": base })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    assert_eq!(entry["state"], "queued");
+    assert_eq!(entry["revision"], 1);
+
+    // The mirror the design asks for: a second window reads the daemon's queue.
+    let (status, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["entries"][0]["path"], "notes.md");
+    assert_eq!(list["entries"][0]["text"], "two\n");
+
+    let (status, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{flush}");
+    assert_eq!(flush["written"].as_array().expect("written").len(), 1);
+    assert_eq!(flush["conflicts"].as_array().expect("conflicts").len(), 0);
+    assert_eq!(flush["remaining"].as_array().expect("remaining").len(), 0);
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("notes.md")).expect("read"),
+        "two\n",
+        "the flush wrote the buffer"
+    );
+}
+
+#[tokio::test]
+async fn an_external_edit_becomes_a_conflict_and_the_disk_wins() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    let file = workspace.path().join("notes.md");
+    std::fs::write(&file, "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({ "path": "notes.md", "text": "mine\n", "base_etag": base })),
+    )
+    .await;
+    // Somebody else saved while the buffer waited.
+    std::fs::write(&file, "theirs\n").expect("external");
+
+    let (status, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{flush}");
+    let conflicts = flush["conflicts"].as_array().expect("conflicts");
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["text"], "theirs\n", "the diff's disk side");
+    assert_eq!(conflicts[0]["queued"], "mine\n", "and the buffer's side");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "theirs\n",
+        "a conflict never overwrites the disk"
+    );
+
+    // The entry stays a conflict, and a second flush does not touch it.
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(list["entries"][0]["state"], "conflict");
+    let (_, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(flush["written"].as_array().expect("written").len(), 0);
+    assert_eq!(flush["conflicts"].as_array().expect("conflicts").len(), 0);
+
+    // Discarding it is the only thing that throws the text away.
+    let (status, _) = call(&state, "DELETE", "/v1/files/outbox?path=notes.md", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(list["entries"].as_array().expect("entries").len(), 0);
+}
+
+#[tokio::test]
+async fn a_second_save_of_one_buffer_replaces_the_first() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    std::fs::write(workspace.path().join("notes.md"), "one\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    for text in ["two\n", "three\n"] {
+        let (status, _) = call(
+            &state,
+            "POST",
+            "/v1/files/outbox",
+            Some(serde_json::json!({
+                "path": "notes.md",
+                "text": text,
+                "base_etag": base,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 1, "one buffer is one entry");
+    assert_eq!(entries[0]["text"], "three\n", "the newest text wins");
+    assert_eq!(entries[0]["revision"], 2);
+    assert_eq!(entries[0]["edits"], 2);
+}
+
+#[tokio::test]
+async fn a_daemon_that_restarts_reports_the_queue_as_unsent() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    {
+        let first = state(workspace.path(), queue.path());
+        let (status, entry) = call(
+            &first,
+            "POST",
+            "/v1/files/outbox",
+            // No base: the buffer is a file that does not exist yet.
+            Some(serde_json::json!({ "path": "draft.md", "text": "typed\n" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{entry}");
+    }
+
+    let second = state(workspace.path(), queue.path());
+    let (status, list) = call(&second, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = list["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 1, "the queue survived the restart");
+    assert_eq!(
+        entries[0]["state"], "unsent",
+        "a queue nobody flushed is unsent, not silent"
+    );
+    assert_eq!(entries[0]["text"], "typed\n");
+
+    // And it is still a write somebody can make, not a replay on startup.
+    assert!(!workspace.path().join("draft.md").exists());
+    let (_, flush) = call(
+        &second,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(flush["written"].as_array().expect("written").len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("draft.md")).expect("read"),
+        "typed\n"
+    );
+}
+
+#[tokio::test]
+async fn the_queue_refuses_an_edit_it_cannot_hold() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    let state = state(workspace.path(), queue.path());
+
+    for index in 0..acpilotd::files::MAX_QUEUED_FILES {
+        let (status, answer) = call(
+            &state,
+            "POST",
+            "/v1/files/outbox",
+            Some(serde_json::json!({
+                "path": format!("buffer-{index}.md"),
+                "text": "x",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+    let (status, answer) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({ "path": "one-too-many.md", "text": "x" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a full outbox refuses rather than evicting somebody's buffer: {answer}"
+    );
+}
+
+#[tokio::test]
+async fn a_path_that_leaves_the_workspace_is_refused_before_it_is_queued() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    let state = state(workspace.path(), queue.path());
+
+    let (status, answer) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({ "path": "../outside.md", "text": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    let (_, list) = call(&state, "GET", "/v1/files/outbox", None).await;
+    assert_eq!(list["entries"].as_array().expect("entries").len(), 0);
+}

@@ -1214,7 +1214,9 @@ mod tests {
             &script,
             r#"reads=0
 while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%\}*}
   case "$line" in
     *'"method":"hello"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping","fs.read"]}}\n' "$id" ;;
@@ -1222,7 +1224,10 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"pong":true}}\n' "$id" ;;
     *'"method":"fs.read"'*)
       reads=$((reads + 1))
-      if [ "$reads" -eq 1 ]; then sleep 0.6; fi
+      # The first read is never answered. The loop stays free, so `ping` still is:
+      # a host that is saturated by one request, not a shell that slept through the
+      # probe. A sleeping stand-in made the probe fail and measured the sleep.
+      if [ "$reads" -eq 1 ]; then continue; fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"ok":true}}\n' "$id" ;;
     *)
       printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
@@ -1250,7 +1255,9 @@ done
         std::fs::write(
             &dying,
             r#"while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%\}*}
   case "$line" in
     *'"method":"hello"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping","fs.read"]}}\n' "$id" ;;
@@ -1266,9 +1273,11 @@ done
             .probe_with("dead", "sh", &dying_args)
             .expect("the second stand-in shakes hands");
 
-        // Short enough to keep the test quick, and longer than a shell loop needs to
-        // answer on a machine that is not idle.
-        connections.prefer_timeout(Some(Duration::from_millis(300)));
+        // Longer than any shell loop needs to answer, even with twenty-four test threads
+        // sharing the machine, and far shorter than the stand-in's four-second stall. A
+        // shorter budget measured the CI runner's load rather than the helper's state,
+        // and failed once in a full-suite run for that reason.
+        connections.prefer_timeout(Some(Duration::from_millis(1_500)));
 
         let first = connections.request_with("stall", "sh", &args, "fs.read", json!({}));
         assert!(first.is_err(), "a silent helper answered a call");

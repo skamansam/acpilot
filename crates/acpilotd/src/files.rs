@@ -25,6 +25,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use acpilot_core::AcpilotError;
@@ -34,7 +35,8 @@ use acpilot_proto::ErrorBody;
 use acpilot_proto::file::{
     Diagnostic, DiagnosticSeverity, DiagnosticsRequest, FileChange, FileContent, FileDiagnostics,
     FileEntry, FileFormat, FileFormatRequest, FileRenameRequest, FileWriteRequest, GrepMatch,
-    LineChange, LineMark, Reference, ReferencesRequest,
+    LineChange, LineMark, OutboxConflict, OutboxEditRequest, OutboxEntry, OutboxFlush,
+    OutboxFlushRequest, OutboxQuery, OutboxState, OutboxSummary, Reference, ReferencesRequest,
 };
 use axum::Json;
 use axum::Router;
@@ -43,7 +45,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use ignore::WalkBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::openapi::path::{HttpMethod, Operation};
 
@@ -1607,10 +1609,10 @@ fn rename_local(root: &Path, requested: &str, to: &str) -> Result<Json<FileConte
 
 /// [`rename`], through a host this daemon reaches with its helper.
 ///
-/// The helper moves the entry on the host; this daemon then reads it back, because
-/// the answer to the route is a `FileContent` and only the host can say what the
-/// moved file now holds. Both paths are workspace-relative and validated here, so
-/// the move is composed from the same root as every other file route.
+/// The helper moves the entry on the host. This daemon then reads it back, because
+/// the answer to the route is a `FileContent`. Only the host can say what the moved
+/// file now holds. Both paths are workspace-relative and checked here, so the move
+/// starts from the same root as every other file route.
 async fn rename_remote(
     state: &AppState,
     host: &acpilot_proto::host::HostSummary,
@@ -2633,6 +2635,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/v1/files/diagnostics", post(diagnostics))
         .route("/v1/files/format", post(format))
+        .route("/v1/files/outbox", get(queued).post(queue).delete(discard))
+        .route("/v1/files/outbox/flush", post(flush))
 }
 
 #[allow(dead_code)]
@@ -2825,6 +2829,579 @@ fn write_doc() {}
 )]
 fn rename_doc() {}
 
+// The edit outbox
+// ---------------
+//
+// A save that cannot reach the file is not a save that did not happen. The buffer
+// holds text the person typed. A client that drops it because a transport stalled
+// loses the one thing this API exists to keep. So the daemon holds it. The editor
+// queues the buffer here instead of failing, and a second window can see the
+// queue. The flush compares the file against the version the client read the
+// buffer at, at the one place that can write it.
+//
+// Nothing here is on a keystroke path. A client queues a save it could not make,
+// not every character. A later save of the same buffer replaces the earlier one,
+// because the newest text of a whole file *is* the edit.
+
+/// The most buffers a daemon holds at once.
+///
+/// A person has a few files open when a host stalls, not sixty-four. A client that
+/// queued more than this is a second copy of the workspace, and refusing the extra
+/// edit names the problem. Evicting somebody's typing to make room would be the
+/// loss this route prevents.
+pub const MAX_QUEUED_FILES: usize = 64;
+
+/// The most bytes the outbox holds across every buffer.
+///
+/// Four mebibytes is sixty-four files of sixty kilobytes. A queue larger than that
+/// is a stalled session somebody should look at. It is not memory this daemon
+/// should spend on the chance that they come back.
+pub const MAX_QUEUED_BYTES: usize = 4 * 1024 * 1024;
+
+/// The file that holds the queue, inside the directory this outbox lives in.
+const OUTBOX_FILE: &str = "outbox.json";
+
+/// One buffer the daemon holds until its file can be written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Queued {
+    workspace: Option<String>,
+    path: String,
+    base_etag: Option<String>,
+    text: String,
+    revision: u64,
+    edits: u32,
+    state: OutboxState,
+}
+
+impl Queued {
+    fn entry(&self) -> OutboxEntry {
+        OutboxEntry {
+            path: self.path.clone(),
+            base_etag: self.base_etag.clone(),
+            text: self.text.clone(),
+            revision: self.revision,
+            edits: self.edits,
+            state: self.state,
+        }
+    }
+}
+
+/// The on-disk shape of one queued buffer.
+///
+/// The state is not saved. An entry a daemon reads back comes from a process that
+/// never flushed it, and `unsent` names that fact.
+#[derive(Debug, Serialize, Deserialize)]
+struct Stored {
+    workspace: Option<String>,
+    path: String,
+    base_etag: Option<String>,
+    text: String,
+    revision: u64,
+    edits: u32,
+}
+
+/// What a flush did with one queued buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// The write landed and the buffer is gone.
+    Written,
+    /// The file moved. The buffer stays for a person to look at.
+    Conflict,
+}
+
+/// The buffers a client could not write.
+///
+/// The daemon holds them rather than the editor, for two reasons. A second window
+/// can see the queue. The daemon is also the one process that can compare a file
+/// against the `base_etag` the client read the buffer at, and then write it.
+#[derive(Debug, Default)]
+pub struct Outbox {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    entries: Vec<Queued>,
+    /// Where the queue lives, when a directory holds it. `None` is a daemon with no
+    /// data directory, and a test: the queue lives as long as this process.
+    dir: Option<PathBuf>,
+}
+
+impl Outbox {
+    /// An outbox that lives as long as this process.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An outbox that survives a restart, kept in `dir`.
+    ///
+    /// A buffer queued to a daemon that then stopped is still a person's unsaved
+    /// work, and `unsent` is the honest name for it. Replaying it silently would be
+    /// a write nobody asked for after a restart.
+    #[must_use]
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        let dir = dir.into();
+        let mut inner = Inner {
+            entries: Vec::new(),
+            dir: Some(dir.clone()),
+        };
+        match std::fs::read_to_string(dir.join(OUTBOX_FILE)) {
+            Ok(text) => match serde_json::from_str::<Vec<Stored>>(&text) {
+                Ok(stored) => {
+                    inner.entries = stored
+                        .into_iter()
+                        .map(|stored| Queued {
+                            workspace: stored.workspace,
+                            path: stored.path,
+                            base_etag: stored.base_etag,
+                            text: stored.text,
+                            revision: stored.revision,
+                            edits: stored.edits,
+                            state: OutboxState::Unsent,
+                        })
+                        .collect();
+                }
+                Err(error) => tracing::warn!(%error, "the queued edits could not be read"),
+            },
+            // No file is no queue, which is the ordinary state of a daemon.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(%error, "the queued edits could not be read"),
+        }
+        Self {
+            inner: Mutex::new(inner),
+        }
+    }
+
+    /// Hold a save until its file can be written.
+    ///
+    /// A later save of the same buffer replaces the earlier one, because the newest
+    /// text of a whole file is the edit. The entry keeps the first `base_etag`,
+    /// because the person typed every keystroke on top of that version.
+    ///
+    /// # Errors
+    ///
+    /// A path that escapes the workspace (`400`), and a queue at its limit (`409`).
+    pub fn enqueue(&self, request: OutboxEditRequest) -> Result<OutboxEntry, ApiError> {
+        let relative = relative_path(request.path.trim())?;
+        let path = relative.to_string_lossy().replace('\\', "/");
+        if path.is_empty() {
+            return Err(ApiError::new(AcpilotError::invalid(
+                "a queued edit names a file",
+            )));
+        }
+        if request.text.len() as u64 > MAX_FILE_BYTES {
+            return Err(too_large(&path, request.text.len() as u64));
+        }
+        let workspace = request.workspace.filter(|id| !id.is_empty());
+        let mut inner = self.lock();
+        let found = inner
+            .entries
+            .iter()
+            .position(|entry| entry.workspace == workspace && entry.path == path);
+        let others: usize = inner
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != found)
+            .map(|(_, entry)| entry.text.len())
+            .sum();
+        if found.is_none() && inner.entries.len() == MAX_QUEUED_FILES {
+            return Err(ApiError::new(AcpilotError::conflict(format!(
+                "the outbox holds {MAX_QUEUED_FILES} buffers already; flush or discard one"
+            ))));
+        }
+        if others + request.text.len() > MAX_QUEUED_BYTES {
+            return Err(ApiError::new(AcpilotError::conflict(
+                "the outbox is at its byte limit; flush or discard a buffer",
+            )));
+        }
+        let entry = match found {
+            Some(index) => {
+                let entry = &mut inner.entries[index];
+                let was = entry.state;
+                entry.text = request.text;
+                entry.revision = entry.revision.saturating_add(1);
+                entry.edits = entry.edits.saturating_add(1);
+                match (&request.base_etag, &entry.base_etag) {
+                    (Some(base), stored) if stored.as_deref() != Some(base.as_str()) => {
+                        // The buffer names a version this queue never saw. That is a
+                        // conflict for a person to read. The one exception is a merge,
+                        // which is the only time the queue takes a new base.
+                        if was == OutboxState::Conflict {
+                            entry.base_etag = Some(base.clone());
+                            entry.state = OutboxState::Queued;
+                        } else {
+                            entry.state = OutboxState::Conflict;
+                        }
+                    }
+                    _ => entry.state = OutboxState::Queued,
+                }
+                entry.entry()
+            }
+            None => {
+                let entry = Queued {
+                    workspace,
+                    path,
+                    base_etag: request.base_etag,
+                    text: request.text,
+                    revision: 1,
+                    edits: 1,
+                    state: OutboxState::Queued,
+                };
+                let answer = entry.entry();
+                inner.entries.push(entry);
+                answer
+            }
+        };
+        inner.persist();
+        Ok(entry)
+    }
+
+    /// Every buffer held for `workspace`, oldest first.
+    #[must_use]
+    pub fn list(&self, workspace: Option<&str>) -> Vec<OutboxEntry> {
+        self.lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.workspace.as_deref() == workspace)
+            .map(Queued::entry)
+            .collect()
+    }
+
+    /// The entries a flush should attempt, copied out so the lock is not held
+    /// across a write.
+    pub(crate) fn due(&self, workspace: Option<&str>, path: Option<&str>) -> Vec<Queued> {
+        self.lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.workspace.as_deref() == workspace)
+            .filter(|entry| path.is_none_or(|path| entry.path == path))
+            .filter(|entry| entry.state != OutboxState::Conflict)
+            .cloned()
+            .collect()
+    }
+
+    /// Record what a flush did with one buffer.
+    pub(crate) fn settle(&self, workspace: Option<&str>, path: &str, outcome: Settled) {
+        let mut inner = self.lock();
+        let Some(index) = inner
+            .entries
+            .iter()
+            .position(|entry| entry.workspace.as_deref() == workspace && entry.path == path)
+        else {
+            return;
+        };
+        match outcome {
+            Settled::Written => {
+                inner.entries.remove(index);
+            }
+            Settled::Conflict => inner.entries[index].state = OutboxState::Conflict,
+        }
+        inner.persist();
+    }
+
+    /// Drop one buffer. With no path, drop every buffer for a workspace.
+    ///
+    /// Returns the number of dropped buffers. This is the discard choice a client
+    /// offers beside a conflict, and the only path that throws a person's text away.
+    pub fn discard(&self, workspace: Option<&str>, path: Option<&str>) -> usize {
+        let mut inner = self.lock();
+        let before = inner.entries.len();
+        inner.entries.retain(|entry| {
+            let mine = entry.workspace.as_deref() == workspace
+                && path.is_none_or(|path| entry.path == path);
+            !mine
+        });
+        let removed = before - inner.entries.len();
+        if removed > 0 {
+            inner.persist();
+        }
+        removed
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Inner {
+    /// Write the queue where a restart can read it.
+    ///
+    /// Best effort, and a log line when it fails. A queue that cannot be saved is a
+    /// weaker promise about a restart. It is not a reason to refuse the edit now.
+    fn persist(&self) {
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let stored: Vec<Stored> = self
+            .entries
+            .iter()
+            .map(|entry| Stored {
+                workspace: entry.workspace.clone(),
+                path: entry.path.clone(),
+                base_etag: entry.base_etag.clone(),
+                text: entry.text.clone(),
+                revision: entry.revision,
+                edits: entry.edits,
+            })
+            .collect();
+        let Ok(text) = serde_json::to_string(&stored) else {
+            tracing::warn!("the queued edits could not be written");
+            return;
+        };
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            tracing::warn!(%error, "the outbox directory could not be made");
+            return;
+        }
+        // Written beside the queue and renamed over it: a crash mid-write leaves the
+        // previous queue, not half a JSON document.
+        let temporary = dir.join(format!("{OUTBOX_FILE}.tmp"));
+        if let Err(error) = std::fs::write(&temporary, text) {
+            tracing::warn!(%error, "the queued edits could not be written");
+            return;
+        }
+        if let Err(error) = std::fs::rename(&temporary, dir.join(OUTBOX_FILE)) {
+            tracing::warn!(%error, "the queued edits could not be replaced");
+        }
+    }
+}
+
+/// `POST /v1/files/outbox` — hold a save the caller could not make.
+async fn queue(
+    State(state): State<AppState>,
+    body: Result<Json<OutboxEditRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<(StatusCode, Json<OutboxEntry>), ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not a queued edit: {rejection}"
+        )))
+    })?;
+    // The daemon checks the workspace now rather than at the flush. A buffer queued
+    // for a workspace this daemon does not serve is a client editing something else.
+    let _ = source(&state, request.workspace.as_deref())?;
+    Ok((StatusCode::CREATED, Json(state.outbox().enqueue(request)?)))
+}
+
+/// `GET /v1/files/outbox` — what the daemon is holding.
+///
+/// The second window's answer. One client's queued buffer is visible to another.
+/// That is what keeps two windows of one file from disagreeing about whether an
+/// edit reached the disk.
+async fn queued(
+    State(state): State<AppState>,
+    Query(query): Query<OutboxQuery>,
+) -> Json<OutboxSummary> {
+    let workspace = query.workspace.as_deref().filter(|id| !id.is_empty());
+    Json(OutboxSummary {
+        entries: state.outbox().list(workspace),
+    })
+}
+
+/// `DELETE /v1/files/outbox` — throw a queued buffer away.
+///
+async fn discard(
+    State(state): State<AppState>,
+    Query(query): Query<OutboxQuery>,
+) -> Result<StatusCode, ApiError> {
+    let workspace = query.workspace.as_deref().filter(|id| !id.is_empty());
+    let path = query.path.as_deref().filter(|path| !path.is_empty());
+    let removed = state.outbox().discard(workspace, path);
+    if removed == 0 {
+        return Err(ApiError::new(AcpilotError::not_found(
+            "a queued edit for that path",
+        )));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/files/outbox/flush` — write what the daemon holds.
+///
+/// The flush compares each buffer against the file it belongs to. An unchanged file
+/// takes the queued text in one write, with the buffer's `base_etag` as `if_match`.
+/// A change that lands between the read and the write is still refused. A file that
+/// moved becomes a conflict: both texts travel and the disk stays as it is.
+///
+/// A transport failure leaves the buffer queued and writes a log line. The answer
+/// says what the flush wrote and what it still holds. The next flush is the retry.
+async fn flush(
+    State(state): State<AppState>,
+    body: Result<Json<OutboxFlushRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<OutboxFlush>, ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not an outbox flush: {rejection}"
+        )))
+    })?;
+    let source = source(&state, request.workspace.as_deref())?;
+    let workspace = request.workspace.as_deref().filter(|id| !id.is_empty());
+    let path = request.path.as_deref().filter(|path| !path.is_empty());
+    let mut written = Vec::new();
+    let mut conflicts = Vec::new();
+    for queued in state.outbox().due(workspace, path) {
+        let current = current(&state, &source, &queued.path).await?;
+        if current.as_ref().map(|content| content.etag.clone()) != queued.base_etag {
+            let Some(current) = current else {
+                // Both sides are absent, which the comparison above would have called
+                // equal. Another writer is racing this flush, and a retry is the entry's.
+                continue;
+            };
+            state
+                .outbox()
+                .settle(workspace, &queued.path, Settled::Conflict);
+            conflicts.push(OutboxConflict {
+                path: queued.path.clone(),
+                base_etag: queued.base_etag.clone(),
+                etag: current.etag,
+                text: current.text,
+                queued: queued.text,
+            });
+            continue;
+        }
+        let write = FileWriteRequest {
+            workspace: queued.workspace.clone(),
+            path: queued.path.clone(),
+            text: queued.text.clone(),
+            if_match: queued.base_etag.clone(),
+        };
+        let answer = match &source {
+            Source::Local(root) => write_local(root.clone(), write),
+            Source::Remote { host, root } => write_remote(&state, host, root, write).await,
+        };
+        match answer {
+            Ok(Json(content)) => {
+                state
+                    .outbox()
+                    .settle(workspace, &queued.path, Settled::Written);
+                written.push(content);
+            }
+            // The buffer is still unsent, and the entry stays where it is. A `409`
+            // here lost a race since the read above, and the next flush reads again.
+            Err(error) => {
+                tracing::warn!(?error, path = %queued.path, "a queued edit could not be written")
+            }
+        }
+    }
+    Ok(Json(OutboxFlush {
+        written,
+        conflicts,
+        remaining: state.outbox().list(workspace),
+    }))
+}
+
+/// The file a queued buffer belongs to, as it is now, or `None` when it is gone.
+///
+/// The read a flush compares against. A missing file is not an error. A buffer
+/// queued for a file that does not exist yet flushes as a create, which is what
+/// `base_etag: None` already means.
+async fn current(
+    state: &AppState,
+    source: &Source,
+    path: &str,
+) -> Result<Option<FileContent>, ApiError> {
+    let relative = relative_path(path)?;
+    match source {
+        Source::Local(root) => {
+            let absolute = root.join(&relative);
+            match std::fs::metadata(&absolute) {
+                Ok(metadata) if metadata.is_dir() => {
+                    return Err(ApiError::new(AcpilotError::conflict(format!(
+                        "{path} is a directory; a queued edit names a file"
+                    ))));
+                }
+                Ok(_) => {}
+                Err(_) => return Ok(None),
+            }
+            let query = FileQuery {
+                workspace: None,
+                path: Some(path.to_owned()),
+                include_ignored: None,
+            };
+            read_local(root, &query).map(|Json(content)| Some(content))
+        }
+        // The helper has no `stat`, so the file's own text is the question. A
+        // refused read means the file is not there. The token is this daemon's hash
+        // of the text, the same one `write_remote` compares against.
+        Source::Remote { host, root } => {
+            let Some(text) = remote_text(state, host, root, &relative).await? else {
+                return Ok(None);
+            };
+            Ok(Some(FileContent {
+                path: path.to_owned(),
+                etag: etag_of(text.as_bytes()),
+                text,
+                marks: Vec::new(),
+            }))
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    get,
+    path = "/v1/files/outbox",
+    tag = "files",
+    summary = "Buffers the daemon is holding",
+    params(
+        ("workspace" = Option<String>, Query, description = "Workspace id; empty or absent means the one this daemon serves"),
+        ("path" = Option<String>, Query, description = "One path, when the caller means one buffer")
+    ),
+    responses(
+        (status = 200, description = "Every held buffer, oldest first", body = OutboxSummary)
+    )
+)]
+fn queued_doc() {}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/files/outbox",
+    tag = "files",
+    summary = "Hold a save that could not be written",
+    request_body = OutboxEditRequest,
+    responses(
+        (status = 201, description = "The buffer, queued", body = OutboxEntry),
+        (status = 400, description = "A path that escapes, or text over the cap", body = ErrorBody),
+        (status = 404, description = "No such workspace", body = ErrorBody),
+        (status = 409, description = "The outbox is full, or the buffer's base moved", body = ErrorBody)
+    )
+)]
+fn queue_doc() {}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    delete,
+    path = "/v1/files/outbox",
+    tag = "files",
+    summary = "Throw a held buffer away",
+    params(
+        ("workspace" = Option<String>, Query, description = "Workspace id; empty or absent means the one this daemon serves"),
+        ("path" = Option<String>, Query, description = "One path; absent discards every buffer for the workspace")
+    ),
+    responses(
+        (status = 204, description = "The buffer is gone"),
+        (status = 404, description = "Nothing was held for that path", body = ErrorBody)
+    )
+)]
+fn discard_doc() {}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/files/outbox/flush",
+    tag = "files",
+    summary = "Write the buffers the daemon holds",
+    request_body = OutboxFlushRequest,
+    responses(
+        (status = 200, description = "What was written, what conflicted, and what is still held", body = OutboxFlush),
+        (status = 400, description = "The body is not a flush, or a queued path escapes", body = ErrorBody),
+        (status = 409, description = "No workspace, or a queued path names a directory", body = ErrorBody)
+    )
+)]
+fn flush_doc() {}
+
 /// The OpenAPI operations this module adds.
 pub fn operations() -> Vec<(&'static str, HttpMethod, Operation)> {
     use utoipa::Path;
@@ -2883,6 +3460,26 @@ pub fn operations() -> Vec<(&'static str, HttpMethod, Operation)> {
             "/v1/files/format",
             HttpMethod::Post,
             <__path_format_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/outbox",
+            HttpMethod::Get,
+            <__path_queued_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/outbox",
+            HttpMethod::Post,
+            <__path_queue_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/outbox",
+            HttpMethod::Delete,
+            <__path_discard_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/outbox/flush",
+            HttpMethod::Post,
+            <__path_flush_doc as Path>::operation(),
         ),
     ]
 }

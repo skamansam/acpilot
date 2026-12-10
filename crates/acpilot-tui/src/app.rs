@@ -1816,6 +1816,13 @@ pub struct App {
     pub workspace: String,
     /// Whether the daemon answered a health check.
     pub connected: bool,
+    /// What the daemon last observed of the transports it reaches.
+    ///
+    /// `None` until a host listing arrives, and `Connected` for a daemon that has no
+    /// remote host. The badge exists for the other three states only. A line that
+    /// said `connected` beside a dot that already means it would spend its width on
+    /// the ordinary case.
+    pub transport: Option<acpilot_proto::host::TransportState>,
     /// The workspace tree, flattened. Empty until the daemon's listing arrives. The
     /// design pass seeds it.
     pub files: Vec<FileNode>,
@@ -2768,6 +2775,7 @@ impl App {
             profile: String::new(),
             workspace: String::new(),
             connected: false,
+            transport: None,
             files: Vec::new(),
             file_selected: 0,
             show_ignored: false,
@@ -3591,6 +3599,15 @@ impl App {
             Update::Health { version } => {
                 self.connected = true;
                 self.status = format!("connected · acpilotd {version}");
+            }
+            Update::Hosts(hosts) => {
+                // One badge for the daemon, from its worst host. A stalled `ssh:box`
+                // means the workspace on that machine cannot be trusted to be
+                // current, whatever this window's own machine is doing. The ranking
+                // is in the protocol crate so every surface reads it the same way.
+                self.transport = acpilot_proto::host::TransportState::worst(
+                    hosts.iter().filter_map(|host| host.transport),
+                );
             }
             Update::LabLoaded {
                 recipes,

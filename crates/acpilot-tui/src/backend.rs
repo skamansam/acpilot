@@ -271,6 +271,12 @@ pub enum Update {
         /// Version string.
         version: String,
     },
+    /// The daemon's host rows, for the transport badge on the status line.
+    ///
+    /// Every host it knows, with the state the daemon observed. The window does not
+    /// decide the state: two clients that timed out on their own would disagree with
+    /// the daemon and with each other (P19-7).
+    Hosts(Vec<acpilot_proto::host::HostSummary>),
     /// The profile's recipes and what the providers reported.
     LabLoaded {
         /// Every recipe, in the daemon's order.
@@ -601,6 +607,45 @@ fn start_attach(
     TerminalLink { commands, task }
 }
 
+/// Write every buffer the daemon holds, and say what happened to them.
+///
+/// Called when the transports answer again. A conflict is the one answer the status
+/// line must carry. The daemon did not write it, and somebody has to decide.
+async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) {
+    let Ok(answer) = client.flush_outbox().await else {
+        // A flush that could not be made is the next reconnect's work. The badge
+        // already says the transport is not there.
+        return;
+    };
+    for content in &answer.written {
+        let _ = updates.send(Update::Saved {
+            path: content.path.clone(),
+            etag: content.etag.clone(),
+        });
+    }
+    let conflicts: Vec<&str> = answer
+        .conflicts
+        .iter()
+        .map(|conflict| conflict.path.as_str())
+        .collect();
+    if !conflicts.is_empty() {
+        let _ = updates.send(Update::Status(format!(
+            "{} changed on disk; the held buffer was not written",
+            conflicts.join(", ")
+        )));
+    } else if !answer.written.is_empty() {
+        let paths: Vec<&str> = answer
+            .written
+            .iter()
+            .map(|content| content.path.as_str())
+            .collect();
+        let _ = updates.send(Update::Status(format!(
+            "wrote the held buffer · {}",
+            paths.join(", ")
+        )));
+    }
+}
+
 async fn run(
     client: Client,
     token: Option<String>,
@@ -640,6 +685,10 @@ async fn run(
     // One attach at a time, like the pane. The task owns the socket. This is how
     // the loop types into it and how it is stopped.
     let mut terminal: Option<TerminalLink> = None;
+    // Whether every transport answered at the last poll. A host that comes back is
+    // the moment the outbox can be written. The first answer counts as a reconnect,
+    // so a TUI started beside a restarted daemon drains the queue too.
+    let mut reached = false;
     let mut poll = tokio::time::interval(POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats = tokio::time::interval(STATS_POLL);
@@ -653,6 +702,23 @@ async fn run(
                     // A daemon that went away is reported once per poll. The
                     // status line is a line, not a log.
                     Err(error) => { let _ = updates.send(Update::Status(describe(&error))); }
+                }
+                // The host rows carry the daemon's transport state. Polled with the
+                // sessions because a stalled host is the thing a person is waiting to
+                // be told about, and the badge is the telling.
+                if let Ok(hosts) = client.hosts().await {
+                    let worst = acpilot_proto::host::TransportState::worst(
+                        hosts.iter().filter_map(|host| host.transport),
+                    );
+                    let _ = updates.send(Update::Hosts(hosts));
+                    if worst == Some(acpilot_proto::host::TransportState::Connected) {
+                        if !reached {
+                            reached = true;
+                            flush_outbox(&client, &updates).await;
+                        }
+                    } else {
+                        reached = false;
+                    }
                 }
                 // The terminal list changes when an agent opens one, which is
                 // exactly when a person wants to attach, so it is polled too.
@@ -801,7 +867,7 @@ async fn run(
                         workspace: None,
                         path: path.clone(),
                         text: text.clone(),
-                        if_match: Some(etag),
+                        if_match: Some(etag.clone()),
                     };
                     match client.write_file(&body).await {
                         Ok(content) => match formatted {
@@ -821,7 +887,33 @@ async fn run(
                             }
                         },
                         Err(error) => {
-                            let _ = updates.send(Update::Status(describe(&error)));
+                            // A refused save has nowhere else to go. The daemon holds
+                            // the buffer, so the text is not lost while the status line
+                            // says why the file did not take it. The flush writes it
+                            // when the file and the transport agree.
+                            let queued = client
+                                .queue_edit(&acpilot_proto::file::OutboxEditRequest {
+                                    workspace: None,
+                                    path: path.clone(),
+                                    text: text.clone(),
+                                    base_etag: Some(etag),
+                                })
+                                .await;
+                            let message = match queued {
+                                Ok(entry)
+                                    if entry.state
+                                        == acpilot_proto::file::OutboxState::Conflict =>
+                                {
+                                    format!(
+                                        "held {path} · the file changed on disk; the daemon keeps this buffer until it is resolved"
+                                    )
+                                }
+                                Ok(_) => format!(
+                                    "held {path} · the daemon writes it when the file agrees"
+                                ),
+                                Err(_) => describe(&error),
+                            };
+                            let _ = updates.send(Update::Status(message));
                         }
                     }
                 }

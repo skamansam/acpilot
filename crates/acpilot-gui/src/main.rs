@@ -165,6 +165,48 @@ fn measure_on_stats(
     .detach();
 }
 
+/// Push the daemon's transport state at every open window.
+///
+/// The badge is one word, so the window keeps only the worst host, with the same
+/// ranking the terminal uses. Equal states are not a repaint: the window compares
+/// first.
+fn watch_transport(
+    cx: &mut App,
+    shells: Arc<Mutex<Vec<Entity<Shell>>>>,
+    changed: std::sync::mpsc::Receiver<Vec<acpilot_proto::host::HostSummary>>,
+) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            let mut latest: Option<Vec<acpilot_proto::host::HostSummary>> = None;
+            while let Ok(rows) = changed.try_recv() {
+                latest = Some(rows);
+            }
+            let Some(rows) = latest else {
+                continue;
+            };
+            let state = acpilot_proto::host::TransportState::worst(
+                rows.iter().filter_map(|host| host.transport),
+            );
+            let windows = shells
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            for shell in windows {
+                if cx
+                    .update(|cx| shell.update(cx, |shell, cx| shell.set_transport(state, cx)))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    })
+    .detach();
+}
+
 /// Push git answers at every open window, the same shape as the other two polls.
 /// A source read, a draft and a commit are commands rather than a clock, but the
 /// window still applies them on its own timer so the worker never touches gpui.
@@ -276,6 +318,15 @@ fn main() -> ExitCode {
         let _ = stats.send(rows);
     });
 
+    // The transport badge is the daemon's reading, polled rather than inferred. A
+    // window that timed out on its own would disagree with the terminal about the
+    // same host (P19-7).
+    let (hosts, hosts_changed) =
+        std::sync::mpsc::channel::<Vec<acpilot_proto::host::HostSummary>>();
+    daemon::follow_hosts(endpoint.clone(), token.clone(), move |rows| {
+        let _ = hosts.send(rows);
+    });
+
     // The source-control pane's worker: one thread, commands in, answers out. The
     // sender reaches every window; the receiver is the worker's.
     let (git_requests, git_commands) = std::sync::mpsc::channel();
@@ -318,6 +369,7 @@ fn main() -> ExitCode {
             .push(opened);
         recolour_on_settings(cx, Arc::clone(&shells), changed, Arc::clone(&latest_theme));
         measure_on_stats(cx, Arc::clone(&shells), stats_changed);
+        watch_transport(cx, Arc::clone(&shells), hosts_changed);
         apply_git_updates(cx, Arc::clone(&shells), git_changed);
 
         let Some(mut requests) = requests else {

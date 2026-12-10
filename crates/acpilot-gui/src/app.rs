@@ -17,6 +17,7 @@ use gpui::{
 };
 
 use acpilot_extensions::UiToken;
+use acpilot_proto::host::TransportState;
 use acpilot_stats::{Row, Track};
 
 use crate::daemon::{GitCommand, GitUpdate};
@@ -193,6 +194,9 @@ pub struct Shell {
     about: bool,
     /// The stats bar's rows, as the shared crate measured them.
     integrations: Vec<Row>,
+    /// The daemon's transport state, as one badge. `None` means the daemon gave no
+    /// host state yet, which is not the same as every host connected.
+    transport: Option<TransportState>,
     /// Whether the bar shows each figure's source instead of its numbers.
     stats_sources: bool,
     /// The source-control pane, when it is up.
@@ -217,6 +221,7 @@ impl Shell {
             palette: None,
             about: false,
             integrations: Vec::new(),
+            transport: None,
             stats_sources: false,
             source: None,
             commit: None,
@@ -270,6 +275,25 @@ impl Shell {
     #[must_use]
     pub fn integrations(&self) -> &[Row] {
         &self.integrations
+    }
+
+    /// Replace the transport badge's state.
+    ///
+    /// One word for the whole daemon, from the worst host in `GET /v1/hosts`. A
+    /// state equal to the one on screen is not a repaint: the poll asks every three
+    /// seconds and most answers say the same thing.
+    pub fn set_transport(&mut self, transport: Option<TransportState>, cx: &mut Context<Self>) {
+        if self.transport == transport {
+            return;
+        }
+        self.transport = transport;
+        cx.notify();
+    }
+
+    /// The state the badge is drawing.
+    #[must_use]
+    pub fn transport(&self) -> Option<TransportState> {
+        self.transport
     }
 
     /// Whether the bar is showing provenance instead of figures.
@@ -1093,6 +1117,27 @@ impl Render for Shell {
             .map(|row| Segment::of(row, self.stats_sources))
             .collect();
 
+        // The daemon's reading of its transports, as one word. Never a dialog: a
+        // stalled host does not take the keyboard away from the window (P19-7).
+        let transport_badge: Option<AnyElement> = match self.transport {
+            None | Some(TransportState::Connected) => None,
+            Some(state) => {
+                let (label, colour) = match state {
+                    TransportState::Connected => ("connected", theme.ui(UiToken::TextMuted)),
+                    TransportState::Degraded => ("degraded", theme.ui(UiToken::Warning)),
+                    TransportState::Disconnected => ("disconnected", theme.ui(UiToken::Danger)),
+                    TransportState::Reconciling => ("reconnecting", theme.ui(UiToken::AccentHigh)),
+                };
+                Some(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(colour))
+                        .child(SharedString::from(label))
+                        .into_any_element(),
+                )
+            }
+        };
+
         let palette_rows: Vec<(usize, CommandId, String, String, bool)> = self
             .palette
             .as_ref()
@@ -1126,12 +1171,16 @@ impl Render for Shell {
 
         let header = div()
             .h(px(40.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
             .p(px(12.0))
             .bg(rgb(theme.ui(UiToken::BgPanel)))
             .border_b(px(1.0))
             .border_color(rgb(theme.ui(UiToken::Border)))
             .text_color(rgb(theme.ui(UiToken::TextMuted)))
-            .child(heading);
+            .child(heading)
+            .children(transport_badge);
 
         let palette_panel = self.palette.as_ref().map(|palette_state| {
             let query = if palette_state.query.is_empty() {
@@ -1886,10 +1935,10 @@ mod tests {
 
 /// The shell in a window, driven the way a person drives it.
 ///
-/// `gui-tests` is gpui's own headless harness — a platform with no display and a
-/// real `Context` — because the things worth testing here are inside the view:
-/// which overlay is on top, and what a command does to it. A copy of that logic in
-/// a test would test the copy. It is a feature of its own so that the plain
+/// `gui-tests` is gpui's own headless harness — a platform with no screen and a
+/// real `Context` — because the things worth testing here are inside the view.
+/// That means which overlay is on top, and what a command does to it. A copy of
+/// that logic in a test would test the copy. It is a feature of its own so that the plain
 /// workspace gate still compiles neither gpui nor a graphics stack.
 #[cfg(all(test, feature = "gui-tests"))]
 mod drawn {

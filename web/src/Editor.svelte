@@ -16,6 +16,7 @@
     formatFile,
     listDirectory,
     preferencesFor,
+    queueEdit,
     readFile,
     renameFile,
     writeFile,
@@ -425,7 +426,19 @@
       // question about the same file, so it is asked again rather than guessed.
       void browse(dir);
     } catch (failure) {
+      // A refused save has nowhere else to go. The daemon holds the buffer, so the
+      // text survives the refusal, and the note says where it went. The palette's
+      // reconnect is what flushes it.
+      const held = await queueEdit(
+        open.path,
+        open.draft,
+        open.file?.etag ?? null,
+        token,
+      ).catch(() => null);
       error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));
+      if (held) {
+        note = `${open.path} is held by the daemon; it writes the buffer when the file agrees.`;
+      }
     } finally {
       saving = false;
     }

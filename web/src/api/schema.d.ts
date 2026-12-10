@@ -331,6 +331,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/files/outbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Buffers the daemon is holding */
+        get: operations["queued_doc"];
+        put?: never;
+        /** Hold a save that could not be written */
+        post: operations["queue_doc"];
+        /** Throw a held buffer away */
+        delete: operations["discard_doc"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/outbox/flush": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write the buffers the daemon holds */
+        post: operations["flush_doc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files/references": {
         parameters: {
             query?: never;
@@ -2317,6 +2353,112 @@ export interface components {
          */
         ModelType: "chat" | "vision" | "embedding" | "other";
         /**
+         * @description One queued buffer whose file moved while it was waiting.
+         *
+         *     It carries both texts because the client draws a diff, and a diff needs the two
+         *     sides. The daemon has already decided not to write: the disk is the winner until
+         *     a person says otherwise.
+         */
+        OutboxConflict: {
+            /** @description The `etag` the client read the buffer at. */
+            base_etag?: string | null;
+            /** @description The file's current `etag`, which a merged buffer is re-queued against. */
+            etag: string;
+            /** @description Workspace-relative path. */
+            path: string;
+            /** @description What the buffer holds, and what the flush did not write. */
+            queued: string;
+            /** @description What is on disk now. */
+            text: string;
+        };
+        /**
+         * @description Request body for `POST /v1/files/outbox`.
+         *
+         *     A save the daemon holds instead of failing. A client that cannot reach its
+         *     daemon has nowhere to put a buffer it cannot write. A dropped buffer on a
+         *     transport failure is the one loss this API exists to prevent.
+         */
+        OutboxEditRequest: {
+            /**
+             * @description The `etag` the client read the buffer at, absent for a file that does not
+             *     exist yet.
+             *
+             *     The flush compares the file against this token. An edit made after somebody
+             *     else's save becomes a diff rather than an overwrite.
+             */
+            base_etag?: string | null;
+            /** @description Workspace-relative path the buffer belongs to. */
+            path: string;
+            /** @description The buffer's text, as the editor holds it. */
+            text: string;
+            /** @description Workspace id, when the client names one. */
+            workspace?: string | null;
+        };
+        /** @description One buffer the daemon is holding. */
+        OutboxEntry: {
+            /** @description The `etag` the client read the buffer at. */
+            base_etag?: string | null;
+            /**
+             * Format: int32
+             * @description How many saves the entry took. One is a save made while stalled. More is a
+             *     buffer that kept changing.
+             */
+            edits: number;
+            /** @description Workspace-relative path. */
+            path: string;
+            /**
+             * Format: int64
+             * @description How many times the client queued the buffer. A second window reads it to
+             *     tell a queued edit that is still arriving from one that stopped.
+             */
+            revision: number;
+            /** @description Where the entry stands. */
+            state: components["schemas"]["OutboxState"];
+            /**
+             * @description The queued text. A later save of the same buffer replaces it. This is the
+             *     newest state of the file, not a replay of every keystroke's save.
+             */
+            text: string;
+        };
+        /**
+         * @description The answer to `POST /v1/files/outbox/flush`.
+         *
+         *     An entry left in `remaining` was not written: it is a conflict, or the transport
+         *     failed and the next flush is the retry.
+         */
+        OutboxFlush: {
+            /** @description The buffers whose file changed while they waited. */
+            conflicts: components["schemas"]["OutboxConflict"][];
+            /** @description Every buffer still held after this call. */
+            remaining: components["schemas"]["OutboxEntry"][];
+            /** @description The files written, as the write route answers them. */
+            written: components["schemas"]["FileContent"][];
+        };
+        /** @description Request body for `POST /v1/files/outbox/flush`. */
+        OutboxFlushRequest: {
+            /** @description One path, when the caller flushes one buffer rather than the queue. */
+            path?: string | null;
+            /** @description Workspace id. Absent is the one this daemon serves. */
+            workspace?: string | null;
+        };
+        /** @description The query string of `GET` and `DELETE /v1/files/outbox`. */
+        OutboxQuery: {
+            /** @description One path, when the caller means one buffer rather than the whole queue. */
+            path?: string | null;
+            /** @description Workspace id. Absent is the one this daemon serves. */
+            workspace?: string | null;
+        };
+        /**
+         * @description Where a queued buffer stands.
+         * @enum {string}
+         */
+        OutboxState: "queued" | "conflict" | "unsent";
+        /** @description The answer to `GET /v1/files/outbox`. */
+        OutboxSummary: {
+            /** @description Every buffer this daemon holds, oldest first. */
+            entries: components["schemas"]["OutboxEntry"][];
+        };
+        /**
          * @description Request the driver sends over the bridge to claim a pair.
          *
          *     Scopes are a request, not a grant: the daemon intersects them with what the
@@ -4160,6 +4302,156 @@ export interface operations {
                 };
             };
             /** @description A file, which the read route serves */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queued_doc: {
+        parameters: {
+            query?: {
+                /** @description Workspace id; empty or absent means the one this daemon serves */
+                workspace?: string;
+                /** @description One path, when the caller means one buffer */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every held buffer, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboxSummary"];
+                };
+            };
+        };
+    };
+    queue_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutboxEditRequest"];
+            };
+        };
+        responses: {
+            /** @description The buffer, queued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboxEntry"];
+                };
+            };
+            /** @description A path that escapes, or text over the cap */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such workspace */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The outbox is full, or the buffer's base moved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    discard_doc: {
+        parameters: {
+            query?: {
+                /** @description Workspace id; empty or absent means the one this daemon serves */
+                workspace?: string;
+                /** @description One path; absent discards every buffer for the workspace */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The buffer is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing was held for that path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    flush_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutboxFlushRequest"];
+            };
+        };
+        responses: {
+            /** @description What was written, what conflicted, and what is still held */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboxFlush"];
+                };
+            };
+            /** @description The body is not a flush, or a queued path escapes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No workspace, or a queued path names a directory */
             409: {
                 headers: {
                     [name: string]: unknown;

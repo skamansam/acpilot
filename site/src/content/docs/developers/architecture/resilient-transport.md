@@ -100,7 +100,7 @@ Framing waits on D30, so the shipped detector does not watch a lane-0 pong. It
 marks a host `degraded` when a call spends its twenty-second budget. It probes a
 degraded host with a one-second `ping` before the next call spends the budget
 again. The numbers are in [the transport
-measurement](/developers/measurements/transport/). The 3 s and 45 s figures below
+measurement](/acpilot/developers/measurements/transport/). The 3 s and 45 s figures below
 describe the framed transport this note proposes, not the one this build runs.
 
 Four states, and only one of them is fatal:

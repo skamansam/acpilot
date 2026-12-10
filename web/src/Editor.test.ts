@@ -56,6 +56,7 @@ let calls: { route: string; authorization: string | undefined }[];
 let writes: { path: string; text: string; if_match?: string }[];
 let deletes: string[];
 let renames: { path: string; to: string }[];
+let discarded: string[] = [];
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -66,6 +67,7 @@ beforeEach(() => {
   writes = [];
   deletes = [];
   renames = [];
+  discarded = [];
   localStorage.clear();
   vi.stubGlobal('confirm', () => true);
   vi.stubGlobal(
@@ -86,6 +88,11 @@ beforeEach(() => {
         }
         if (route.startsWith('/v1/files?path=src%2Fmain.rs')) {
           return json(MAIN);
+        }
+        if (route.startsWith('/v1/files/outbox') && init?.method === 'DELETE') {
+          const path = new URL(route, 'http://daemon').searchParams.get('path') ?? '';
+          discarded.push(path);
+          return new Response(null, { status: 204 });
         }
         if (route.startsWith('/v1/files?') && init?.method === 'DELETE') {
           const path = new URL(route, 'http://daemon').searchParams.get('path') ?? '';
@@ -417,5 +424,58 @@ describe('a file', () => {
     await vi.waitFor(() => expect(deletes).toEqual(['README.md']));
     await vi.waitFor(() => expect(target.querySelectorAll('[role="tab"]').length).toBe(0));
     expect(target.textContent).toContain('Deleted README.md');
+  });
+});
+
+describe('a held buffer', () => {
+  const CONFLICT = {
+    path: 'README.md',
+    text: '# Acpilot\n\nsomebody else wrote this\n',
+    queued: '# Acpilot\n\nmy line\n',
+    etag: 'v7',
+  };
+
+  function conflict(): void {
+    window.dispatchEvent(new CustomEvent('acpilot:conflict', { detail: CONFLICT }));
+  }
+
+  it('opens the file against the held text and offers the answers', async () => {
+    render();
+    await find('ul.file-rows');
+
+    conflict();
+
+    // The banner names the file, and the diff view is what draws the two texts.
+    await findButton('Keep mine');
+    expect(target.textContent).toContain('changed on disk');
+    await find('.diff-host');
+  });
+
+  it('throws the held entry away when the file wins', async () => {
+    render();
+    await find('ul.file-rows');
+    conflict();
+
+    (await findButton('Discard held')).click();
+
+    await vi.waitFor(() => expect(discarded).toEqual(['README.md']));
+    await vi.waitFor(() => expect(target.textContent).not.toContain('changed on disk'));
+  });
+
+  it('writes the buffer over the version on disk when the buffer wins', async () => {
+    render();
+    await find('ul.file-rows');
+    conflict();
+
+    (await findButton('Keep mine')).click();
+
+    // The write names the etag the conflict carried, and the page then drops the entry.
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      path: 'README.md',
+      text: CONFLICT.queued,
+      if_match: CONFLICT.etag,
+    });
+    await vi.waitFor(() => expect(discarded).toEqual(['README.md']));
   });
 });

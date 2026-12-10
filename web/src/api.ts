@@ -674,6 +674,19 @@ export async function createFile(
  * what should happen to everything inside it. A renamed or deleted path keeps
  * nothing of the buffer, so the caller drops its tab.
  */
+/**
+ * `DELETE /v1/files/outbox` — throw a held buffer away.
+ *
+ * The answer is `204` with no body. The daemon refuses a path it does not hold, so a
+ * call after somebody else settled the entry is a `404` rather than a quiet success.
+ */
+export async function discardQueued(path: string, token: string): Promise<void> {
+  await client.DELETE('/v1/files/outbox', {
+    params: { query: { path } },
+    headers: auth(token),
+  });
+}
+
 export async function deleteFile(path: string, token: string): Promise<void> {
   await client.DELETE('/v1/files', {
     params: { query: { path } },

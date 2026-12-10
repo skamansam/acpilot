@@ -298,6 +298,28 @@ pub enum Request {
     TerminalResize(TerminalSize),
     /// Leave the terminal. The program keeps running — a pane is a view.
     CloseTerminal,
+    /// Keep the held text for this buffer, over the version on disk.
+    ///
+    /// The write names the disk version as `if_match`, so a third write that landed
+    /// between the conflict and this answer is still refused rather than replaced.
+    KeepHeld {
+        /// The file, relative to the workspace root.
+        path: String,
+        /// The text the daemon holds for this buffer.
+        text: String,
+        /// The etag of the text on disk, from the conflict.
+        etag: String,
+    },
+    /// Drop the held buffer and show the file as it is on disk.
+    TakeTheirs {
+        /// The file the conflict is about.
+        path: String,
+    },
+    /// Drop the held buffer and keep the pane's own draft.
+    DiscardHeld {
+        /// The file the conflict is about.
+        path: String,
+    },
     /// Answer a pending request.
     Resolve {
         /// Request id, as listed.
@@ -323,6 +345,27 @@ pub enum Update {
     /// decide the state: two clients that timed out on their own would disagree with
     /// the daemon and with each other (P19-7).
     Hosts(Vec<acpilot_proto::host::HostSummary>),
+    /// A held buffer the file no longer matches, with both texts.
+    ///
+    /// A sentence naming a path is not a decision. The card draws the diff between
+    /// the two texts and asks which one survives.
+    HeldConflict {
+        /// The file both texts are about.
+        path: String,
+        /// The text on disk, as the flush read it.
+        disk: String,
+        /// The text the daemon holds for this client's buffer.
+        queued: String,
+        /// The etag of the text on disk.
+        etag: String,
+    },
+    /// A person answered a held conflict, or the daemon dropped its entry.
+    HeldSettled {
+        /// The file it was about.
+        path: String,
+        /// What happened, for the status line.
+        message: String,
+    },
     /// The profile's recipes and what the providers reported.
     LabLoaded {
         /// Every recipe, in the daemon's order.
@@ -705,15 +748,33 @@ async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) -> boo
             text: content.text.clone(),
         });
     }
-    let conflicts: Vec<&str> = answer
+    // Only this pane's buffer is a question for this pane. A conflict for another
+    // window's buffer belongs to that window, which hears about it on its own retry.
+    // A card here would offer to write text nobody in this window typed.
+    for conflict in answer
+        .conflicts
+        .iter()
+        .filter(|conflict| ours.contains(&conflict.path))
+    {
+        let _ = updates.send(Update::HeldConflict {
+            path: conflict.path.clone(),
+            disk: conflict.text.clone(),
+            queued: conflict.queued.clone(),
+            etag: conflict.etag.clone(),
+        });
+    }
+    let theirs: Vec<&str> = answer
         .conflicts
         .iter()
         .map(|conflict| conflict.path.as_str())
+        .filter(|path| !ours.contains(&(*path).to_owned()))
         .collect();
-    if !conflicts.is_empty() {
+    if !theirs.is_empty() {
+        // The daemon wrote nothing for these, and this window cannot answer for
+        // them. Saying which ones is the help it can give.
         let _ = updates.send(Update::Status(format!(
-            "{} changed on disk; the held buffer was not written",
-            conflicts.join(", ")
+            "{} changed on disk · another window holds the buffer",
+            theirs.join(", ")
         )));
     } else if !answer.written.is_empty() {
         let paths: Vec<&str> = answer
@@ -1319,6 +1380,65 @@ async fn run(
                         }
                     }
                 }
+                Some(Request::KeepHeld { path, text, etag }) => {
+                    let body = acpilot_proto::file::FileWriteRequest {
+                        workspace: None,
+                        path: path.clone(),
+                        text: text.clone(),
+                        if_match: Some(etag),
+                    };
+                    match client.write_file(&body).await {
+                        Ok(content) => {
+                            // The write settles the entry. Leaving it would ask the same
+                            // question again on the next flush.
+                            let _ = client.discard_outbox(&path).await;
+                            let message = format!("kept the held buffer for {path}");
+                            let _ = updates.send(Update::Saved {
+                                path: content.path,
+                                etag: content.etag,
+                                text,
+                            });
+                            let _ = updates.send(Update::HeldSettled { path, message });
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::HeldSettled {
+                                path,
+                                message: format!("the held buffer is still queued · {error}"),
+                            });
+                        }
+                    }
+                }
+                Some(Request::TakeTheirs { path }) => {
+                    let discarded = client.discard_outbox(&path).await;
+                    match client.file(&path).await {
+                        Ok(content) => {
+                            let message = match discarded {
+                                Ok(()) => format!("{path} shows the disk's version"),
+                                Err(error) => format!("{path} shows the disk's version · {error}"),
+                            };
+                            let _ = updates.send(Update::File {
+                                path: content.path,
+                                text: content.text,
+                                etag: content.etag,
+                                marks: content.marks,
+                            });
+                            let _ = updates.send(Update::HeldSettled { path, message });
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::HeldSettled {
+                                path,
+                                message: describe(&error),
+                            });
+                        }
+                    }
+                }
+                Some(Request::DiscardHeld { path }) => {
+                    let message = match client.discard_outbox(&path).await {
+                        Ok(()) => format!("discarded the held buffer for {path}"),
+                        Err(error) => format!("the held buffer is still queued · {error}"),
+                    };
+                    let _ = updates.send(Update::HeldSettled { path, message });
+                }
                 Some(Request::OpenFile(path)) => {
                     match client.file(&path).await {
                         Ok(content) => {
@@ -1898,6 +2018,11 @@ async fn run_demo(
             Request::Git => {
                 let _ = updates.send(Update::Status(
                     "design pass · the changed file is the fixture's".to_owned(),
+                ));
+            }
+            Request::KeepHeld { .. } | Request::TakeTheirs { .. } | Request::DiscardHeld { .. } => {
+                let _ = updates.send(Update::Status(
+                    "design pass · there is no daemon to hold a buffer".to_owned(),
                 ));
             }
             Request::Stage { .. } | Request::StageHunk { .. } | Request::Unstage { .. } => {

@@ -106,6 +106,14 @@ export interface EditorTab {
   file: FileContent | null;
   /** What the editor is drawing. */
   draft: string;
+  /**
+   * Set when the daemon holds this buffer and the file moved under it.
+   *
+   * `file` then holds the disk's version, so the diff mode draws exactly the two
+   * texts the person has to choose between. The etag is the one a write that keeps
+   * this buffer must name.
+   */
+  conflict?: { etag: string } | null;
 }
 
 /**

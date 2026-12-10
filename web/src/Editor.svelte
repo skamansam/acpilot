@@ -13,6 +13,7 @@
     ApiError,
     createFile,
     deleteFile,
+    discardQueued,
     formatFile,
     listDirectory,
     preferencesFor,
@@ -454,6 +455,107 @@
     }
   }
 
+  /** One conflict, as the flush answered it. */
+  type Conflict = { path: string; text: string; queued: string; etag: string };
+
+  /**
+   * A held buffer the file moved under.
+   *
+   * The answer names both texts. The tab takes the disk's version as its file, so the
+   * diff mode draws exactly the two documents the person has to choose between. The
+   * banner above it offers the answers.
+   */
+  function onConflict(event: Event): void {
+    const detail = (event as CustomEvent<Conflict>).detail;
+    if (!detail || typeof detail.path !== 'string') {
+      return;
+    }
+    const path = normalisePath(detail.path);
+    const index = tabs.findIndex((candidate) => candidate.path === path);
+    if (index < 0) {
+      // A buffer this page has not opened. The diff between the daemon's copy and the
+      // file still answers "what did I have" against "what is there".
+      tabs.push({
+        path,
+        file: { path, text: detail.text, etag: detail.etag, marks: [] },
+        draft: detail.queued,
+        mode: 'diff',
+        generation: 1,
+      });
+      active = tabs.length - 1;
+    } else {
+      const open = tabs[index]!;
+      open.file = {
+        path,
+        text: detail.text,
+        etag: detail.etag,
+        marks: open.file?.marks ?? [],
+      };
+      open.conflict = { etag: detail.etag };
+      open.mode = 'diff';
+      active = index;
+    }
+    if (index < 0) {
+      tabs[tabs.length - 1]!.conflict = { etag: detail.etag };
+    }
+    pathInput = path;
+    note = `${path} changed on disk; the daemon holds this buffer.`;
+  }
+
+  /** Write this tab's draft over the file's new version, and settle the entry. */
+  async function keepHeld(): Promise<void> {
+    const open = tab;
+    const conflict = open?.conflict;
+    if (!open || !conflict) {
+      return;
+    }
+    saving = true;
+    error = null;
+    try {
+      const written = await writeFile(open.path, open.draft, conflict.etag, token);
+      open.file = written;
+      open.draft = written.text;
+      open.conflict = null;
+      open.mode = 'edit';
+      showMarks(written.marks ?? []);
+      note = `Saved ${written.path} over the version on disk`;
+      // The write settled the entry. A held copy left behind would ask the same
+      // question on the next flush.
+      await discardQueued(open.path, token).catch(() => {});
+    } catch (failure) {
+      error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Throw the held text away and draw the file as it is. */
+  async function takeTheirs(): Promise<void> {
+    const open = tab;
+    if (!open?.conflict) {
+      return;
+    }
+    await discardQueued(open.path, token).catch(() => {});
+    open.conflict = null;
+    await reload();
+    note = `${open.path} shows the disk's version`;
+  }
+
+  /** Throw the held text away and keep this buffer as it is. */
+  async function discardHeld(): Promise<void> {
+    const open = tab;
+    if (!open?.conflict) {
+      return;
+    }
+    try {
+      await discardQueued(open.path, token);
+      open.conflict = null;
+      note = `Discarded the held buffer for ${open.path}`;
+    } catch (failure) {
+      error = describe(failure);
+    }
+  }
+
   async function reload(): Promise<void> {
     const open = tab;
     if (!open || open.file === null) {
@@ -682,6 +784,9 @@
 
   onMount(() => {
     void restoreTabs();
+    // A conflict the flush answers with is drawn here, not described in the page's
+    // note. The choice is between two texts, and this pane has both.
+    window.addEventListener('acpilot:conflict', onConflict);
     if (profile) {
       void preferencesFor(profile, token)
         .then((loaded) => {
@@ -692,7 +797,10 @@
         .catch(() => {});
     }
     // The debounce is short, but a person can reload inside it; unmounting flushes.
-    return () => flushStore();
+    return () => {
+      flushStore();
+      window.removeEventListener('acpilot:conflict', onConflict);
+    };
   });
 </script>
 
@@ -883,6 +991,23 @@
     </div>
   {/if}
 
+  {#if tab?.conflict}
+    <div class="conflict">
+      <p>
+        <strong>{tab.path}</strong> changed on disk, so the save was refused. The daemon
+        holds this buffer; the diff below is the file now against what you typed.
+      </p>
+      <button type="button" class="primary" onclick={() => void keepHeld()} disabled={saving}>
+        Keep mine
+      </button>
+      <button type="button" onclick={() => void takeTheirs()} disabled={saving}>
+        Take the file
+      </button>
+      <button type="button" onclick={() => void discardHeld()} disabled={saving}>
+        Discard held
+      </button>
+    </div>
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if note}<p class="note" role="status">{note}</p>{/if}
   {#if storageNote}<p class="note" role="status">{storageNote}</p>{/if}

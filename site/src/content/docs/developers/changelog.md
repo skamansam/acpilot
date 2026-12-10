@@ -11,6 +11,12 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-10
+
+- **Changed** `TODO.md` for P19-3. A refused save now opens a diff card in the TUI and
+  in the web editor. Both cards offer to discard the held text. The outbox also queues
+  per buffer, so two windows on one file keep two texts.
+
 ## 2026-12-09
 
 - **Added** `measurements/transport.md`: the stall detection and recovery numbers,

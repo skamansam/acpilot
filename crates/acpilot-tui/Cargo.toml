@@ -41,6 +41,9 @@ vt100 = { workspace = true }
 # Session events carry their payload as JSON, because the ACP updates they come
 # from are not one shape; reading them is the app's job, not a typed bypass.
 serde_json = { workspace = true }
+# The held-buffer card's diff. The daemon's git diff and this card answer the same
+# kind of question, so both read the one diff crate rather than a second one.
+similar = { workspace = true }
 # The one file this client writes for itself: the widths the dividers were
 # dragged to. TOML because a person who opens it should be able to read it.
 serde = { workspace = true }

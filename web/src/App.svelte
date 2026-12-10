@@ -227,9 +227,12 @@
     }
     try {
       const answer = await flushOutbox(token);
-      const conflicts = answer.conflicts.map((conflict) => conflict.path);
-      if (conflicts.length) {
-        queueNote = `${conflicts.join(', ')} changed on disk; the held buffer was not written.`;
+      if (answer.conflicts.length) {
+        // A conflict is a choice between two texts, so the editor draws the diff and
+        // offers the answers. A sentence here would ask the person to imagine both.
+        for (const conflict of answer.conflicts) {
+          window.dispatchEvent(new CustomEvent('acpilot:conflict', { detail: conflict }));
+        }
       } else if (answer.written.length) {
         const paths = answer.written.map((file) => file.path).join(', ');
         queueNote = `Wrote the held buffer: ${paths}.`;

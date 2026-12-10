@@ -3829,9 +3829,16 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     page from an `acpilot:held` event. Tests: `two_windows_on_one_file_keep_both_texts` and
     `a_second_save_of_one_buffer_leaves_the_other_window_queued` in `crates/acpilotd/tests/outbox.rs`,
     the `OutboxRetry` pair in `acpilot-tui`, and the timer test in `web/src/App.test.ts`.
-  - **Open:** a conflict is still a sentence, not the inline diff the ticket asks for, and nothing
-    offers a merge against the file's `etag`. The reconnect does not replay the missed event sequence
-    before the flush. The desktop app has no editor, so it has nothing to queue.
+  - **Conflict card 2026-12-10:** a conflict is a diff rather than a sentence. The TUI draws a card
+    with the disk's text against the held text and `Enter`, `t` and `d` as the answers. The page
+    opens the tab in its diff mode, with the same three actions. Both read
+    `DELETE /v1/files/outbox?path=`, which is the discard the ticket asks for beside a conflict.
+    A card only ever shows this window's own buffer: another window's conflict is its own question.
+    Tests: five in `acpilot-tui` (`a_held_conflict_draws_both_texts_as_a_diff` and the four keys)
+    and three in `web/src/Editor.test.ts`.
+  - **Open:** nothing offers a merged result: the card writes one text over the other. The reconnect
+    does not replay the missed event sequence before the flush. The desktop app has no editor, so it
+    has nothing to queue.
     The permission clause is untouched: that answer is already idempotent by id on its own route.
   - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
     the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather

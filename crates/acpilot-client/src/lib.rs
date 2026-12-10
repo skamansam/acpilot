@@ -287,6 +287,24 @@ impl Client {
         self.get("/v1/files/outbox").await
     }
 
+    /// `DELETE /v1/files/outbox?path=`: throw a held buffer away.
+    ///
+    /// Answers `204` with no body, so it does not go through the decode step the
+    /// other calls share.
+    pub async fn discard_outbox(&self, path: &str) -> Result<(), ClientError> {
+        let route = format!("/v1/files/outbox?path={}", query_value(path));
+        let response = self
+            .http
+            .delete(self.request_url(&route))
+            .send()
+            .await
+            .map_err(|source| self.transport(&route, source))?;
+        if !response.status().is_success() {
+            return Err(self.api_error(response, &route).await);
+        }
+        Ok(())
+    }
+
     /// `POST /v1/files/outbox/flush`: write the buffers the daemon holds.
     ///
     /// Called when the transports answer again. A buffer whose file moved is a

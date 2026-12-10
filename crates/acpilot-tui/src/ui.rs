@@ -110,6 +110,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     if app.source.is_some() {
         draw_source_control(frame, app, body);
     }
+    if app.held.is_some() {
+        draw_held(frame, app, body);
+    }
     if app.permission_card
         && let Some(request) = app.permissions.get(app.permission_at)
     {
@@ -2745,6 +2748,53 @@ fn diff_line(text: &str, theme: &Theme) -> Line<'static> {
         _ => theme.text_muted(),
     };
     Line::from(Span::styled(text.to_owned(), Style::default().fg(colour)))
+}
+
+/// The held-buffer card: the disk's text against the copy the daemon keeps.
+///
+/// A unified diff, because the choice is between two documents and a path name is
+/// not one of them. `-` is the file as it is now, `+` is the buffer this window
+/// typed, and the footer names the three answers.
+fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(held) = &app.held else {
+        return;
+    };
+    let card = middle(area, 110, 70);
+    if card.width < 40 || card.height < 6 {
+        return;
+    }
+    frame.render_widget(Clear, card);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(format!(
+            " Held buffer · {} · - the file now, + this window's text ",
+            held.path
+        ))
+        .border_style(Style::default().fg(app.theme.warning()));
+    let inner = block.inner(card);
+    frame.render_widget(block, card);
+    let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    let height = usize::from(body.height);
+    let rows: Vec<Line<'static>> = held
+        .rows
+        .iter()
+        .skip(held.scroll)
+        .take(height)
+        .map(|row| diff_line(row, &app.theme))
+        .collect();
+    frame.render_widget(Paragraph::new(rows), body);
+    let position = if held.rows.len() > height {
+        format!("{}/{} · ", held.scroll + 1, held.rows.len())
+    } else {
+        String::new()
+    };
+    frame.render_widget(
+        Paragraph::new(format!(
+            " {position}Enter keeps this buffer · t takes the file · d discards · Esc later "
+        ))
+        .style(Style::default().fg(app.theme.text_muted())),
+        footer,
+    );
 }
 
 /// The commit composer, over the pane it will commit from.

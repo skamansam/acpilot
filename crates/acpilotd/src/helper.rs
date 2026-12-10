@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use acpilot_proto::host::{HostCapabilities, HostKind};
+use acpilot_proto::host::{HostCapabilities, HostKind, TransportState};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -91,6 +91,63 @@ pub fn bundled() -> Option<&'static [u8]> {
 /// the handshake's in `crates/acpilotd/src/hosts.rs`, because a call and a handshake
 /// are the same round trip over the same transport.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a liveness probe waits before the daemon calls the host busy.
+///
+/// A probe is one line each way on a connection that is already up. A second is
+/// generous for a host that is merely slow, and too short for one that went away.
+/// The point is to be cheaper than the twenty seconds a call would otherwise spend
+/// learning the same thing (issue #405).
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Why a call to a helper produced no answer.
+///
+/// Two of these are the distinction #405 is about: a helper under load is still
+/// there, and a helper that ended is not. The third is a helper that answered and said
+/// something unexpected, which is a protocol fault rather than a transport one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stall {
+    /// The helper did not answer inside the budget and the pipe is still open.
+    TimedOut,
+    /// The pipe ended: the helper exited, or the transport dropped it.
+    Ended,
+}
+
+/// A call that produced no answer, with the kind of failure it was.
+///
+/// The message is what a route reports. The stall is what the daemon records, so
+/// that the next call can ask whether the host is still there before it waits.
+#[derive(Debug)]
+pub struct HelperFailure {
+    /// `Some` when the transport, rather than the helper's answer, was the problem.
+    pub stall: Option<Stall>,
+    /// What to tell a person, in the helper's own words where it has any.
+    pub message: String,
+}
+
+impl HelperFailure {
+    /// The helper answered, and the answer was wrong.
+    fn protocol(message: impl Into<String>) -> Self {
+        Self {
+            stall: None,
+            message: message.into(),
+        }
+    }
+
+    /// The transport, not the answer, failed.
+    fn stalled(stall: Stall, message: impl Into<String>) -> Self {
+        Self {
+            stall: Some(stall),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for HelperFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
 
 /// A host and the transport command that reaches it.
 ///
@@ -349,7 +406,7 @@ impl Connection {
     ///
     /// The helper answered nothing, answered a line that is not JSON-RPC, answered a
     /// different request, refused with an error, or stayed silent past the timeout.
-    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, HelperFailure> {
         let id = self.next_id + 1;
         self.next_id = id;
         let request = json!({
@@ -363,40 +420,74 @@ impl Connection {
         // `EPIPE` as the failure instead would name the symptom (a broken pipe) rather
         // than the fact, and would report it twice for one cause.
         let _ = writeln!(self.stdin, "{request}").and_then(|()| self.stdin.flush());
-        let line = self.read()?;
-        let response: Value = serde_json::from_str(&line).map_err(|error| {
-            format!("the helper answered something that is not JSON-RPC: {error}")
-        })?;
-        // The id is checked rather than assumed: a reply to another request taken as
-        // this one's would hand the caller somebody else's file, and the interleaving
-        // that produced it is the thing to report, not to paper over.
-        match response.get("id") {
-            Some(replied) if *replied == json!(id) => {}
-            Some(other) => return Err(format!("the helper answered request {other}, not {id}")),
-            None => {
-                return Err(format!(
-                    "the helper answered without saying which request: {}",
-                    line.trim()
-                ));
+        loop {
+            let line = self.read()?;
+            let response: Value = serde_json::from_str(&line).map_err(|error| {
+                HelperFailure::protocol(format!(
+                    "the helper answered something that is not JSON-RPC: {error}"
+                ))
+            })?;
+            // The daemon checks the id rather than assuming it. A reply to another
+            // request, taken as this one's, would hand the caller somebody else's file. An answer to an
+            // *earlier* request is a straggler, left behind by a call that already ran
+            // out of time. Skipping it is what lets one stalled call cost its own
+            // twenty seconds instead of every call after it too (issue #405). A reply
+            // with a higher id than the request is impossible and stays an error.
+            match response.get("id") {
+                Some(replied) if *replied == json!(id) => {}
+                Some(replied) if replied.as_u64().is_some_and(|answered| answered < id) => continue,
+                Some(other) => {
+                    return Err(HelperFailure::protocol(format!(
+                        "the helper answered request {other}, not {id}"
+                    )));
+                }
+                None => {
+                    return Err(HelperFailure::protocol(format!(
+                        "the helper answered without saying which request: {}",
+                        line.trim()
+                    )));
+                }
             }
+            if let Some(error) = response.get("error") {
+                let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+                let message = error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("no message");
+                return Err(HelperFailure::protocol(format!(
+                    "{method}: {message} (code {code})"
+                )));
+            }
+            return response.get("result").cloned().ok_or_else(|| {
+                HelperFailure::protocol(format!(
+                    "the helper answered {method} with neither result nor error"
+                ))
+            });
         }
-        if let Some(error) = response.get("error") {
-            let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-            let message = error
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("no message");
-            return Err(format!("{method}: {message} (code {code})"));
-        }
-        response
-            .get("result")
-            .cloned()
-            .ok_or_else(|| format!("the helper answered {method} with neither result nor error"))
+    }
+
+    /// Ask whether the helper is still there, on a budget shorter than a call's.
+    ///
+    /// This is the probe that separates a loaded host from a dead one. It shares the
+    /// connection, so it queues behind nothing that is already waiting: the caller only
+    /// probes when no call is outstanding.
+    ///
+    /// # Errors
+    ///
+    /// As [`Connection::request`], with `stall` saying whether the time or the pipe was
+    /// what ran out.
+    pub fn ping_within(&mut self, timeout: Duration) -> Result<(), HelperFailure> {
+        let budget = std::mem::replace(&mut self.timeout, timeout);
+        let answer = self.request("ping", json!({}));
+        self.timeout = budget;
+        answer.map(|_| ())
     }
 
     /// Ask the helper what it is, on the connection it already answered on.
     fn hello(&mut self) -> Result<(), String> {
-        let result = self.request("hello", json!({ "protocol": PROTOCOL }))?;
+        let result = self
+            .request("hello", json!({ "protocol": PROTOCOL }))
+            .map_err(|failure| failure.message)?;
         let protocol = result
             .get("protocol")
             .and_then(Value::as_u64)
@@ -411,17 +502,20 @@ impl Connection {
     }
 
     /// One line from the helper, or what happened instead of one.
-    fn read(&mut self) -> Result<String, String> {
+    fn read(&mut self) -> Result<String, HelperFailure> {
         match self.replies.recv_timeout(self.timeout) {
-            Ok(line) if line.trim().is_empty() => Err("the helper answered nothing".to_owned()),
-            Ok(line) => Ok(line),
-            Err(RecvTimeoutError::Timeout) => Err(format!(
-                "the helper did not answer within {:?}",
-                self.timeout
-            )),
-            Err(RecvTimeoutError::Disconnected) => {
-                Err("the helper answered nothing and closed its side".to_owned())
+            Ok(line) if line.trim().is_empty() => {
+                Err(HelperFailure::protocol("the helper answered nothing"))
             }
+            Ok(line) => Ok(line),
+            Err(RecvTimeoutError::Timeout) => Err(HelperFailure::stalled(
+                Stall::TimedOut,
+                format!("the helper did not answer within {:?}", self.timeout),
+            )),
+            Err(RecvTimeoutError::Disconnected) => Err(HelperFailure::stalled(
+                Stall::Ended,
+                "the helper answered nothing and closed its side",
+            )),
         }
     }
 }
@@ -686,10 +780,27 @@ fn hash_within(
 #[derive(Debug, Default)]
 pub struct Connections {
     live: Mutex<HashMap<String, Connection>>,
+    /// What was last observed of each host's transport.
+    ///
+    /// Kept beside the connection rather than inside it, because it outlives one. The
+    /// daemon drops a helper after a stall, and a client needs to see that as
+    /// `disconnected` and then `reconciling`. A record that died with the pipe would
+    /// report neither.
+    health: Mutex<HashMap<String, Health>>,
     /// Where an installed helper goes, when a test or a build moves it off `$HOME`.
     dir: Mutex<Option<String>>,
     /// The bytes to install, when a test supplies them instead of the build.
     bundle: Mutex<Option<Vec<u8>>>,
+    /// How long the daemon waits for one answer, when a test needs it shorter.
+    timeout: Mutex<Option<Duration>>,
+}
+
+/// One host's transport, as last observed.
+#[derive(Debug, Clone, Copy)]
+struct Health {
+    state: TransportState,
+    /// How many times the daemon saw this host change state.
+    changes: u32,
 }
 
 impl Connections {
@@ -717,6 +828,48 @@ impl Connections {
     /// `None` means "whatever the build carries", which is also the default.
     pub fn prefer_bundle(&self, bytes: Option<Vec<u8>>) {
         *self.bundle.lock().unwrap_or_else(PoisonError::into_inner) = bytes;
+    }
+
+    /// Set how long the daemon waits for an answer, so a test can stall a host for a
+    /// moment instead of twenty seconds.
+    ///
+    /// `None` is [`CALL_TIMEOUT`], which is what a daemon runs with. The same seam as
+    /// [`Self::prefer_install_dir`]: the budget is this test's, not the process's.
+    pub fn prefer_timeout(&self, timeout: Option<Duration>) {
+        *self.timeout.lock().unwrap_or_else(PoisonError::into_inner) = timeout;
+    }
+
+    /// The budget one answer gets.
+    fn budget(&self) -> Duration {
+        self.timeout
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or(CALL_TIMEOUT)
+    }
+
+    /// What the daemon last observed of `id`'s transport.
+    ///
+    /// `None` means it has not reached the host in this process, which is different
+    /// from `connected`: one is no news, and the other is a fact.
+    #[must_use]
+    pub fn transport(&self, id: &str) -> Option<TransportState> {
+        self.health
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .map(|health| health.state)
+    }
+
+    /// Record what was just observed of `id`'s transport.
+    fn note(&self, id: &str, state: TransportState) {
+        let mut health = self.health.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = health
+            .entry(id.to_owned())
+            .or_insert(Health { state, changes: 0 });
+        if entry.state != state {
+            entry.state = state;
+            entry.changes += 1;
+        }
     }
 
     /// The directory an installed helper goes in, as a shell spells it.
@@ -748,18 +901,25 @@ impl Connections {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(connection) = live.get_mut(id) {
             match connection.hello() {
-                Ok(()) => return Ok(connection.capabilities()),
+                Ok(()) => {
+                    let capabilities = connection.capabilities();
+                    self.note(id, TransportState::Connected);
+                    return Ok(capabilities);
+                }
                 // The helper died, or the transport dropped it: the next dial is the
                 // answer. Keeping a broken pipe would fail every later test of a host
                 // that has come back.
                 Err(_) => {
                     live.remove(id);
+                    self.note(id, TransportState::Disconnected);
                 }
             }
         }
+        self.note(id, TransportState::Reconciling);
         let connection = self.dial(transport)?;
         let capabilities = connection.capabilities();
         live.insert(id.to_owned(), connection);
+        self.note(id, TransportState::Connected);
         Ok(capabilities)
     }
 
@@ -778,22 +938,71 @@ impl Connections {
         params: Value,
     ) -> Result<Value, String> {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
-        if !live.contains_key(id) {
-            let connection = self.dial(transport)?;
-            live.insert(id.to_owned(), connection);
-        }
+        self.revive(id, transport, &mut live)?;
         let Some(connection) = live.get_mut(id) else {
             return Err("the connection went while it was dialling".to_owned());
         };
         let answer = connection.request(method, params);
-        if answer.is_err() {
-            // A call that failed may have left the pipe mid-conversation — a refused
-            // path returns a well-formed error, but a timeout or a broken line does
-            // not — and the next request would read the rest of this one instead of
-            // its own answer. Dropping it makes the next call dial again.
-            live.remove(id);
+        self.observe(id, &answer, &mut live);
+        answer.map_err(|failure| failure.message)
+    }
+
+    /// Make sure there is a connection that is worth a call.
+    ///
+    /// The daemon asks a host whose last call stalled whether it is still there, on a
+    /// one-second budget. A pong means the host is busy and the call may proceed.
+    /// Silence or a closed pipe means the connection is gone, and the next dial is the
+    /// answer. Without this, a stalled host costs twenty seconds twice (issue #405).
+    fn revive(
+        &self,
+        id: &str,
+        transport: &Transport,
+        live: &mut HashMap<String, Connection>,
+    ) -> Result<(), String> {
+        if self.transport(id) == Some(TransportState::Degraded) {
+            let alive = live
+                .get_mut(id)
+                .is_some_and(|connection| connection.ping_within(PROBE_TIMEOUT).is_ok());
+            if alive {
+                self.note(id, TransportState::Connected);
+            } else {
+                live.remove(id);
+                self.note(id, TransportState::Disconnected);
+            }
         }
-        answer
+        if !live.contains_key(id) {
+            self.note(id, TransportState::Reconciling);
+            let connection = self.dial(transport)?;
+            live.insert(id.to_owned(), connection);
+            self.note(id, TransportState::Connected);
+        }
+        Ok(())
+    }
+
+    /// Record what one call's outcome says about the transport.
+    ///
+    /// A refused answer is the host being alive and saying no, which is not a
+    /// transport fact at all. A timeout is a live host that is too slow, and a broken
+    /// pipe is a dead one. Those are the two states a client must not confuse.
+    fn observe(
+        &self,
+        id: &str,
+        answer: &Result<Value, HelperFailure>,
+        live: &mut HashMap<String, Connection>,
+    ) {
+        match answer {
+            Ok(_) => self.note(id, TransportState::Connected),
+            Err(failure) => match failure.stall {
+                Some(Stall::TimedOut) => self.note(id, TransportState::Degraded),
+                // A pipe mid-conversation cannot be trusted to resume in step, so the
+                // connection goes and the next call dials again.
+                Some(Stall::Ended) => {
+                    live.remove(id);
+                    self.note(id, TransportState::Disconnected);
+                }
+                None => {}
+            },
+        }
     }
 
     /// Test host `id` through a program that is already on the host, installing nothing.
@@ -813,15 +1022,22 @@ impl Connections {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(connection) = live.get_mut(id) {
             match connection.hello() {
-                Ok(()) => return Ok(connection.capabilities()),
+                Ok(()) => {
+                    let capabilities = connection.capabilities();
+                    self.note(id, TransportState::Connected);
+                    return Ok(capabilities);
+                }
                 Err(_) => {
                     live.remove(id);
+                    self.note(id, TransportState::Disconnected);
                 }
             }
         }
-        let connection = Connection::dial(program, args)?;
+        self.note(id, TransportState::Reconciling);
+        let connection = Connection::dial_within(program, args, self.budget())?;
         let capabilities = connection.capabilities();
         live.insert(id.to_owned(), connection);
+        self.note(id, TransportState::Connected);
         Ok(capabilities)
     }
 
@@ -839,18 +1055,44 @@ impl Connections {
         params: Value,
     ) -> Result<Value, String> {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        // The same stalled-host rule as [`Self::revive`], for the program-based path a
+        // test and a stand-in use. One rule, two ways to reach a helper.
+        if self.transport(id) == Some(TransportState::Degraded) {
+            let alive = live
+                .get_mut(id)
+                .is_some_and(|connection| connection.ping_within(PROBE_TIMEOUT).is_ok());
+            if alive {
+                self.note(id, TransportState::Connected);
+            } else {
+                live.remove(id);
+                self.note(id, TransportState::Disconnected);
+            }
+        }
         if !live.contains_key(id) {
-            let connection = Connection::dial(program, args)?;
-            live.insert(id.to_owned(), connection);
+            self.note(id, TransportState::Reconciling);
+            match Connection::dial_within(program, args, self.budget()) {
+                Ok(connection) => {
+                    live.insert(id.to_owned(), connection);
+                    self.note(id, TransportState::Connected);
+                }
+                Err(error) => {
+                    // A dial that failed is not "reconciling" for ever: there is nothing
+                    // in progress any more.
+                    self.note(id, TransportState::Disconnected);
+                    return Err(error);
+                }
+            }
         }
         let Some(connection) = live.get_mut(id) else {
             return Err("the connection went while it was dialling".to_owned());
         };
+        // The seam belongs to the call, not to the connection. A test sets it after a
+        // handshake, and a connection dialled before the seam would otherwise keep the
+        // twenty-second budget for every call after it.
+        connection.timeout = self.budget();
         let answer = connection.request(method, params);
-        if answer.is_err() {
-            live.remove(id);
-        }
-        answer
+        self.observe(id, &answer, &mut live);
+        answer.map_err(|failure| failure.message)
     }
 
     /// Start the helper on a host: install it when this build carries one, else use
@@ -868,8 +1110,9 @@ impl Connections {
 
     /// The same helper, with the reply queue a request/response conversation needs.
     fn dial(&self, transport: &Transport) -> Result<Connection, String> {
+        let timeout = self.budget();
         self.start(transport, |session| {
-            Connection::from_session(session, CALL_TIMEOUT)
+            Connection::from_session(session, timeout)
         })
     }
 
@@ -947,6 +1190,121 @@ impl Connections {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_helper_is_degraded_and_a_dead_one_is_disconnected() {
+        use acpilot_proto::host::TransportState;
+        use std::time::Duration;
+
+        // The stand-in is POSIX `sh`, because that is what the install path needs and
+        // what the existing stand-ins already are. Nothing to assert without one.
+        let can_run = std::process::Command::new("sh")
+            .args(["-c", "command -v sed >/dev/null"])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !can_run {
+            return;
+        }
+
+        // A stand-in helper: it answers `hello` and `ping`, ignores the first `fs.read`
+        // for longer than the budget, and answers later ones. That is a loaded host.
+        let directory = tempfile::tempdir().expect("temp dir");
+        let script = directory.path().join("helper.sh");
+        std::fs::write(
+            &script,
+            r#"reads=0
+while IFS= read -r line; do
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%\}*}
+  case "$line" in
+    *'"method":"hello"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping","fs.read"]}}\n' "$id" ;;
+    *'"method":"ping"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"pong":true}}\n' "$id" ;;
+    *'"method":"fs.read"'*)
+      reads=$((reads + 1))
+      # The first read is never answered. The loop stays free, so `ping` still is:
+      # a host that is saturated by one request, not a shell that slept through the
+      # probe. A sleeping stand-in made the probe fail and measured the sleep.
+      if [ "$reads" -eq 1 ]; then continue; fi
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"ok":true}}\n' "$id" ;;
+    *)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
+  esac
+done
+"#,
+        )
+        .expect("the stand-in helper");
+        let args = vec![script.display().to_string()];
+
+        let connections = Connections::new();
+        // Both handshakes run on the real budget. This test does not measure how fast a
+        // stand-in starts, and a short budget here failed on a loaded machine.
+        connections
+            .probe_with("stall", "sh", &args)
+            .expect("the stand-in shakes hands");
+        assert_eq!(
+            connections.transport("stall"),
+            Some(TransportState::Connected),
+            "a handshake is a fact about the transport"
+        );
+
+        // A helper that exits is the other state: the pipe ends, so nothing waits.
+        let dying = directory.path().join("dying.sh");
+        std::fs::write(
+            &dying,
+            r#"while IFS= read -r line; do
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%\}*}
+  case "$line" in
+    *'"method":"hello"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping","fs.read"]}}\n' "$id" ;;
+    *)
+      exit 0 ;;
+  esac
+done
+"#,
+        )
+        .expect("the dying helper");
+        let dying_args = vec![dying.display().to_string()];
+        connections
+            .probe_with("dead", "sh", &dying_args)
+            .expect("the second stand-in shakes hands");
+
+        // Longer than any shell loop needs to answer, even with twenty-four test threads
+        // sharing the machine, and far shorter than the stand-in's four-second stall. A
+        // shorter budget measured the CI runner's load rather than the helper's state,
+        // and failed once in a full-suite run for that reason.
+        connections.prefer_timeout(Some(Duration::from_millis(1_500)));
+
+        let first = connections.request_with("stall", "sh", &args, "fs.read", json!({}));
+        assert!(first.is_err(), "a silent helper answered a call");
+        assert_eq!(
+            connections.transport("stall"),
+            Some(TransportState::Degraded),
+            "a live helper that ran out of time is degraded, not disconnected"
+        );
+
+        // The next call asks whether the helper is still there before it waits the
+        // whole budget on it, and this one answers in time.
+        let second = connections.request_with("stall", "sh", &args, "fs.read", json!({}));
+        assert!(second.is_ok(), "a revived connection failed: {second:?}");
+        assert_eq!(
+            connections.transport("stall"),
+            Some(TransportState::Connected),
+            "an answered call is connected again"
+        );
+
+        let gone = connections.request_with("dead", "sh", &dying_args, "fs.read", json!({}));
+        assert!(gone.is_err(), "a helper that exited answered a call");
+        assert_eq!(
+            connections.transport("dead"),
+            Some(TransportState::Disconnected),
+            "a pipe that ended is disconnected"
+        );
+    }
 
     #[test]
     fn the_install_script_writes_exactly_the_bytes_it_was_given() {

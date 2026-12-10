@@ -356,12 +356,22 @@ which is the kind of gap this review exists to catch.
 ## Hosts
 
 `GET /v1/hosts` returns `HostSummary[]`, the daemon's own host first:
-`{ id, label, kind, connected, capabilities? }`. `kind` is `local`, `ssh` or `wsl`.
-`capabilities` is `{ filesystem, pty, spawn, lsp }` and is absent until the host
-has answered once. The local host is always `connected` with every capability
+`{ id, label, kind, connected, transport?, capabilities? }`. `kind` is `local`, `ssh`
+or `wsl`. `capabilities` is `{ filesystem, pty, spawn, lsp }` and is absent until the
+host answers once. The local host is always `connected` with every capability
 true. The daemon runs on it, so a false field would mean a platform this build
 cannot run on at all. A false field is how a client learns not to offer an agent
 on a host that can edit files but cannot start a process.
+
+`transport` is what the daemon last observed of the connection: `connected`,
+`degraded`, `disconnected` or `reconciling`. It is absent until the daemon
+reaches the host in this process. That is not the same fact as `connected: false`.
+One is no news and the other is a failure. `degraded` is the state issue #405 is
+about. The helper is alive and did not answer a one-second probe in time, because
+the host is under a build. A client must keep its buffers, terminals and session
+open in that state and show it, rather than reloading a workspace that is not gone.
+`connected` is true for `connected`, `degraded` and `reconciling`, because the host
+answered at some point and the pipe did not end.
 
 `POST /v1/hosts` takes `CreateHostRequest { kind, address? }` and answers `201`
 with the summary, `connected: false` and no capabilities. `address` is

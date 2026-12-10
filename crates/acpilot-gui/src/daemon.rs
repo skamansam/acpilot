@@ -235,6 +235,43 @@ pub fn theme_for(
     GuiTheme::from_extensions(extensions, preferences.theme_for(ThemeSurface::Gui))
 }
 
+/// How often the transport badge asks the daemon what its hosts are doing.
+///
+/// Faster than the stats bar because a stalled workspace is something a person is
+/// waiting to be told about. The request is one row per host.
+const HOST_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Follow the daemon's host rows, calling `sink` with every answer.
+///
+/// The badge is the daemon's reading, not this window's. A client that timed out on
+/// its own would disagree with the terminal and the page about the same host. They
+/// would disagree exactly when somebody needs them to agree (P19-7). A failed
+/// request reaches no sink, so the last state stays on screen rather than blanking
+/// for one poll.
+pub fn follow_hosts(
+    endpoint: String,
+    token: Option<String>,
+    sink: impl Fn(Vec<acpilot_proto::host::HostSummary>) + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        runtime.block_on(async move {
+            let client = client(&endpoint, token.as_deref());
+            loop {
+                if let Ok(hosts) = client.hosts().await {
+                    sink(hosts);
+                }
+                tokio::time::sleep(HOST_POLL).await;
+            }
+        });
+    });
+}
+
 /// Follow the daemon's integration stats, calling `sink` with every answer.
 ///
 /// A thread of its own, for the same reason the settings subscription has one: a
@@ -383,8 +420,8 @@ fn resolve_theme(
 
 /// Project one resolved `GET /v1/themes` row into the window's palette.
 ///
-/// The daemon already walked `extends` and refused a theme with a hole, so this
-/// parses colours and checks every UI token is still present; it does not resolve
+/// The daemon already walked `extends` and refused a theme with a hole. This parses
+/// colours and asserts every UI token is still present. It does not resolve
 /// anything a second time. A value that does not parse names the token, because a
 /// window that silently kept its old colour would look like a layout bug.
 fn theme_from_summaries(themes: &[ThemeSummary], id: &str) -> Result<GuiTheme, String> {

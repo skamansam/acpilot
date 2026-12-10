@@ -62,7 +62,11 @@ pub mod drivers;
 // The daemon's settings: two files, then the flags (P3-1). Public because the
 // binary resolves them before it has an `AppState` to attach them to.
 pub mod config;
-mod files;
+// Reading and writing one workspace, and the outbox that holds a save the host was
+// too busy to take. Public because it owns the limit a client reads. A refused edit
+// names the cap, and a client that guessed another one would offer a save this
+// daemon will not keep.
+pub mod files;
 // Status, diff, tree and log over the workspace's repository, from the host's
 // own `git`: the source-control pane's read half (P6.5-2).
 mod git;
@@ -492,6 +496,9 @@ pub struct AppState {
     /// client that connects after a server saw a problem is told it on connect rather
     /// than drawing an empty gutter until the next save.
     diagnostics: Arc<Mutex<DiagnosticsStore>>,
+    /// The buffers a client could not write, held so a stalled host does not cost a
+    /// person their typing (P19-3).
+    outbox: Arc<files::Outbox>,
 }
 
 /// How many files the daemon keeps the last problems for.
@@ -564,6 +571,7 @@ impl Default for AppState {
             language_servers: Arc::new(lsp::Servers::new()),
             diagnostics_changes: broadcast::channel(EVENT_BUFFER).0,
             diagnostics: Arc::default(),
+            outbox: Arc::new(files::Outbox::new()),
         }
     }
 }
@@ -679,6 +687,22 @@ impl AppState {
     /// The profile directory, when this daemon was started with one.
     pub fn profile_root(&self) -> Option<&std::path::Path> {
         self.profile_root.as_deref()
+    }
+
+    /// Keep the edit outbox in `dir`, so a restart can report what it inherits.
+    ///
+    /// Without this the queue lives as long as the process, which is the library's
+    /// and a test's answer. This value does not write into somebody's home directory
+    /// uninvited.
+    #[must_use]
+    pub fn with_outbox(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.outbox = Arc::new(files::Outbox::at(dir));
+        self
+    }
+
+    /// The buffers this daemon is holding.
+    pub(crate) fn outbox(&self) -> &Arc<files::Outbox> {
+        &self.outbox
     }
 
     /// Serve this profile's agents.
@@ -961,7 +985,7 @@ impl AppState {
     /// The daemon watches rather than each client because a client may not be able
     /// to see this machine's files: a window, a browser, or anything reaching the
     /// daemon over TCP. `GET /v1/events` carries the answer, and a client applies a
-    /// frame the same way it applies the settings it reads at launch.
+    /// frame the same way it applies the settings it reads at startup.
     ///
     /// A daemon with no workspace, or whose settings no watcher can reach, still
     /// serves the first frame of a stream from [`Self::preferences`]: the fallback
@@ -1581,6 +1605,9 @@ pub fn state_for_profile(
         // beside `providers.toml`, and a run is appended under the profile's state.
         .with_recipes(profile.recipes_dir())
         .with_run_log(profile.data_dir())
+        // The outbox is profile state. A queued edit is the person's unsaved work,
+        // so it belongs beside the profile that opened it.
+        .with_outbox(profile.data_dir())
         // A malformed declaration is a startup failure rather than an empty list:
         // the daemon would otherwise look healthy while the rows somebody wrote
         // were silently absent.
@@ -1615,19 +1642,20 @@ pub fn state_for(
         Some(directory) => state_for_profile(directory, workspace),
         None => Ok(AppState::new()
             .with_install(running_install())
-            .with_workspace(workspace_at(workspace)?)),
+            .with_workspace(workspace_at(workspace)?)
+            .with_outbox(acpilot_profile::data_dir())),
     }
 }
 
-/// The state a launch serves, with the background work a daemon is.
+/// The state a run serves, with the background work a daemon is.
 ///
 /// One function for the binary and for embedded mode, because the parts after the
-/// state are not optional: the terminal reaper ends the processes an agent opened
-/// and never released, the mirror makes an agent's terminal watchable, and the
-/// settings watch is how a client behind a socket sees a theme saved on this
-/// machine. A second launch path that remembered only some of them would be a
-/// daemon that behaves differently depending on who started it — which is exactly
-/// what P6-11's single code path is for.
+/// state are not optional. The terminal reaper ends the processes an agent opened
+/// and never released. The mirror makes an agent's terminal watchable. The settings
+/// watch is how a client behind a socket sees a theme saved on this machine. A
+/// second start path that remembered only some of them would be a daemon that
+/// behaves differently depending on who started it. P6-11's single code path
+/// exists to prevent exactly that.
 ///
 /// # Errors
 ///
@@ -1642,9 +1670,9 @@ pub fn startup(
 /// [`startup`] with a store cache shared by several profiles in one daemon.
 ///
 /// The cache is the P4-4 limit: four open databases, least recently used going
-/// first. A single-profile launch gets its own cache and the same behaviour; the
-/// multi-profile daemon passes one cache to every profile so the limit is about
-/// the process, not each identity in it.
+/// first. A daemon with one profile gets its own cache and the same behaviour. The
+/// multi-profile daemon passes one cache to every profile. That limit is about the
+/// process, not each identity in it.
 ///
 /// # Errors
 ///
@@ -1702,7 +1730,7 @@ fn store_path(profile: Option<&std::path::Path>) -> PathBuf {
         )
 }
 
-/// Where the daemon keeps the transcripts of a profile-less launch.
+/// Where the daemon keeps the transcripts of a run with no profile.
 ///
 /// `<data>/sessions`, moved with the rest of Acpilot's state by `ACPILOT_HOME`.
 /// A named profile uses its own data directory through [`transcript_dir_for`].
@@ -1849,8 +1877,8 @@ fn agents_doc() {}
 
 /// `GET /v1/permissions?status=pending[&session=]`.
 ///
-/// Pending requests are state, not history: a client that reconnects fetches
-/// this instead of replaying `permission.requested` frames. Only `pending` is a
+/// Pending requests are state, not history: a client that reconnects reads this
+/// list instead of replaying `permission.requested` frames. Only `pending` is a
 /// state v1 can list; anything else is refused rather than answered with an
 /// empty list that would look like "nothing to do".
 async fn permissions(
@@ -1895,7 +1923,7 @@ struct PendingQuery {
 /// history: the daemon has one current answer, and a client that connects should
 /// be told what it is rather than learn it only when somebody edits a file.
 /// Requests are not replayed — one that arrived while a client was away is
-/// recovered by fetching the pending list, which is state; replaying old prompts
+/// recovered by reading the pending list, which is state. Replaying old prompts
 /// would ask a person to answer something already answered
 /// (`site/src/content/docs/developers/reference/api.md`).
 async fn events(State(state): State<AppState>) -> Response {
@@ -1989,7 +2017,7 @@ enum Step {
     PreferenceError(Result<String, broadcast::error::RecvError>),
     /// A language server published problems, or that subscription ended.
     Diagnostics(Result<acpilot_proto::file::DiagnosticsNotice, broadcast::error::RecvError>),
-    /// An extension was installed, removed, activated or deactivated.
+    /// A person installed, uninstalled, activated or deactivated an extension.
     Extensions(Result<extensions::Notice, broadcast::error::RecvError>),
 }
 
@@ -2521,8 +2549,9 @@ fn palette_frame(state: &AppState) -> Option<Event> {
 /// It has a token field because on a TCP listener every route — the contract this
 /// page renders included — needs `Authorization: Bearer`, and a browser has no
 /// way to attach one to a typed address. The field is the one path to the
-/// document: the page fetches `/v1/openapi.json` itself with that header and hands
-/// the parsed document to Swagger, and every "Try it out" call carries it too.
+/// document. The page reads `/v1/openapi.json` itself with that header. It hands
+/// the parsed document to Swagger, and every "Try it out" call carries the header
+/// too.
 /// Nothing is stored, so a reload asks again rather than leaving a bearer token in
 /// a web storage area for the life of the tab.
 #[cfg(feature = "docs")]

@@ -63,6 +63,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The daemon's transport state. Only drawn when it is not connected: a healthy
+   host is not news, and a word that is always there stops earning a look. */
+.transport {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+
+.transport[data-state='degraded'] {
+  color: var(--warning);
+}
+
+.transport[data-state='disconnected'] {
+  color: var(--danger);
+}
+
+.transport[data-state='reconciling'] {
+  color: var(--accent-high);
+}
+
 main {
   width: min(64rem, 100%);
   margin: 0 auto;

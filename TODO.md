@@ -13,7 +13,11 @@ interfaces, zero rewrites.**
   `P4.5` models, `P4.6` mod shop, `P5` command line, `P6` editor,
   `P6.5` version control. Then `P7` language intelligence, `P8` remote hosts,
   `P9` Windows, `P10` desktop, `P11` web, `P12` release, `P13` chat,
-  `P14` studio.
+  `P14` studio, `P15` forge, `P18` project identity, `P19` resilient transport.
+- `P16` and `P17` are taken. They belong to two proposals that live on the board
+  and not in this file: Checkride (epic #310) and the UI foundation review
+  (#332). A new phase takes the next free number, which is why the two design
+  notes below landed as `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.
 - "DoD" (definition of done) is stated per phase. It is deliberately testable.
 - Anything marked **[decide]** needs a short ADR in `site/src/content/docs/developers/decisions/` before code lands.
@@ -3220,7 +3224,7 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
 
 ---
 
-## Chat phase (P13) — Chats, calls, and screen sharing (post-v1, ≈40 days)
+## Chat phase (P13) — Chats, calls, and screen sharing (post-v1, ≈52 days)
 
 A chat is where a team decides what the agent should do next, so it belongs where the work
 does: one **global** chat per profile, and one **project** chat per workspace. A named agent
@@ -3231,6 +3235,11 @@ The chat phase (P13) is deliberately after v0.1. The product is designed around 
 a chat adds a second person, which means identity, invites, a server to run, and a data
 boundary that did not exist before. Shipping a half-answer here would turn a local-first
 tool into an accidental social network.
+
+The phase also carries the **formation**: one roster per workspace, where a person's client and
+an agent session are the same kind of participant, and a terminal is a pane with one driver and
+several viewers. Goals 3 and 4 in `site/src/content/docs/developers/architecture/goal-assessment.md`
+land here. The design is `site/src/content/docs/developers/architecture/formation.md`.
 
 What is scoped out on purpose:
 
@@ -3330,6 +3339,41 @@ What is scoped out on purpose:
   - **DoD:** two teammates and one named agent in a project chat, a three-way call with one
     screen share, a reconnect that neither duplicates nor drops a message, and a call whose
     media never touches the daemon's API.
+
+- [ ] **P13-8 · Presence and follow** (5d)
+  - The design in `site/src/content/docs/developers/measurements/presence-follow-2026-11-21.md`,
+    served by one daemon: a per-workspace roster in memory, a full snapshot on connect and after
+    every change, and `share`, `cursor`, `follow` and `viewport` frames.
+  - The roster holds a person's client and an agent session in one shape, so the transcript, the
+    terminal list and the status line read one list rather than two. An agent's row is its
+    session, and its activity is its last edit or tool call.
+  - Ephemeral by construction: nothing is written to the store or the audit log, an expiry
+    removes a crashed client after 45 s, the roster caps at 16, and cursor sharing is off until
+    a person turns it on for that client. Following is a request the target accepts, not a
+    subscription the follower creates.
+  - The carrier is an enum, not a socket, so the relay half is additive when P13-2 lands. The
+    daemon refuses a presence request that names a remote workspace until then.
+  - **DoD:** two windows of one person see each other; a cursor outside the workspace root
+    closes the socket; a target that is not sharing receives no follow; revoking sharing ends
+    every follow within one frame; a `SIGKILL`ed client leaves the roster in 45 s; the roster
+    cap holds; presence writes nothing to disk.
+- [ ] **P13-9 · Shared terminals** (7d)
+  - A terminal is a pane with one **driver** and N **viewers**. The daemon parses each attached
+    terminal into a `vt100` screen, so a viewer that joins late receives the current screen and a
+    scrollback tail instead of restarting the program. [decide] D29.
+  - A viewer receives frames and sends nothing. The driver grants input, which is a lock rather
+    than a merge: one program reads one byte stream. Revocation happens in the daemon, and the
+    next keystroke from a revoked viewer is refused by name.
+  - An agent's terminal is in the roster and watchable by default. Watching a PTY agent's screen
+    is the same feature as watching a colleague's shell, and it is how a `freebuff` session shows
+    what it is doing. A human's shell is watchable only after the driver grants it, because a
+    screen can hold a secret value.
+  - A viewer's disconnect never ends the program, and the program is told the driver's size, not
+    a viewer's. Learning the size from the wrong client resizes a build under someone's hands.
+  - **DoD:** two clients attach one shell and both watch a build; only the driver's keys reach
+    the PTY until a grant; revoking stops input; a late viewer sees the current screen; the
+    daemon's per-terminal screen stays inside its bound; killing a viewer leaves the program
+    running and its screen intact.
 
 ---
 
@@ -3587,6 +3631,272 @@ the repository, not just "merge".
 - **Blocked on:** the service phase's SQLite (P3-7) for the cache, the profiles phase's secrets
   (P4-5) for the token, and the version-control phase (P6.5) for turning a session's branch into a
   pull request without asking the user which repository they meant.
+
+---
+
+## Project identity phase (P18) — an agent and a login that belong to a project (post-v1, ≈20 days)
+
+v0.1 is one person, one profile and one agent per context. A project that carries its own
+agent choice and its own login is a second axis, and it changes the config cascade that every
+`explain` path reads. That is why it is its own phase and not a P4 ticket: P4 shipped, and a
+ticket added to a closed phase misreports the phase's state.
+
+The goal is concrete. A work repository uses the work Devin login and a personal repository
+uses the personal one. A folder of repositories sets that once for everything under it. No
+secret is ever written into the repository, because a repository is cloned and shared.
+
+The design is `site/src/content/docs/developers/architecture/project-identity.md`. Sharing the
+agent itself is P18-5 and P18-6, and the design is
+`site/src/content/docs/developers/architecture/agent-hangar.md`.
+
+- [ ] **P18-1 · Workspace agent binding** (2d)
+  - `.acpilot/config.toml` gains an `[agents]` table: `default`, `login`, `allow`, `deny`. Every
+    value is a name. No key, no token, no `env` map, and no agent definition, because `agents.toml`
+    v1 is the only place an agent is declared and its schema is frozen (D6).
+  - One new layer in the cascade, between `ACPILOT_*` and the profile default. A layer that names
+    something it cannot resolve is a refusal that names both files, never a fallback. Guessing
+    here means a work repository running on a personal login.
+  - A cloned repository supplies this file, so it is untrusted input: the first read asks whether
+    to trust the directory, a declined project applies no binding, and a binding may only name an
+    agent the profile already declares. It cannot change `policy.toml`.
+  - **DoD:** a project naming a declared agent uses it; a project naming an undeclared one is
+    refused with both paths; a declined trust prompt applies nothing; a `deny` that excludes the
+    `default` is refused; a project file containing a literal secret value is refused by line.
+- [ ] **P18-2 · Project key and project login** (4d)
+  - The keyring gains a project namespace. A project key is the normalised origin URL when the
+    repository has one, else the canonical workspace root; a parent folder may hold a **group
+    key**, and the nearest group wins. The key is recorded in `<data>/index.sqlite`, so a client
+    looks it up rather than computing it. [decide] D27.
+  - `acpilot project login <agent>` writes the value to the keyring and records the name in the
+    project marker. `acpilot project logout` removes the keyring entry and leaves the name, so the
+    next launch says `login needed` rather than choosing a different one.
+  - The keyring entry name is derived from the project key, never supplied by the repository, so
+    one project cannot name another's entry. A keyring the platform does not have is an error that
+    names the platform, not a silent fall back to a file.
+  - **DoD:** two clones of one repository share a login after one prompt; a folder-level login
+    covers every repository under it; a workspace outside the group does not see it; a login for
+    project A cannot be resolved from project B even with the same name; moving the clone keeps
+    the login; no secret appears in any file under the repository after any command.
+- [ ] **P18-3 · Explain, refuse, and say which login** (2d)
+  - `acpilot config explain agents.default` names the layer, the file and the project key that won,
+    and the settings origin tracking already carries the layer, so this is a new row and not a new
+    mechanism.
+  - A credential the provider rejects becomes `login needed for <project>`, not `agent_failed`. The
+    retry path names the command that fixes it, and the status line shows the project key and the
+    agent's source, so "which login is this using" has an answer on screen.
+  - **DoD:** an explain names the new layer for every one of its keys; an expired login produces the
+    named error and the command; no message prints a secret or a keyring value.
+- [ ] **P18-4 · API and CLI** (2d)
+  - Routes for the binding, the project key and a login write, and CLI verbs that are typed calls to
+    them. A response carries a login's *name* and never its value; a write accepts a value and
+    returns nothing that echoes it.
+  - The binding is part of the workspace row a client already reads, so no UI invents a second
+    lookup and the TUI, the desktop app and the browser agree about which agent a project prefers.
+    The v1 route list does not move: these are additions, and the API page's `Planned` table tracks
+    them until they are served.
+  - **DoD:** a script sets a login, reads the binding, and runs a session with it; a read never
+    returns a secret; the web, TUI and GUI show the same default agent for the same workspace.
+- [ ] **P18-5 · Session owner: bring your own agent, or pool one** (3d)
+  - A session gains `owner` and `mode: byo | pooled`. `byo` is the default and means each
+    participant runs their own agent for their own turns, with no credential crossing. `pooled` is
+    one process with several viewers, and the owner prompts and answers permissions unless policy
+    names another person.
+  - A `pooled` session states in its header who pays and who approves, before anyone types. A
+    viewer cannot answer a permission because a chat message is not a grant.
+  - Changing `owner` mid-session is refused: a retried turn after the change would run under a
+    different credential than the one that started it, and the transcript would not say which.
+  - **DoD:** two participants hold one `byo` session each and no credential, transcript or pending
+    list crosses; a `pooled` session admits a viewer who sees the transcript and answers nothing; an
+    ownership change is refused with the reason; the header names the owner for both modes.
+- [ ] **P18-6 · The agent hangar: export and import a bundle** (3d)
+  - A bundle is a directory or a `.tar.zst`: `manifest.json` (`schema_version`, sender, signature,
+    file digests), one unmodified v1 `[[agents]]` entry, the recipe it was promoted from, and its
+    skills. No new manifest field, because `agents-v1` is frozen.
+  - No secret, ever: every `env` value is a `keyring:` reference name, an export refuses an entry
+    that holds a literal value, and an import refuses to run one. A bundle describes an agent; it
+    does not lend a credential.
+  - Import is a review. It shows a field-by-field diff against the profile's own entries, imports
+    `untrusted`, and stays unstartable until a person pins the program's digest with the route that
+    already records agent pins. A signature proves the file arrived intact; the pin is what makes
+    it safe to run.
+  - **DoD:** an agent exported from one profile imports into another with a diff; no keyring value
+    is present in the bundle; the imported agent refuses to start until pinned; a bundle edited to
+    change `command` fails the pin and names the field; a bundle with a mismatched digest is
+    refused by file name.
+- [ ] **P18-7 · Rename the model lab to the agent hangar** (2d)
+  - A hangar is where an airframe is kept, fitted out and handed to another pilot. A lab is where
+    something is tested. The rest of the manual already says ground school, flight deck and flight
+    plan, so this is the one word that arrived from elsewhere.
+  - What moves: the menu rows, the page title, the status-line text, `crates/acpilot-tui/src/lab.rs`,
+    the `Ctrl-K M` label, `site/src/content/docs/flight-test/`, the palette row in `acpilot-demo`,
+    and the prose in README and `TODO.md`. What does not move: any route path, because the v1 API is
+    frozen, and `schema_version`, because the manifest schema is frozen too.
+  - **DoD:** no user-visible string says "model lab"; the TUI and the palette say agent hangar; the
+    docs page is renamed with a redirect; every route and schema is byte-identical; the TUI test
+    that asserts the page title names the hangar.
+- [ ] **P18-8 · Tests** (2d)
+  - Precedence is tested as a table, because the new layer is the one that can run the wrong
+    identity: flag, env, project, profile, global, built-in, each winning alone and each refusing a
+    name it cannot resolve.
+  - The trust prompt and the keyring namespace get their own suites, since both are security
+    properties rather than features: a declined project applies nothing, and a project key cannot
+    reach a sibling's entry.
+  - **DoD:** the table passes for all six layers; a project cannot resolve a sibling's login; the
+    export/import round trip runs an agent under the recipient's own login and never the sender's.
+
+---
+
+## Resilient transport phase (P19) — a loaded host is not a dead one (post-v1, ≈22 days)
+
+A WSL host under `cargo build` is not disconnected. It is busy. VS Code treats the stall as a
+fatal disconnect and reloads the window, which throws the workspace away. Issue #405 is the
+report; the design is `site/src/content/docs/developers/architecture/resilient-transport.md`.
+
+Three properties already hold, and the phase builds on them rather than replacing them: a client owns its buffer and edits optimistically, a session stream replays from its transcript and answers an un-replayable id with `resync`, and a terminal attach replays a tail before it follows. What is missing is a way to tell a stall from an exit, and a place to put edits made during one.
+
+Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helper answers a `ping`, the host row carries a four-state `transport`, a stalled retry is probed in one second instead of waited on for twenty, a late answer to a timed-out call is skipped by id instead of being read as the next call's, and a remote terminal's output queue is bounded. Each ticket below records its own share in a `Started:` line.
+
+- [ ] **P19-1 · Framed transport with priority lanes** (4d)
+  - Replace JSON lines between `acpilotd` and `acpilotd-helper` with a length-prefixed frame that
+    carries a lane, a sequence and a kind. Lane 0 is control (ping, pong, cancel, buffer dirty,
+    permission answer), lane 1 is RPC and buffer sync, lane 2 is bulk (PTY output, search, large
+    reads). Lane 0 has a reserved ring that lane 2 cannot consume, so a heartbeat is a fact about
+    the transport rather than about a build. [decide] D30.
+  - Bounded channels per stream. Lane 2 drops its oldest frame and sets `skipped_bytes`; lanes 0
+    and 1 apply pressure instead of dropping. A build must not be able to OOM the daemon through a
+    slow consumer.
+  - The handshake carries a protocol number. An unknown number is refused by name and the daemon
+    re-uploads the helper; a host that cannot be re-uploaded keeps the lines protocol, and the
+    fallback is reported rather than silent. Both ends ship together, and this is the one change
+    that can strand a running remote host.
+  - **DoD:** a lane-0 ping answers while a lane-2 flood is in progress; a stalled consumer produces
+    `skipped_bytes` and no unbounded growth; an old helper is refused by protocol number and
+    replaced; every existing helper operation (file, PTY, LSP) round-trips on the new frame.
+  - **Open (2026-12-08):** not started, and the argument for it is weaker than issue #405 assumes.
+    The daemon opens **one helper per terminal** (`crates/acpilotd/src/pty_remote.rs`), so a build
+    log never queues behind a control message on the shape that matters. Framing is still the right
+    answer for one connection carrying everything, and D30 still decides it. What landed instead was
+    the liveness probe below, which answers the same question for the shared per-host connection
+    without a protocol break.
+- [ ] **P19-2 · Four-state transport health, as data** (3d)
+  - `connected`, `degraded`, `disconnected`, `reconciling`, decided by the daemon and exposed on the
+    host and session rows, so every client renders one badge from one fact. 3 s without a lane-0
+    pong is `degraded`; EOF, a child exit or a user abort is `disconnected`.
+  - `degraded` keeps local edits flowing, pauses background work (indexing, prefetch, speculative
+    LSP), and closes nothing: not a buffer, not a terminal, not a session. A client that computes
+    its own timeout produces a second opinion, and the two disagree exactly when it matters.
+  - **DoD:** stopping the helper's process group flips the state to `degraded` within 3 s and back
+    to `connected` on `CONT`; the UI accepts keys throughout; no buffer, pane or session is closed;
+    the thresholds are named in a measurement note rather than in three clients.
+  - **Started 2026-12-08:** `HostSummary.transport` carries `connected`, `degraded`,
+    `disconnected` or `reconciling`, overlaid at read time from `Connections::transport` so a stored
+    row cannot be stale. The helper answers `ping` (`METHODS` now has 18 names). A call that times
+    out leaves the connection in place and marks the host `degraded`; the next call probes it with
+    `PROBE_TIMEOUT` (1 s) before spending the twenty-second budget, and a pong returns the host to
+    `connected`. A reply to an earlier request is skipped by id, so a timed-out call's late answer
+    is not read as the next call's. A dead pipe is `disconnected` and the next call dials again
+    through `reconciling`. Tests: `helper::tests::a_stalled_helper_is_degraded_and_a_dead_one_is_disconnected`
+    drives two real `sh` stand-ins, and `wire_contract.rs` pins the four wire spellings.
+  - **Open:** no background heartbeat, so a host that goes quiet while nothing calls it keeps the
+    state of its last call. The 3 s and 45 s thresholds are not measured. No client draws the state
+    (P19-7), and `reconciling` is momentary rather than a period a person can see.
+- [ ] **P19-3 · Edit outbox and buffer reconciliation** (4d)
+  - Each open buffer carries `base_hash` and a local revision. While degraded, edits queue in a
+    bounded outbox. On reconcile, an unchanged `base_hash` flushes the queue in order. A changed one
+    shows an inline diff against the file's `etag` and never overwrites disk.
+  - The outbox is mirrored in daemon state so a second window can see that edits are queued, and the
+    queue is reported as unsent when a daemon restart loses it. A reconnect is a replay of the
+    missed sequence, then a flush, then connected.
+  - **Started 2026-12-09:** the daemon half is in. `POST /v1/files/outbox` parks a buffer with its
+    `base_etag`. `GET /v1/files/outbox` lets a second window see the queue. `POST /v1/files/outbox/flush`
+    compares each file against that base and writes only an unchanged one. `DELETE /v1/files/outbox`
+    discards. A later save of one buffer replaces the earlier text and keeps the first base, so three
+    saves land as one write. The queue is bounded at 64 buffers and 4 MiB, and it refuses an edit
+    rather than evicting one. It is kept in `<data>/outbox.json`, and a restart lists what it inherited
+    as `unsent`. Tests: six in `crates/acpilotd/tests/outbox.rs` cover the flush, the conflict, the
+    replace, the restart, the bound and a path that escapes.
+  - **Clients 2026-12-10:** the TUI and the web editor both hand a refused save to the outbox instead
+    of dropping it. The TUI writes with `queue_edit` when `PUT /v1/files` fails, and flushes the queue
+    on the first `GET /v1/hosts` answer that is `connected` after one that was not. The page queues
+    from `save()`'s failure path and flushes when the palette stream reopens. A conflict is carried to
+    the status line or the page's note by path, never smoothed over.
+  - **Open:** a conflict is still a sentence, not the inline diff the ticket asks for, and nothing
+    offers a merge against the file's `etag`. The reconnect does not replay the missed event sequence
+    before the flush. The desktop app has no editor, so it has nothing to queue.
+    The permission clause is untouched: that answer is already idempotent by id on its own route.
+  - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
+    the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather
+    than replaying it silently; a permission answer is retried with the same id and applied once.
+- [ ] **P19-4 · PTY coalescing and cancellation** (2d)
+  - Coalesce terminal output into 16–30 ms frames, or keep a fixed tail with a skipped-byte marker,
+    so a verbose build costs bounded memory and a bounded frame rate. Debounce LSP document sync and
+    cancel an in-flight completion or hover when the cursor moves.
+  - **DoD:** a program that writes 100 MB produces a bounded queue and a readable tail; a completion
+    request is cancelled when the cursor moves; typing latency during a flood stays inside the
+    editor's budget.
+  - **Started 2026-12-08:** the daemon-side queue between a remote helper's reader and the screen
+    pump is bounded at 1 MiB, drops whole oldest chunks, and counts every dropped byte
+    (`pty_remote::ScreenQueue`). A chunk bigger than the budget is kept, because dropping the one
+    frame a caller is about to consume saves nothing. `RemotePty` reports what a pane cost and logs
+    it once when the terminal ends. Tests: two in `pty_remote::tests` (the bound holds and every
+    byte is queued or counted; an oversized read survives and a closed queue ends the reader).
+  - **Open:** the 16–30 ms coalescing window, and the helper's own read pace, which is still one
+    notification per 8 KiB read. A pane cannot draw the dropped count yet: `skipped_bytes` is
+    logged, not sent, because a `TerminalNotice` variant is a wire change and belongs with P19-5's
+    attach cursor.
+- [ ] **P19-5 · Resumable terminal attach** (3d)
+  - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
+    answers from its screen model, so a reconnect mid-build shows the current screen and the
+    scrollback the program produced while the socket was down, and follows from there.
+  - Blocked on P13-9's screen model, because one program cannot be parsed twice for two answers. If
+    P13-9 slips, this ticket lands after it rather than growing a second parser.
+  - **DoD:** dropping the socket during a build and reattaching shows the correct screen and loses no
+    output; a second viewer reuses the same model; the attach names the sequence it resumed from.
+- [ ] **P19-6 · Chaos suite** (3d)
+  - `kill -STOP`/`CONT` the helper during typing and during a streaming build; `stress-ng` inside WSL;
+    drop an SSH server's connection; restart the daemon. The assertions are the same in each case: no
+    buffer lost, no session closed, the badge names the state, and recovery flushes in order.
+  - This is the acceptance test for the phase. A ticket that cannot be shown under a stalled host is
+    not done, because the failure only appears under load.
+  - **DoD:** four scenarios run in CI where the tool exists and behind a named flag where it does not;
+    each one asserts the state sequence, the absence of data loss and the presence of the recovery
+    path; the WSL run is recorded in a measurement note with numbers.
+- [ ] **P19-7 · The client surfaces** (2d)
+  - One badge and three choices: Retry, Keep editing offline, Inspect logs. The TUI puts it in the
+    status line, the desktop app in its chrome, the browser in the session header, and all three read
+    the same state. A degraded host is never a modal and never a reload.
+  - **Started 2026-12-09:** the TUI badge is in. The window polls `/v1/hosts` on its session tick,
+    keeps the most serious state, and draws `degraded`, `disconnected` or `reconnecting` on the status
+    line beside the connection dot. A `connected` host draws nothing extra, because the dot says it.
+    The badge is a word, never a card, so it cannot take the keyboard from a buffer. `acpilot-client`
+    gained `hosts()`, which is the call the desktop app needs. Test:
+    `ui::tests::the_status_line_names_a_stalled_host_and_says_nothing_about_a_healthy_one`.
+  - **Clients 2026-12-10:** the other two surfaces draw it. The desktop window polls `follow_hosts`
+    every 3 s and draws `degraded`, `disconnected` or `reconnecting` in its header, and the page draws
+    the same word in its topbar. All three read `TransportState::worst`, which is now one function in
+    `acpilot-proto` rather than a ranking per client, so the three cannot disagree about which host is
+    the worst one.
+  - **Open:** `Retry`, `Keep editing offline` and `Inspect logs` have no home: every surface shows the
+    state and has no choice to offer. The page's badge is only as fresh as its load, because it is
+    read with the rest of the page rather than polled.
+  - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
+    no path in any client reloads a workspace because a transport stalled.
+- [ ] **P19-8 · Measurement and docs** (1d)
+  - Record the numbers the thresholds rest on: time to detect a stall, typing latency during one,
+    frames dropped under coalescing, and recovery time to `connected`. The note lives under
+    `site/src/content/docs/developers/measurements/` and the design page cites it.
+  - **Started 2026-12-09:** `measurements/transport.md` holds the numbers from a named machine: a
+    2.5 ms handshake, a 1.6 ms round trip, a stall named at 20.000 s, and a host connected again
+    3.8 ms after it answers. `crates/acpilotd/tests/transport_measure.rs` is the instrument and
+    prints them.
+  - **Open:** the design note's 3 s and 45 s thresholds are not the shipped ones. The note now says
+    so, and cites the measurement, rather than implying the detector measures them. No operator page
+    says what the badge means yet.
+  - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
+    cite it; the operator page says what the badge means and which choice to take.
+
+- **Blocked on:** D30 (framing) for P19-1, and P13-9's screen model for P19-5. P19-2 and P19-3 are
+  blocked on nothing and can land first, which is the order the goal assessment recommends.
 
 ---
 
@@ -3987,6 +4297,11 @@ D10, D11 and D13 are decided in ADRs; their GitHub items are stale, not open.
 - [x] D25 · The extension manifest's published schema: **`https://rudeboy.dev/acpilot/schema/extension-v1.json`, Apache-2.0, frozen once shipped, generated by the same command as the agent schema** (decided 2026-10-22). D6's argument applies unchanged — the artifact exists to be vendored into an extension author's editor and CI, the docs site already serves that directory, and `$id` is the address people paste — so this records only what differs. It is generated from `Manifest` by `schemars` and rewritten by `cargo xtask schema` alongside `agents-v1.json`: one command, one commit, no way to publish one document and forget the other, with a drift test in each crate regenerating its own file. `ExtensionKind` is published from `acpilot-proto`, where the loader's enum lives, rather than restated as a list beside the generator. What JSON Schema cannot say stays the loader's alone and is named in the document: two contributions with the same kind and path, and the `.`/`..` half of the path rule. This does not reopen D24 — the file stays TOML, and the schema describes it to an editor rather than replacing it.
 - [ ] D26 · Extension capabilities as agent tools: **every studio extension action is a brokered tool named `<extension>.<action>`, with its target in the permission subject and one audit row per call** (recommended, studio task P14-5) vs each panel owning a private surface and an agent asking a human to click. The second is cheaper this week and makes the studio unusable from a prompt; the first is why the extensions exist at all. Open only because the tool description format and the subject shape are the studio phase's P14-5 to settle.
   - **Answer (2026-11-21):** extension actions as brokered tools, but a low-context model cannot hold every schema. Candidate: always expose `tools.search` plus `tools.call`, with top-N schema injection when the window allows. Design at P14-5. See `site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md` §D26.
+- [ ] D27 · Project credential scope: **the OS keyring under a namespace derived from a project key** (recommended, P18-2) vs a secrets file under the data root. The keyring is already the product's answer for an agent's credential and the OS protects it at rest. A file is easier to inspect, back up and diff, and it is a plaintext secret in a directory that every backup tool copies. The open part is the project key: the normalised origin URL when there is one, else the canonical root, with a parent-folder group key and the nearest group winning. Open because a fork, a worktree and a bare mirror make "the same project" arguable, and `acpilot config explain` has to answer it before a login is stored.
+  - **Recommendation:** keyring, with the project key recorded in `<data>/index.sqlite` so it is a lookup and not a client-side hash. Revisit only with a backup story for the file form.
+- [ ] D28 · Sharing an agent: **a signed bundle that travels as a file** (recommended for v1, P18-6) vs a live handoff over the relay vs a curated index. The bundle needs no server and no new trust boundary, and it reuses the agent pin that already decides whether a program may start. A live handoff already has a home: the ACP bridge with scopes, which is one session and ends when the pairing does. A curated index is the extension registry's problem, with its signing and review cost. Open because the bundle's signature authority is undecided: a person's device key, reusing the relay's, or a separate signing key.
+- [ ] D29 · A late terminal viewer: **the daemon keeps the screen** (recommended, P13-9 and P19-5) vs the client keeps it. A client-side screen means a viewer who joins mid-build restarts the program or reads a byte stream from the middle of an escape sequence, and a reconnect cannot resume. A daemon-side `vt100` screen is one model per attached terminal, bounded by the scrollback the route already keeps, and it is the only thing that can answer "what is on screen now". Open because it makes the daemon parse every terminal, including an agent's, and that cost belongs in a measurement before the ticket lands.
+- [ ] D30 · The helper's wire: **length-prefixed frames with three lanes** (recommended, P19-1) vs JSON lines with client-side priority queues. Lanes are the only way to prove the transport is alive while bulk traffic saturates it, and that proof is the whole point of issue #405. The cost is a protocol break between the daemon and a helper already uploaded to a host. Open because the fallback needs an owner: a host that cannot be re-uploaded keeps the lines protocol until it can, and someone has to decide how long that is supported.
 
 ## Definition of done for v0.1.0
 

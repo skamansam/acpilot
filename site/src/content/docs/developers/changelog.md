@@ -11,6 +11,29 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-09
+
+- **Added** `measurements/transport.md`: the stall detection and recovery numbers,
+  measured on 2026-12-09, and what they do not support.
+- **Changed** `architecture/resilient-transport.md` to name that measurement and to
+  say that the shipped detector uses the call budget, not a 3 s pong.
+- **Recorded** the edit outbox (P19-3), the TUI transport badge (P19-7, one of three
+  surfaces) and the measurement (P19-8) in `TODO.md`.
+
+## 2026-12-08
+
+- **Added** `architecture/`, five concepts, and a section in the root index that
+  lists them: `goal-assessment`, `formation`, `project-identity`, `agent-hangar`
+  and `resilient-transport`. All five are `draft` and none claims a verification.
+- **Added** tickets for what the assessment found missing: P13-8 and P13-9 in the chat
+  phase.
+- **Added** a project identity phase (P18) and a resilient transport phase (P19).
+- **Added** open decisions D27 to D30 in `TODO.md`.
+- **Changed** `architecture/resilient-transport.md` and `architecture/goal-assessment.md`
+  to record what shipped from issue #405 ahead of the phase. The four-state `transport`
+  field on the host row, the helper's `ping`, the one-second liveness probe and the
+  bounded remote-terminal queue are all in. `reference/api.md` documents the field.
+
 ## 2026-12-05
 
 - **Added** `reference/api.md`, the working copy of `docs/api.md`. Every reference to
@@ -18,6 +41,6 @@ concepts changed together, and which document a copy came from.
 - **Rewrote** `workflow/branches-and-prs.md` as the full copy of `docs/git-howto.md`.
   The page was a summary before this change.
 - **Marked** `docs/` historical with `docs/index.md`. The directory stays as the
-  record each concept was copied from.
+  record each concept came from.
 - **Created** the section: `orientation/`, `workflow/`, `releases/`, `reference/`,
   `reference/decisions/` and `reference/measurements/`.

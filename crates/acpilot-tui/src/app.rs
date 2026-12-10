@@ -1816,6 +1816,13 @@ pub struct App {
     pub workspace: String,
     /// Whether the daemon answered a health check.
     pub connected: bool,
+    /// What the daemon last observed of the transports it reaches.
+    ///
+    /// `None` until a host listing arrives, and `Connected` for a daemon that has no
+    /// remote host. The badge exists for the other three states only. A line that
+    /// said `connected` beside a dot that already means it would spend its width on
+    /// the ordinary case.
+    pub transport: Option<acpilot_proto::host::TransportState>,
     /// The workspace tree, flattened. Empty until the daemon's listing arrives. The
     /// design pass seeds it.
     pub files: Vec<FileNode>,
@@ -2768,6 +2775,7 @@ impl App {
             profile: String::new(),
             workspace: String::new(),
             connected: false,
+            transport: None,
             files: Vec::new(),
             file_selected: 0,
             show_ignored: false,
@@ -3592,6 +3600,15 @@ impl App {
                 self.connected = true;
                 self.status = format!("connected · acpilotd {version}");
             }
+            Update::Hosts(hosts) => {
+                // One badge for the daemon, from its worst host. A stalled `ssh:box`
+                // means the workspace on that machine cannot be trusted to be
+                // current, whatever this window's own machine is doing. The ranking
+                // is in the protocol crate so every surface reads it the same way.
+                self.transport = acpilot_proto::host::TransportState::worst(
+                    hosts.iter().filter_map(|host| host.transport),
+                );
+            }
             Update::LabLoaded {
                 recipes,
                 models,
@@ -4125,7 +4142,7 @@ impl App {
                 self.set_focus(Focus::Editor);
                 self.status = format!("opened {path} · {lines} lines");
             }
-            Update::Saved { path, etag } => {
+            Update::Saved { path, etag, text } => {
                 // Only the pane the answer is about: a save that landed while another
                 // file was opened must not clear the new buffer's unsaved changes.
                 let mut saved_this = false;
@@ -4133,8 +4150,16 @@ impl App {
                     && editor.path() == path
                 {
                     editor.set_etag(etag);
-                    editor.mark_saved();
-                    self.status = format!("saved {path}");
+                    // A flush of a held buffer answers with the text it wrote. The
+                    // buffer can have newer keystrokes on top of that text, and the
+                    // answer is not about them. Marking the pane saved would drop its
+                    // undo history and hide edits that are not on disk.
+                    if editor.document().text() == text {
+                        editor.mark_saved();
+                        self.status = format!("saved {path}");
+                    } else {
+                        self.status = format!("wrote {path} · the buffer has newer edits");
+                    }
                     saved_this = true;
                 }
                 // A save is a version even when the text did not change since the open.
@@ -9871,14 +9896,49 @@ mod tests {
         assert!(app.editor.as_ref().expect("a pane").dirty());
 
         // The answer is the new baseline: the next save has nothing to send.
+        let written = app.editor.as_ref().expect("a pane").document().text();
         app.apply(Update::Saved {
             path: "src/main.rs".to_owned(),
             etag: "\"v2\"".to_owned(),
+            text: written,
         });
         let pane = app.editor.as_ref().expect("a pane");
         assert!(!pane.dirty(), "the buffer and the file agree now");
         assert_eq!(pane.etag(), Some("\"v2\""));
         assert_eq!(app.status, "saved src/main.rs");
+    }
+
+    #[test]
+    fn a_held_buffer_the_daemon_wrote_keeps_the_newer_edits() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: "fn main() {}\n".to_owned(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_focus(Focus::Editor);
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Esc));
+
+        // The daemon writes the text it held, which is the buffer before the last
+        // keystroke. The pane still holds work that is not on disk, and the answer
+        // must not clear the undo history that can put it there.
+        app.apply(Update::Saved {
+            path: "src/main.rs".to_owned(),
+            etag: "\"v2\"".to_owned(),
+            text: "fn main() {}\n".to_owned(),
+        });
+        let pane = app.editor.as_ref().expect("a pane");
+        assert!(pane.dirty(), "the newer edits are still not on disk");
+        assert!(pane.document().can_undo(), "and the steps are still there");
+        assert_eq!(
+            pane.etag(),
+            Some("\"v2\""),
+            "the next save names the file the daemon wrote"
+        );
+        assert!(app.status.contains("newer edits"), "{}", app.status);
     }
 
     #[test]

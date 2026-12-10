@@ -21,6 +21,17 @@ source wins and the concept is wrong.
 - [Documentation](orientation/documentation/) - which document answers which question, and which one to update.
 - [Branches, PRs and commits](workflow/branches-and-prs/) - the branch shapes, the PR bodies, and the merge order.
 
+## The forward design
+
+These are proposals, not decisions. Each is `draft`, names the tickets it needs, and
+says what it costs. A proposal becomes binding when an ADR accepts it.
+
+- [Goal assessment](architecture/goal-assessment/) - the five post-v1 goals, what the shipped architecture answers, and what it does not.
+- [Formation](architecture/formation/) - humans and agents as participants in one workspace, with shared terminals and presence.
+- [Project identity](architecture/project-identity/) - an agent and a login that belong to a project, with no secret in the repository.
+- [The agent hangar](architecture/agent-hangar/) - a shareable agent bundle, and a session owner that decides whose credential answers.
+- [Resilient transport](architecture/resilient-transport/) - lanes, a four-state health model, and a loaded WSL host that is not a dead one.
+
 ## Releases
 
 - [The release pipeline](releases/pipeline/) - labels to version, and the job that gates each step.
@@ -39,7 +50,7 @@ The decision and measurement concepts are copies of records that `docs/adr/` and
 `docs/notes/` hold, and each concept names its original file. The API page and the
 git workflow are full copies of `docs/api.md` and `docs/git-howto.md`. `docs/index.md`
 says that the directory is historical. A change belongs in the concept, and the
-change is recorded in [the bundle history](changelog/).
+[the bundle history](changelog/) records it.
 
 ## Keeping this section true
 

@@ -268,10 +268,12 @@ describe('a remembered token', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('acpilotd'));
     expect(target.textContent).toContain('a session that exists');
     expect(target.textContent).toContain('v1');
-    // The load's seven calls plus the editor's listing and its preferences read,
-    // which are calls the page makes on its own because the pane is part of the
-    // page rather than a route.
+    // The load's eight calls: health, sessions, the bar, the panes, the agents, the
+    // profiles, the workspaces and the hosts. Plus the editor's listing and its
+    // preferences read. The page makes those on its own, because the pane is part
+    // of the page rather than a route.
     expect(sentTokens()).toEqual([
+      'Bearer stored',
       'Bearer stored',
       'Bearer stored',
       'Bearer stored',
@@ -699,6 +701,7 @@ describe('no token', () => {
     await vi.waitFor(() => expect(target.textContent).toContain('acpilotd'));
     expect(sessionStorage.getItem(TOKEN_KEY)).toBe('typed');
     expect(sentTokens()).toEqual([
+      'Bearer typed',
       'Bearer typed',
       'Bearer typed',
       'Bearer typed',

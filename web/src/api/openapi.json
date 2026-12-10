@@ -1816,6 +1816,17 @@
           "label": {
             "description": "Human-readable label.",
             "type": "string"
+          },
+          "transport": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransportState",
+                "description": "What the daemon last observed of the transport. Absent until the daemon\nreaches the host once. `degraded` is a live host that is too busy to answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2239,6 +2250,214 @@
           "other"
         ],
         "type": "string"
+      },
+      "OutboxConflict": {
+        "description": "One queued buffer whose file moved while it was waiting.\n\nIt carries both texts because the client draws a diff, and a diff needs the two\nsides. The daemon has already decided not to write: the disk is the winner until\na person says otherwise.",
+        "properties": {
+          "base_etag": {
+            "description": "The `etag` the client read the buffer at.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "etag": {
+            "description": "The file's current `etag`, which a merged buffer is re-queued against.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Workspace-relative path.",
+            "type": "string"
+          },
+          "queued": {
+            "description": "What the buffer holds, and what the flush did not write.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What is on disk now.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "etag",
+          "text",
+          "queued"
+        ],
+        "type": "object"
+      },
+      "OutboxEditRequest": {
+        "description": "Request body for `POST /v1/files/outbox`.\n\nA save the daemon holds instead of failing. A client that cannot reach its\ndaemon has nowhere to put a buffer it cannot write. A dropped buffer on a\ntransport failure is the one loss this API exists to prevent.",
+        "properties": {
+          "base_etag": {
+            "description": "The `etag` the client read the buffer at, absent for a file that does not\nexist yet.\n\nThe flush compares the file against this token. An edit made after somebody\nelse's save becomes a diff rather than an overwrite.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "Workspace-relative path the buffer belongs to.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The buffer's text, as the editor holds it.",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id, when the client names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "text"
+        ],
+        "type": "object"
+      },
+      "OutboxEntry": {
+        "description": "One buffer the daemon is holding.",
+        "properties": {
+          "base_etag": {
+            "description": "The `etag` the client read the buffer at.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edits": {
+            "description": "How many saves the entry took. One is a save made while stalled. More is a\nbuffer that kept changing.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Workspace-relative path.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "How many times the client queued the buffer. A second window reads it to\ntell a queued edit that is still arriving from one that stopped.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutboxState",
+            "description": "Where the entry stands."
+          },
+          "text": {
+            "description": "The queued text. A later save of the same buffer replaces it. This is the\nnewest state of the file, not a replay of every keystroke's save.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "revision",
+          "edits",
+          "state"
+        ],
+        "type": "object"
+      },
+      "OutboxFlush": {
+        "description": "The answer to `POST /v1/files/outbox/flush`.\n\nAn entry left in `remaining` was not written: it is a conflict, or the transport\nfailed and the next flush is the retry.",
+        "properties": {
+          "conflicts": {
+            "description": "The buffers whose file changed while they waited.",
+            "items": {
+              "$ref": "#/components/schemas/OutboxConflict"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "Every buffer still held after this call.",
+            "items": {
+              "$ref": "#/components/schemas/OutboxEntry"
+            },
+            "type": "array"
+          },
+          "written": {
+            "description": "The files written, as the write route answers them.",
+            "items": {
+              "$ref": "#/components/schemas/FileContent"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "written",
+          "conflicts",
+          "remaining"
+        ],
+        "type": "object"
+      },
+      "OutboxFlushRequest": {
+        "description": "Request body for `POST /v1/files/outbox/flush`.",
+        "properties": {
+          "path": {
+            "description": "One path, when the caller flushes one buffer rather than the queue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "description": "Workspace id. Absent is the one this daemon serves.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "OutboxQuery": {
+        "description": "The query string of `GET` and `DELETE /v1/files/outbox`.",
+        "properties": {
+          "path": {
+            "description": "One path, when the caller means one buffer rather than the whole queue.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "description": "Workspace id. Absent is the one this daemon serves.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "OutboxState": {
+        "description": "Where a queued buffer stands.",
+        "enum": [
+          "queued",
+          "conflict",
+          "unsent"
+        ],
+        "type": "string"
+      },
+      "OutboxSummary": {
+        "description": "The answer to `GET /v1/files/outbox`.",
+        "properties": {
+          "entries": {
+            "description": "Every buffer this daemon holds, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/OutboxEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
       },
       "PairDriverRequest": {
         "description": "Request the driver sends over the bridge to claim a pair.\n\nScopes are a request, not a grant: the daemon intersects them with what the\nuser allowed when the code was issued.",
@@ -3909,6 +4128,16 @@
         ],
         "type": "object"
       },
+      "TransportState": {
+        "description": "What the daemon last observed of a host's transport.\n\nThe four states exist because \"no answer\" is not \"dead\" ([issue\n#405](https://github.com/skamansam/acpilot/issues/405)). A host under a build can\nleave a pipe silent for seconds while its process table is intact. A client that\ntreats that silence as a disconnect throws a workspace away. Only `Disconnected`\nmeans the pipe ended or the helper exited.",
+        "enum": [
+          "connected",
+          "degraded",
+          "disconnected",
+          "reconciling"
+        ],
+        "type": "string"
+      },
       "UpdateProviderRequest": {
         "additionalProperties": false,
         "description": "Request body for `PATCH /v1/providers/{id}`.\n\nAn omitted field is unchanged. Changing where the provider lives is a new\nquestion, so the route probes again; changing only a label does not.",
@@ -5029,6 +5258,187 @@
           }
         },
         "summary": "List a directory"
+      }
+    },
+    "/v1/files/outbox": {
+      "delete": {
+        "operationId": "discard_doc",
+        "parameters": [
+          {
+            "description": "Workspace id; empty or absent means the one this daemon serves",
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "One path; absent discards every buffer for the workspace",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The buffer is gone"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Nothing was held for that path"
+          }
+        },
+        "summary": "Throw a held buffer away"
+      },
+      "get": {
+        "operationId": "queued_doc",
+        "parameters": [
+          {
+            "description": "Workspace id; empty or absent means the one this daemon serves",
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "One path, when the caller means one buffer",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxSummary"
+                }
+              }
+            },
+            "description": "Every held buffer, oldest first"
+          }
+        },
+        "summary": "Buffers the daemon is holding"
+      },
+      "post": {
+        "operationId": "queue_doc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboxEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxEntry"
+                }
+              }
+            },
+            "description": "The buffer, queued"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A path that escapes, or text over the cap"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workspace"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The outbox is full, or the buffer's base moved"
+          }
+        },
+        "summary": "Hold a save that could not be written"
+      }
+    },
+    "/v1/files/outbox/flush": {
+      "post": {
+        "operationId": "flush_doc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboxFlushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxFlush"
+                }
+              }
+            },
+            "description": "What was written, what conflicted, and what is still held"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The body is not a flush, or a queued path escapes"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No workspace, or a queued path names a directory"
+          }
+        },
+        "summary": "Write the buffers the daemon holds"
       }
     },
     "/v1/files/references": {

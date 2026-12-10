@@ -1608,6 +1608,8 @@ fn pane_origin(terminal: &acpilot_proto::terminal::TerminalSummary) -> Option<St
 /// what did it say — and the address is last because it is the thing that is almost
 /// always the same.
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+    use acpilot_proto::host::TransportState;
+
     let dim = Style::default().fg(app.theme.text_muted());
     let narrow = area.width < 100;
     let mut spans = vec![Span::styled(
@@ -1618,6 +1620,20 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             app.theme.danger()
         }),
     )];
+    // The daemon's own reading of its hosts, when it is not the ordinary one. Never
+    // a modal and never a reload. A stalled host is a word on the line a person
+    // already reads, and the buffer they are typing in stays where it is (P19-7).
+    if let Some(state) = app.transport {
+        let badge = match state {
+            TransportState::Connected => None,
+            TransportState::Degraded => Some(("degraded ", app.theme.warning())),
+            TransportState::Disconnected => Some(("disconnected ", app.theme.danger())),
+            TransportState::Reconciling => Some(("reconnecting ", app.theme.accent_high())),
+        };
+        if let Some((word, colour)) = badge {
+            spans.push(Span::styled(word, Style::default().fg(colour)));
+        }
+    }
     if !app.profile.is_empty() {
         spans.push(Span::styled(
             format!("{} ", app.profile),
@@ -2244,7 +2260,7 @@ fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
     frame.render_widget(Paragraph::new(lines).block(block), card);
 }
 
-/// The first launch's next steps, shown once when the profile declares no agent.
+/// The first run's next steps, shown once when the profile declares no agent.
 ///
 /// A card rather than a modal: the editor behind it is already usable, the next
 /// key dismisses it, and the two commands it names are the two real ways forward.
@@ -2533,7 +2549,7 @@ fn permission_hint(request: &PermissionRequest, at: usize, total: usize) -> Stri
 /// writes — moving a path across the index, restoring the working tree, then
 /// committing — are decisions that should not be one keystroke away from a pane that
 /// edits text. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that `y`
-/// confirms, and the composer still confirms the commit.
+/// accepts, and the composer still accepts the commit.
 fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
     let Some(source) = &app.source else {
         return;
@@ -4443,6 +4459,36 @@ mod tests {
         assert!(
             text.contains("17:9"),
             "the status line reports the cursor: {text}"
+        );
+    }
+
+    #[test]
+    fn the_status_line_names_a_stalled_host_and_says_nothing_about_a_healthy_one() {
+        use acpilot_proto::host::TransportState;
+
+        let mut app = app_with_session();
+        app.transport = Some(TransportState::Connected);
+        let text = render(&mut app);
+        assert!(
+            !text.contains("degraded") && !text.contains("disconnected"),
+            "a healthy transport is the dot, not a word: {text}"
+        );
+
+        app.transport = Some(TransportState::Degraded);
+        let text = render(&mut app);
+        assert!(text.contains("degraded"), "{text}");
+
+        app.transport = Some(TransportState::Disconnected);
+        let text = render(&mut app);
+        assert!(text.contains("disconnected"), "{text}");
+
+        // The badge is a word on the status line, not a card. A stalled host never
+        // takes the keyboard away from the buffer somebody is typing in.
+        app.transport = Some(TransportState::Degraded);
+        let text = render(&mut app);
+        assert!(
+            !text.contains("Retry") && !text.contains("Keep editing offline"),
+            "the TUI shows the state and keeps the keys: {text}"
         );
     }
 

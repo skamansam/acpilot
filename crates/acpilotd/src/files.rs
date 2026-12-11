@@ -2886,6 +2886,11 @@ pub(crate) struct Queued {
     root: String,
     path: String,
     base_etag: Option<String>,
+    /// The text the client read at `base_etag`, when it named one.
+    ///
+    /// A conflict is two edits of one version. Without this the daemon can show both
+    /// texts but cannot offer the text that keeps both changes.
+    base_text: Option<String>,
     text: String,
     revision: u64,
     edits: u32,
@@ -2923,6 +2928,10 @@ struct Stored {
     root: String,
     path: String,
     base_etag: Option<String>,
+    /// Absent in a queue written before this field existed. Such an entry still
+    /// conflicts, and its card offers the two texts without a merge.
+    #[serde(default)]
+    base_text: Option<String>,
     text: String,
     revision: u64,
     edits: u32,
@@ -2985,6 +2994,7 @@ impl Outbox {
                             root: stored.root,
                             path: stored.path,
                             base_etag: stored.base_etag,
+                            base_text: stored.base_text,
                             text: stored.text,
                             revision: stored.revision,
                             edits: stored.edits,
@@ -3040,14 +3050,15 @@ impl Outbox {
             .iter()
             .enumerate()
             .filter(|(index, _)| Some(*index) != found)
-            .map(|(_, entry)| entry.text.len())
+            .map(|(_, entry)| entry.text.len() + entry.base_text.as_ref().map_or(0, String::len))
             .sum();
         if found.is_none() && inner.entries.len() == MAX_QUEUED_FILES {
             return Err(ApiError::new(AcpilotError::conflict(format!(
                 "the outbox holds {MAX_QUEUED_FILES} buffers already; flush or discard one"
             ))));
         }
-        if others + request.text.len() > MAX_QUEUED_BYTES {
+        let asked = request.text.len() + request.base_text.as_ref().map_or(0, String::len);
+        if others + asked > MAX_QUEUED_BYTES {
             return Err(ApiError::new(AcpilotError::conflict(
                 "the outbox is at its byte limit; flush or discard a buffer",
             )));
@@ -3057,6 +3068,11 @@ impl Outbox {
                 let entry = &mut inner.entries[index];
                 let was = entry.state;
                 entry.text = request.text;
+                if request.base_text.is_some() {
+                    // A merge re-queues against the version it started from, so the
+                    // base travels with the text.
+                    entry.base_text = request.base_text;
+                }
                 // The text is the one the client just typed, in the workspace the
                 // client just typed it in. An older entry from another root is that
                 // root's buffer, and this one replaces it rather than mixing them.
@@ -3086,6 +3102,7 @@ impl Outbox {
                     root,
                     path,
                     base_etag: request.base_etag,
+                    base_text: request.base_text,
                     text: request.text,
                     revision: 1,
                     edits: 1,
@@ -3207,6 +3224,7 @@ impl Inner {
                 root: entry.root.clone(),
                 path: entry.path.clone(),
                 base_etag: entry.base_etag.clone(),
+                base_text: entry.base_text.clone(),
                 text: entry.text.clone(),
                 revision: entry.revision,
                 edits: entry.edits,
@@ -3361,12 +3379,20 @@ async fn flush(
                 queued.revision,
                 Settled::Conflict,
             );
+            // What a person would write, when the two sides touched different lines.
+            // The daemon answers it here because both clients need one answer, and a
+            // merge of three texts has one implementation in this workspace.
+            let merged = queued
+                .base_text
+                .as_deref()
+                .and_then(|base| acpilot_core::merge::clean(base, &queued.text, &current.text));
             conflicts.push(OutboxConflict {
                 path: queued.path.clone(),
                 base_etag: queued.base_etag.clone(),
                 etag: current.etag,
                 text: current.text,
                 queued: queued.text,
+                merged,
             });
             continue;
         }
@@ -3612,6 +3638,7 @@ mod tests {
             path: "notes.md".to_owned(),
             text: text.to_owned(),
             base_etag: None,
+            base_text: None,
         };
         outbox
             .enqueue(request("one\n"), "/work".to_owned())

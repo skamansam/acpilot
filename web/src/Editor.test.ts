@@ -462,6 +462,35 @@ describe('a held buffer', () => {
     await vi.waitFor(() => expect(target.textContent).not.toContain('changed on disk'));
   });
 
+  it('offers the merge the daemon worked out, and writes it', async () => {
+    render();
+    await find('ul.file-rows');
+    window.dispatchEvent(
+      new CustomEvent('acpilot:conflict', {
+        detail: { ...CONFLICT, merged: '# Acpilot\n\nsomebody else\nmy line\n' },
+      }),
+    );
+
+    (await findButton('Merge')).click();
+
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      path: 'README.md',
+      text: '# Acpilot\n\nsomebody else\nmy line\n',
+      if_match: CONFLICT.etag,
+    });
+    await vi.waitFor(() => expect(discarded).toEqual(['README.md']));
+  });
+
+  it('offers no merge when both sides changed one line', async () => {
+    render();
+    await find('ul.file-rows');
+    conflict();
+
+    await findButton('Keep mine');
+    expect(target.textContent).not.toContain('Merge');
+  });
+
   it('writes the buffer over the version on disk when the buffer wins', async () => {
     render();
     await find('ul.file-rows');

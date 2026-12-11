@@ -2364,6 +2364,13 @@ export interface components {
             base_etag?: string | null;
             /** @description The file's current `etag`, which a merged buffer is re-queued against. */
             etag: string;
+            /**
+             * @description Both sides' changes, when they touched different lines.
+             *
+             *     Absent when both sides changed the same line. A program that picked one would
+             *     be inventing an intent, so a person reads the diff and writes one text.
+             */
+            merged?: string | null;
             /** @description Workspace-relative path. */
             path: string;
             /** @description What the buffer holds, and what the flush did not write. */
@@ -2387,6 +2394,14 @@ export interface components {
              *     else's save becomes a diff rather than an overwrite.
              */
             base_etag?: string | null;
+            /**
+             * @description The text the client read at `base_etag`.
+             *
+             *     A merge needs the version both sides started from, and the client is the only
+             *     party that can name it. The daemon stores it and answers a conflict with the
+             *     combined text when the two sides touched different lines.
+             */
+            base_text?: string | null;
             /**
              * @description An id the client chooses for this buffer, and repeats for every save of it.
              *

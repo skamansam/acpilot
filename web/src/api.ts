@@ -595,18 +595,26 @@ export async function writeFile(
  *
  * The daemon keeps the buffer, so a refused or unreachable save does not lose the
  * text. `base_etag` is the version the client read the buffer at, and the flush
- * compares the file against it before it writes anything.
+ * compares the file against it before it writes anything. `base_text` is that
+ * version's text: the daemon needs it to offer a merge when the file moved.
  */
 export async function queueEdit(
   path: string,
   text: string,
   baseEtag: string | null,
+  baseText: string | null,
   buffer: string,
   token: string,
 ): Promise<OutboxEntry> {
   return answered(
     await client.POST('/v1/files/outbox', {
-      body: { path, text, buffer, base_etag: baseEtag ?? undefined },
+      body: {
+        path,
+        text,
+        buffer,
+        base_etag: baseEtag ?? undefined,
+        base_text: baseText ?? undefined,
+      },
       headers: auth(token),
     }),
   );

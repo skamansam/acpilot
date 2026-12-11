@@ -11,6 +11,7 @@
 
 pub mod commit;
 pub mod error;
+pub mod merge;
 pub mod stats;
 
 pub use error::AcpilotError;

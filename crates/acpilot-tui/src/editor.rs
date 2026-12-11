@@ -206,6 +206,12 @@ pub struct EditorPane {
     /// design pass's seed, and a term where the file has been deleted underneath
     /// the pane. A save of one is refused rather than guessed at.
     etag: Option<String>,
+    /// The text the file had at `etag`.
+    ///
+    /// A refused save travels to the daemon with this. A conflict is two edits of one
+    /// version. The daemon needs the version both edits started from to offer a text
+    /// that keeps both changes.
+    baseline: Option<String>,
     /// The editor preferences this pane applies.
     preferences: acpilot_proto::profile::Preferences,
 }
@@ -280,6 +286,7 @@ impl EditorPane {
             goal: None,
             command: None,
             etag: None,
+            baseline: None,
         };
         pane.document.set_caret(0);
         pane.settle();
@@ -303,6 +310,17 @@ impl EditorPane {
     /// Called when a file is opened and again after a save answers with the new
     /// token. The next save has to name the version it is replacing. The one the
     /// read returned is no longer it.
+    /// The text this buffer came from: the file's, or the last save's.
+    #[must_use]
+    pub fn baseline(&self) -> Option<&str> {
+        self.baseline.as_deref()
+    }
+
+    /// Remember the text this buffer is a version of.
+    pub fn set_baseline(&mut self, text: impl Into<String>) {
+        self.baseline = Some(text.into());
+    }
+
     pub fn set_etag(&mut self, etag: impl Into<String>) {
         self.etag = Some(etag.into());
     }

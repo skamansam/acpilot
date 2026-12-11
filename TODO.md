@@ -3836,7 +3836,14 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     A card only ever shows this window's own buffer: another window's conflict is its own question.
     Tests: five in `acpilot-tui` (`a_held_conflict_draws_both_texts_as_a_diff` and the four keys)
     and three in `web/src/Editor.test.ts`.
-  - **Open:** nothing offers a merged result: the card writes one text over the other. The reconnect
+  - **Merge 2026-12-10:** the card offers both changes as one text. A refused save now travels with
+    the text it was typed over (`OutboxEditRequest.base_text`), the daemon keeps it, and a conflict
+    answers `merged` when `acpilot_core::merge::clean` can combine the two sides. That function
+    refuses a line both sides changed, and an insertion strictly inside a block the other side
+    replaced. `m` writes the merge in the TUI and **Merge** writes it in the page. Tests: nine in
+    `acpilot-core` (`merge::tests`), two in `crates/acpilotd/tests/outbox.rs`, one in `acpilot-tui`
+    for `m`, one for the footer, and two in `web/src/Editor.test.ts`.
+  - **Open:** the merge has no preview: the key writes it and the pane shows the result. The reconnect
     does not replay the missed event sequence before the flush. The desktop app has no editor, so it
     has nothing to queue.
     The permission clause is untouched: that answer is already idempotent by id on its own route.

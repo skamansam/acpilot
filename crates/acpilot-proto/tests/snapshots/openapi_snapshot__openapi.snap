@@ -2269,6 +2269,13 @@ expression: canonical(document)
             "description": "The file's current `etag`, which a merged buffer is re-queued against.",
             "type": "string"
           },
+          "merged": {
+            "description": "Both sides' changes, when they touched different lines.\n\nAbsent when both sides changed the same line. A program that picked one would\nbe inventing an intent, so a person reads the diff and writes one text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "path": {
             "description": "Workspace-relative path.",
             "type": "string"
@@ -2295,6 +2302,13 @@ expression: canonical(document)
         "properties": {
           "base_etag": {
             "description": "The `etag` the client read the buffer at, absent for a file that does not\nexist yet.\n\nThe flush compares the file against this token. An edit made after somebody\nelse's save becomes a diff rather than an overwrite.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_text": {
+            "description": "The text the client read at `base_etag`.\n\nA merge needs the version both sides started from, and the client is the only\nparty that can name it. The daemon stores it and answers a conflict with the\ncombined text when the two sides touched different lines.",
             "type": [
               "string",
               "null"

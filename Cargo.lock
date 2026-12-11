@@ -102,6 +102,7 @@ dependencies = [
 name = "acpilot-core"
 version = "0.1.0"
 dependencies = [
+ "similar 3.2.1",
  "thiserror 2.0.21",
 ]
 

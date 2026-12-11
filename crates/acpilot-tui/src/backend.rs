@@ -272,6 +272,8 @@ pub enum Request {
         text: String,
         /// The `etag` the read answered with.
         etag: String,
+        /// The text the file had at `etag`, so a refusal can offer a merge.
+        base: Option<String>,
         /// Whether to run the daemon's formatter before writing.
         format: bool,
     },
@@ -302,7 +304,10 @@ pub enum Request {
     ///
     /// The write names the disk version as `if_match`, so a third write that landed
     /// between the conflict and this answer is still refused rather than replaced.
-    KeepHeld {
+    ///
+    /// The text is the answer's: the held buffer for a plain keep, or the merge the
+    /// daemon offered when it could combine both sides.
+    WriteHeld {
         /// The file, relative to the workspace root.
         path: String,
         /// The text the daemon holds for this buffer.
@@ -358,6 +363,8 @@ pub enum Update {
         queued: String,
         /// The etag of the text on disk.
         etag: String,
+        /// Both sides' changes, when they touched different lines.
+        merged: Option<String>,
     },
     /// A person answered a held conflict, or the daemon dropped its entry.
     HeldSettled {
@@ -761,6 +768,7 @@ async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) -> boo
             disk: conflict.text.clone(),
             queued: conflict.queued.clone(),
             etag: conflict.etag.clone(),
+            merged: conflict.merged.clone(),
         });
     }
     let theirs: Vec<&str> = answer
@@ -995,6 +1003,7 @@ async fn run(
                     path,
                     text,
                     etag,
+                    base,
                     format,
                 }) => {
                     let (text, formatted) = if format {
@@ -1054,6 +1063,7 @@ async fn run(
                                     path: path.clone(),
                                     text: text.clone(),
                                     base_etag: Some(etag),
+                                    base_text: base,
                                 })
                                 .await;
                             let mut accepted = false;
@@ -1380,7 +1390,7 @@ async fn run(
                         }
                     }
                 }
-                Some(Request::KeepHeld { path, text, etag }) => {
+                Some(Request::WriteHeld { path, text, etag }) => {
                     let body = acpilot_proto::file::FileWriteRequest {
                         workspace: None,
                         path: path.clone(),
@@ -2020,7 +2030,9 @@ async fn run_demo(
                     "design pass · the changed file is the fixture's".to_owned(),
                 ));
             }
-            Request::KeepHeld { .. } | Request::TakeTheirs { .. } | Request::DiscardHeld { .. } => {
+            Request::WriteHeld { .. }
+            | Request::TakeTheirs { .. }
+            | Request::DiscardHeld { .. } => {
                 let _ = updates.send(Update::Status(
                     "design pass · there is no daemon to hold a buffer".to_owned(),
                 ));

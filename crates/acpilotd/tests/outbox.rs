@@ -505,3 +505,82 @@ async fn a_second_save_of_one_buffer_leaves_the_other_window_queued() {
         .collect();
     assert_eq!(texts, ["a again\n", "b\n"]);
 }
+
+#[tokio::test]
+async fn a_conflict_comes_with_the_merge_when_the_two_sides_took_different_lines() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    let file = workspace.path().join("notes.md");
+    std::fs::write(&file, "one\ntwo\nthree\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({
+            "path": "notes.md",
+            "text": "ONE\ntwo\nthree\n",
+            "base_etag": base,
+            "base_text": "one\ntwo\nthree\n",
+        })),
+    )
+    .await;
+    std::fs::write(&file, "one\ntwo\nTHREE\n").expect("external");
+
+    let (_, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    let conflict = &flush["conflicts"][0];
+    assert_eq!(
+        conflict["merged"], "ONE\ntwo\nTHREE\n",
+        "both changes, and neither side's line lost"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "one\ntwo\nTHREE\n",
+        "offering a merge writes nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_conflict_on_one_line_offers_no_merge() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let queue = tempfile::tempdir().expect("queue");
+    let file = workspace.path().join("notes.md");
+    std::fs::write(&file, "one\ntwo\nthree\n").expect("seed");
+    let state = state(workspace.path(), queue.path());
+    let base = etag_of(&state, "notes.md").await;
+
+    call(
+        &state,
+        "POST",
+        "/v1/files/outbox",
+        Some(serde_json::json!({
+            "path": "notes.md",
+            "text": "one\nMINE\nthree\n",
+            "base_etag": base,
+            "base_text": "one\ntwo\nthree\n",
+        })),
+    )
+    .await;
+    std::fs::write(&file, "one\nTHEIRS\nthree\n").expect("external");
+
+    let (_, flush) = call(
+        &state,
+        "POST",
+        "/v1/files/outbox/flush",
+        Some(serde_json::json!({})),
+    )
+    .await;
+    let conflict = &flush["conflicts"][0];
+    assert!(
+        conflict.get("merged").is_none(),
+        "two texts for one line is a person's choice: {conflict}"
+    );
+}

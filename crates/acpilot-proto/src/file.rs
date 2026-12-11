@@ -392,6 +392,13 @@ pub struct OutboxEditRequest {
     /// else's save becomes a diff rather than an overwrite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_etag: Option<String>,
+    /// The text the client read at `base_etag`.
+    ///
+    /// A merge needs the version both sides started from, and the client is the only
+    /// party that can name it. The daemon stores it and answers a conflict with the
+    /// combined text when the two sides touched different lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_text: Option<String>,
 }
 
 /// Where a queued buffer stands.
@@ -482,6 +489,12 @@ pub struct OutboxConflict {
     pub text: String,
     /// What the buffer holds, and what the flush did not write.
     pub queued: String,
+    /// Both sides' changes, when they touched different lines.
+    ///
+    /// Absent when both sides changed the same line. A program that picked one would
+    /// be inventing an intent, so a person reads the diff and writes one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<String>,
 }
 
 /// The answer to `POST /v1/files/outbox/flush`.

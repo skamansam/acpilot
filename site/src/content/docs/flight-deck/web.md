@@ -52,7 +52,22 @@ directory with `GET /v1/files/list`, opens a file with `GET /v1/files`, and writ
 it back with `PUT /v1/files` carrying the `etag` it read as `if_match`. A file
 that changed on disk while the buffer was open is therefore a `409`. The page
 shows it as "nothing was overwritten", never as a silent save. The diff view is
-`@codemirror/merge` over the version on disk and the buffer. The git marks the
+`@codemirror/merge` over the version on disk and the buffer.
+
+The daemon holds a refused save rather than lose it. The page keeps the buffer with
+`POST /v1/files/outbox`, which names the `etag` and the text the buffer started
+from. A file that moved is a conflict, and the tab then opens in its diff
+mode with a banner above it. The banner takes four answers. **Keep mine** writes the
+buffer over the file. **Merge** writes the text that keeps both sides' lines.
+**Take the file** drops the held text and draws the disk's version. **Discard held**
+drops the held text and keeps the draft, through `DELETE /v1/files/outbox`. Save is
+disabled while the banner is up, because the banner is the way out.
+
+The page shows **Merge** only when the daemon found one. The two sides' changes can be
+combined when they touched different lines. Two edits of one line have no answer a
+program should pick, so the button is absent rather than disabled. The buffer id is
+the tab's own, so a second browser window's conflict is drawn there and not here.
+ The git marks the
 read route returns are drawn in a gutter beside the line numbers: `+` added, `~`
 changed, `-` deleted. The marks are positions, not line numbers. Typing above one
 moves it down with its line, and a save asks git again for the new text.

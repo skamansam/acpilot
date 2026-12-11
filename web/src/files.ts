@@ -113,7 +113,7 @@ export interface EditorTab {
    * texts the person has to choose between. The etag is the one a write that keeps
    * this buffer must name.
    */
-  conflict?: { etag: string } | null;
+  conflict?: { etag: string; merged?: string | null } | null;
 }
 
 /**

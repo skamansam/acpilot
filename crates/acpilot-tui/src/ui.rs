@@ -2759,7 +2759,14 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
     let Some(held) = &app.held else {
         return;
     };
-    let card = middle(area, 110, 70);
+    // Tall enough for the diff and no taller. A card with twenty empty rows reads as
+    // a panel, and this is a question with an answer of a known length.
+    let wanted = u16::try_from(held.rows.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(4);
+    let needed = (u32::from(wanted) * 100).div_ceil(u32::from(area.height.max(1)));
+    let percent = u16::try_from(needed.clamp(20, 70)).unwrap_or(70);
+    let card = middle(area, 110, percent);
     if card.width < 40 || card.height < 6 {
         return;
     }
@@ -2780,7 +2787,13 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .skip(held.scroll)
         .take(height)
-        .map(|row| diff_line(row, &app.theme))
+        .map(|row| {
+            // One column in from the border, like the rest of the card's text. A `-`
+            // flush against the frame reads as part of the frame.
+            let mut line = diff_line(row, &app.theme);
+            line.spans.insert(0, Span::raw(" "));
+            line
+        })
         .collect();
     frame.render_widget(Paragraph::new(rows), body);
     let position = if held.rows.len() > height {
@@ -2788,9 +2801,16 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         String::new()
     };
+    // The footer names `m` only when the daemon could combine the two sides. A key
+    // that cannot do anything is worse than a key the footer never mentions.
+    let merge = if held.merged.is_some() {
+        "m merges both · "
+    } else {
+        ""
+    };
     frame.render_widget(
         Paragraph::new(format!(
-            " {position}Enter keeps this buffer · t takes the file · d discards · Esc later "
+            " {position}Enter keeps this buffer · {merge}t takes the file · d discards · Esc later "
         ))
         .style(Style::default().fg(app.theme.text_muted())),
         footer,
@@ -4945,5 +4965,38 @@ mod tests {
         let text = render(&mut app);
         assert!(!text.contains("line 0\n"), "{text}");
         assert!(text.contains("line 199"), "{text}");
+    }
+
+    #[test]
+    fn the_held_card_offers_a_merge_only_when_there_is_one() {
+        let conflict = |merged: Option<&str>| crate::backend::Update::HeldConflict {
+            path: "notes.md".to_owned(),
+            disk: "one\ntwo\n".to_owned(),
+            queued: "one\nTWO\n".to_owned(),
+            etag: "\"v1\"".to_owned(),
+            merged: merged.map(str::to_owned),
+        };
+
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(conflict(Some("one\nTWO\nthree\n")));
+        let drawn = render(&mut app);
+        assert!(
+            drawn.contains("m merges both"),
+            "the key is offered: {drawn}"
+        );
+        // The diff is drawn a column in from the frame: a `-` flush against the border
+        // reads as part of the border.
+        assert!(drawn.contains("│ -two"), "{drawn}");
+
+        // Without a merge the key is not mentioned: a key that cannot do anything is
+        // worse than a key nobody offered.
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(conflict(None));
+        let drawn = render(&mut app);
+        assert!(!drawn.contains("m merges both"), "{drawn}");
+        assert!(
+            drawn.contains("Enter keeps this buffer · t takes the file"),
+            "{drawn}"
+        );
     }
 }

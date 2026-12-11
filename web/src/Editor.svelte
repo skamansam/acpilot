@@ -440,6 +440,7 @@
         open.path,
         open.draft,
         open.file?.etag ?? null,
+        open.file?.text ?? null,
         buffer.id,
         token,
       ).catch(() => null);
@@ -456,7 +457,14 @@
   }
 
   /** One conflict, as the flush answered it. */
-  type Conflict = { path: string; text: string; queued: string; etag: string };
+  type Conflict = {
+    path: string;
+    text: string;
+    queued: string;
+    etag: string;
+    /** Both sides' changes, when they touched different lines. */
+    merged?: string | null;
+  };
 
   /**
    * A held buffer the file moved under.
@@ -491,28 +499,40 @@
         etag: detail.etag,
         marks: open.file?.marks ?? [],
       };
-      open.conflict = { etag: detail.etag };
+      open.conflict = { etag: detail.etag, merged: detail.merged ?? null };
       open.mode = 'diff';
       active = index;
     }
     if (index < 0) {
-      tabs[tabs.length - 1]!.conflict = { etag: detail.etag };
+      tabs[tabs.length - 1]!.conflict = { etag: detail.etag, merged: detail.merged ?? null };
     }
     pathInput = path;
-    note = `${path} changed on disk; the daemon holds this buffer.`;
+    // No note: the banner over the diff is the message. Two sentences saying one thing
+    // make the page look like it did not hear itself.
+    note = null;
   }
 
   /** Write this tab's draft over the file's new version, and settle the entry. */
   async function keepHeld(): Promise<void> {
+    await settleHeld(tab?.draft);
+  }
+
+  /** Write the merge the daemon offered, which keeps both sides' lines. */
+  async function keepMerged(): Promise<void> {
+    await settleHeld(tab?.conflict?.merged ?? undefined);
+  }
+
+  /** Write one answer over the disk version, and drop the held entry behind it. */
+  async function settleHeld(text: string | undefined): Promise<void> {
     const open = tab;
     const conflict = open?.conflict;
-    if (!open || !conflict) {
+    if (!open || !conflict || text === undefined) {
       return;
     }
     saving = true;
     error = null;
     try {
-      const written = await writeFile(open.path, open.draft, conflict.etag, token);
+      const written = await writeFile(open.path, text, conflict.etag, token);
       open.file = written;
       open.draft = written.text;
       open.conflict = null;
@@ -881,7 +901,7 @@
         type="button"
         class="primary"
         onclick={() => void save()}
-        disabled={saving || !dirty}
+        disabled={saving || !dirty || Boolean(tab.conflict)}
       >
         {saving ? 'Saving…' : 'Save'}
       </button>
@@ -1000,6 +1020,9 @@
       <button type="button" class="primary" onclick={() => void keepHeld()} disabled={saving}>
         Keep mine
       </button>
+      {#if tab.conflict.merged !== undefined && tab.conflict.merged !== null}
+        <button type="button" onclick={() => void keepMerged()} disabled={saving}>Merge</button>
+      {/if}
       <button type="button" onclick={() => void takeTheirs()} disabled={saving}>
         Take the file
       </button>

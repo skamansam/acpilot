@@ -660,6 +660,7 @@ acpilot/
 │   ├── acpilot-tui/           # ratatui UI, started by `acpilot tui`
 │   ├── acpilot-demo/          # seeded world the design pass draws, shared with the GUI
 │   ├── acpilot-gui/           # gpui app (pinned; see §5.4)
+│   ├── acpilot-widgets/       # Forge domain elements: transcript rows, attach relay, theme bridge
 │   └── acpilot-web/           # embed the built SPA + static serving
 ├── extensions/                # built-in extensions (themes, presets), embedded in the binary
 ├── marketplace/               # curated list of extension repositories, reviewed by PR

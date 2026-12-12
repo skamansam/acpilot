@@ -11,6 +11,16 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-12
+
+- **Added** ADR 0016, which records the UI foundation review's answer: Forge owns
+  the shell's mechanisms and acpilot owns the semantics a document renders. The
+  existing pin rule in ADR 0009 still applies to the window's move.
+- **Added** `acpilot-widgets`: the transcript row fold (P17-2) and the terminal
+  attach relay with its duplicate and gap rules (P17-3). It also carries the live
+  theme bridge from `AppliedTheme` to Forge colour keys (P17-4). Its catalog is at
+  `catalogs/acpilot-widgets.catalog.yaml`.
+
 ## 2026-12-10
 
 - **Changed** `TODO.md` for P19-3. A refused save now opens a diff card in the TUI and

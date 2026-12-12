@@ -377,6 +377,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "acpilot-widgets"
+version = "0.1.0"
+dependencies = [
+ "acpilot-extensions",
+ "acpilot-palette",
+ "acpilot-proto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "acpilotd"
 version = "0.1.0"
 dependencies = [

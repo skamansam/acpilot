@@ -33,6 +33,7 @@ accepted, and each concept names its original file under `sources`.
 | [0013](../../decisions/0013-authentication-one-daemon-per-person/) | One daemon per person, and a JWT for every listener the person is not sitting at |
 | [0014](../../decisions/0014-language-server-catalog/) | Language servers come from a signed catalog, installed by hand |
 | [0015](../../decisions/0015-language-servers-stay-on-the-workspace-host/) | Language servers stay on the workspace host |
+| [0016](../../decisions/0016-forge-shell-and-semantics/) | Forge builds the shell, acpilot keeps the semantics |
 
 A number missing from the table was withdrawn before it was accepted, so neither
 directory holds it.

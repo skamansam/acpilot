@@ -1,0 +1,22 @@
+[package]
+name = "acpilot-widgets"
+description = "The acpilot domain elements a Forge document uses: transcript rows, terminal attach and the theme bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# The three pieces here are the acpilot half of the Forge adoption (P17).
+# They are data and rules first, so they build without a graphics stack.
+# A document renders the rows this crate folds.
+# A relay dedupes the bytes it receives.
+# The theme bridge names the tokens a Forge theme draws with.
+# The renderer belongs to the client, so `cargo test --workspace` needs no gpui.
+[dependencies]
+acpilot-extensions = { workspace = true }
+acpilot-palette = { workspace = true }
+acpilot-proto = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

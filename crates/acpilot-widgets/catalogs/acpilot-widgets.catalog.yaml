@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://gpui-forge.rudeboy.dev/schema/catalog-1.0.json
+#
+# The catalog for `use: acpilot: acpilot-widgets`.
+# A Forge document names these elements.
+# A host registers the library that renders them.
+# The props are the ones `acpilot-widgets` folds.
+# The events are the ones its host may dispatch.
+# A document cannot invent a second spelling of "which row the person clicked".
+catalog: "1.0"
+library: acpilot-widgets
+name: Acpilot Widgets
+version: 0.1.0
+license: MIT OR Apache-2.0
+bases:
+  gpui-kit: "^0.8"
+
+elements:
+  Transcript:
+    summary: "One ACP turn as rows: a growing paragraph per turn, a tool call updated in place by its patches, a plan as its entries, and a folded thought."
+    children: none
+    props:
+      rows:
+        type: list<string>
+        bindable: true
+        summary: "The row keys this host folded, in draw order. The host reads each row's kind and text from its transcript state by key."
+      follow:
+        type: bool
+        default: true
+        summary: "Keep the last row in view while the stream grows."
+      open:
+        type: string
+        summary: "The key of the row whose body is shown. Empty means every row is folded."
+    events:
+      select:
+        payload: row_key
+        summary: "A row was clicked or the keyboard moved to it."
+      fold:
+        payload: row_key
+        summary: "The row was opened or closed."
+      copy:
+        payload: text
+        summary: "Copy the row's text, or the whole transcript when the payload is empty."
+
+  Terminal:
+    summary: "A PTY pane painted through Forge's terminal element. Bytes arrive from the acpilot relay, not from a prop."
+    children: none
+    props:
+      cols:
+        type: number
+        summary: "The grid's width in cells, from the host's last layout."
+      rows:
+        type: number
+        summary: "The grid's height in cells, from the host's last layout."
+      follow:
+        type: bool
+        default: true
+        summary: "Keep the live screen pinned to the bottom while the program writes."
+    events:
+      resize:
+        payload: "cols,rows"
+        summary: "The pane changed shape. The relay sends this as the terminal's resize control."
+      detach:
+        summary: "Leave the stream open and stop drawing it. The process keeps running."

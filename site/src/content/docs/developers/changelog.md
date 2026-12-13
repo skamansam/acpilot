@@ -13,6 +13,10 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-12
 
+- **Added** ADR 0017: Forge 1.1.2 carries Apache-2.0 on every crate, so the schema
+  crate's pin is a `rev` and the `skamansam` git org joins the allow-list. The
+  catalog is now parsed by Forge's own schema types, as a dev-dependency test.
+
 - **Changed** `reference/api.md` for the resumable terminal attach (P19-5). The
   attach takes `?since=`, `attached` names the sequence the replay accounts for, and
   a `frame` notice names each live chunk.

@@ -34,6 +34,7 @@ accepted, and each concept names its original file under `sources`.
 | [0014](../../decisions/0014-language-server-catalog/) | Language servers come from a signed catalog, installed by hand |
 | [0015](../../decisions/0015-language-servers-stay-on-the-workspace-host/) | Language servers stay on the workspace host |
 | [0016](../../decisions/0016-forge-shell-and-semantics/) | Forge builds the shell, acpilot keeps the semantics |
+| [0017](../../decisions/0017-forge-pin-and-catalog/) | The Forge pin, and what the shim waits for |
 
 A number missing from the table was withdrawn before it was accepted, so neither
 directory holds it.

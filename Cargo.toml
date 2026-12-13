@@ -86,6 +86,13 @@ acpilot-widgets = { version = "0.1.0", path = "crates/acpilot-widgets" }
 # remote hosts asks for `features = ["ssh"]` itself; the member's own defaults
 # still apply to `cargo test -p acpilot-host`.
 acpilot-host = { version = "0.1.0", path = "crates/acpilot-host", default-features = false }
+# The Forge schema: the document model, the Forge YAML parser and the catalog
+# parser, with no graphics stack. Pinned by `rev` because `deny.toml` requires one,
+# at the release that carries Apache-2.0 on every crate (1.1.2). Forge follows
+# semver from 1.0, so a bump is one line and a note (ADR 0017).
+# The version is here because `deny.toml` refuses a dependency without one, even a
+# git dependency that a `rev` pins.
+forge-spec = { version = "1.1.2", git = "https://github.com/skamansam/gpui-forge", rev = "6e73c7a3682313491f77d3fc4ef5aa9ad5dd0e61" }
 
 # protocol
 agent-client-protocol = { version = "5.3", features = ["process", "stdio"] }

@@ -66,5 +66,8 @@ required-git-spec = "rev" # a branch-tracking dependency is not a pinned depende
 # gpui pulls font-kit from a rev-pinned Zed fork (README §5.4). Allowing the org
 # rather than one URL is what cargo-deny supports here. Combined with
 # required-git-spec = "rev" it still cannot mean "track main".
+#
+# `skamansam` is gpui-forge, which supplies the document schema (ADR 0017). It is
+# pinned by `rev`, because Forge is not published to a registry.
 [sources.allow-org]
-github = ["zed-industries"]
+github = ["zed-industries", "skamansam"]

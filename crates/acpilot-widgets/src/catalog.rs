@@ -13,6 +13,13 @@
 /// The catalog manifest, as the Forge compiler validates it.
 pub const CATALOG: &str = include_str!("../catalogs/acpilot-widgets.catalog.yaml");
 
+/// The `use:` alias a document gives this library: `use: acpilot:
+/// acpilot-widgets`.
+///
+/// It is a constant here because the document and the host have to agree on it. A
+/// host that spells it itself can spell it wrong.
+pub const ALIAS: &str = "acpilot";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,5 +38,10 @@ mod tests {
                 "the catalog no longer declares {element}"
             );
         }
+    }
+
+    #[test]
+    fn the_alias_the_document_imports_is_the_one_a_host_registers() {
+        assert_eq!(ALIAS, "acpilot");
     }
 }

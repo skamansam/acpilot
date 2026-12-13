@@ -27,8 +27,9 @@ which is the window's move (ADR 0016 §5).
 `forge-spec` is the document model, the Forge YAML parser and the catalog parser. It
 links no graphics stack. The workspace pins it by `rev`, at the 1.1.2 commit.
 
-`gpui-forge-runtime` is not in the graph yet. It brings `gpui-kit` and `gpui-pre`,
-and nothing here draws with them until the window moves.
+`gpui-forge-runtime` enters the graph behind the `forge` feature of
+`acpilot-widgets`, at the same `rev`. It brings `gpui-kit` and `gpui-pre`, so it is
+off by default, and only CI's `forge` job builds it.
 
 ### 2. The allow-list names the org
 
@@ -43,16 +44,17 @@ manifest through `forge_spec::catalog::from_yaml` and asserts that both elements
 survive. The workspace gate therefore reads the catalog with the compiler's own types
 on every pass, and the crate's published graph holds no Forge crate.
 
-### 4. The renderer waits for two things
+### 4. The shim draws the transcript and names the terminal's gap
 
-`ForgeLibrary::render` needs `gpui-forge-runtime`, and it needs the element's state.
-The transcript can read that state, because `ForgeView::state()` is public. The
-terminal cannot, because its emulator sits in a private `term_panes` map. A shim has
-no handle to paint.
+`acpilot-widgets` carries `forge_library::AcpilotLibrary` behind the `forge`
+feature. It registers the alias, parses the catalog once, and renders
+`acpilot.Transcript` from the rows it reads through `ForgeView::state()`.
 
-The shim therefore lands with the window's move, and with a public accessor for a
-view's terminal emulator. Guessing either now would write a contract that Forge has
-not agreed to.
+`acpilot.Terminal` returns `None`. Its bytes arrive correctly through the relay, and
+the host feeds them with `feed_term_frame`. What is missing is a handle to the
+emulator, which sits in a private `term_panes` map. gpui-forge#194 asks for that
+accessor. A shim that guessed at it would not compile, and one that drew its own
+grid would be a second terminal.
 
 ## Consequences
 
@@ -60,15 +62,18 @@ not agreed to.
   or a renamed branch behind a working build.
 - The catalog cannot drift from its schema. A prop the parser rejects fails the test
   that reads it.
-- `acpilot.Terminal` still draws nothing in a Forge document. This record says why,
-  rather than leaving the first host to find out.
+- `acpilot.Terminal` still draws nothing in a Forge document. gpui-forge#194 names
+  the accessor that would let it, rather than leaving the first host to find out.
+- A feature that nothing builds rots. CI's `forge` job runs `cargo xtask
+  forge-check`, which lints and tests the feature on every pull request.
 - The default workspace build still compiles no graphics stack. `forge-spec` holds
-  schema types only, and a dev-dependency is not in a consumer's graph.
+  schema types only, and `gpui-forge-runtime` waits behind the `forge` feature.
 
 ## Alternatives considered
 
-- **Pin `gpui-forge-runtime` now.** Rejected: it adds the graphics stack to the gate
-  for code that no host runs.
+- **Pin `gpui-forge-runtime` for every build.** Rejected: it adds the graphics stack
+  to the default gate for code only a host runs. The `forge` feature and its CI job
+  keep the cost where it is paid.
 - **Wait for a 1.1.x tag.** Rejected: the licence is in the release commit already,
   and a `rev` is the pin that `deny.toml` requires.
 - **Read the catalog with a second parser.** Rejected: the compiler's parser is the

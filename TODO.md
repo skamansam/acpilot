@@ -17,8 +17,9 @@ interfaces, zero rewrites.**
 - `P16` and `P17` are taken. They belong to two proposals that live on the board
   and not in this file: Checkride (epic #310) and the UI foundation review
   (#332). The review's decision landed on 2026-12-12 as ADR 0016, and its
-  remaining items are issues #435 to #437. A new phase takes the next free
-  number, which is why the two design notes below landed as `P18` and `P19`.
+  remaining items are issues #435 to #437. ADR 0017 pins Forge's schema crate at
+  1.1.2 and records what the renderer still waits for. A new phase takes the next
+  free number, which is why the two design notes below landed as `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.
 - "DoD" (definition of done) is stated per phase. It is deliberately testable.
 - Anything marked **[decide]** needs a short ADR in `site/src/content/docs/developers/decisions/` before code lands.

@@ -219,6 +219,33 @@ jobs:
       - name: Check (gui feature, with the window harness)
         run: cargo xtask gui-check
 
+  # The `forge` feature is the only code here that compiles a graphics stack for a
+  # library rather than for an app. It is off by default, so the workspace gate never
+  # builds it. ADR 0017 keeps it behind the feature until a host draws it, and this
+  # job is what stops it from rotting unwatched. `cargo xtask forge-check` is the
+  # whole job, so a local run and this one cannot drift apart.
+  forge:
+    name: forge library (forge feature)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: System libraries gpui links against
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev \
+            libfreetype-dev libfontconfig1-dev pkg-config clang
+
+      - name: Check (forge feature)
+        run: cargo xtask forge-check
+
   # P0-5 has two halves: a Windows program (`wsl.exe` driver) and a Linux one
   # (`acpilotd-helper`). The liftable part, `paths.rs`, compiles into
   # `acpilot-host` on every platform. Both jobs therefore run both halves on both
@@ -629,7 +656,7 @@ jobs:
   # assertion.
   required:
     name: required checks
-    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
+    needs: [check, web, gui, forge, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
     # `always()` also fired inside a cancelled run, where every dependency reports
     # `cancelled`. `!cancelled()` runs the job after a dependency fails, which is
     # the case it exists for. It stays out of a cancelled run, where it has nothing
@@ -643,6 +670,7 @@ jobs:
             check=${{ needs.check.result }}
             web=${{ needs.web.result }}
             gui=${{ needs.gui.result }}
+            forge=${{ needs.forge.result }}
             probes=${{ needs.probes.result }}
             frame-budget=${{ needs.frame-budget.result }}
             resources=${{ needs.resources.result }}
@@ -675,7 +703,7 @@ jobs:
   # bodies in step. They are the same check because they serve the same gate.
   required-branch:
     name: required checks (branch)
-    needs: [check, web, gui, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
+    needs: [check, web, gui, forge, probes, frame-budget, resources, deny, docs, history, ste, phase, facts]
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
@@ -685,6 +713,7 @@ jobs:
             check=${{ needs.check.result }}
             web=${{ needs.web.result }}
             gui=${{ needs.gui.result }}
+            forge=${{ needs.forge.result }}
             probes=${{ needs.probes.result }}
             frame-budget=${{ needs.frame-budget.result }}
             resources=${{ needs.resources.result }}

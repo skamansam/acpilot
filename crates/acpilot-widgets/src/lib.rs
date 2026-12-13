@@ -20,6 +20,9 @@
 //! time.
 
 pub mod catalog;
+/// The `ForgeLibrary` a host registers, behind the `forge` feature.
+#[cfg(feature = "forge")]
+pub mod forge_library;
 pub mod terminal;
 pub mod theme;
 pub mod transcript;

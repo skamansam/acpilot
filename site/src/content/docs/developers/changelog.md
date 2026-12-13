@@ -13,9 +13,11 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-12
 
-- **Added** ADR 0017: Forge 1.1.2 carries Apache-2.0 on every crate, so the schema
-  crate's pin is a `rev` and the `skamansam` git org joins the allow-list. The
-  catalog is now parsed by Forge's own schema types, as a dev-dependency test.
+- **Added** ADR 0017: Forge 1.1.2 carries Apache-2.0 on every crate, so the pin is
+  a `rev` and the `skamansam` git org joins the allow-list. Forge's own schema types
+  now parse the catalog, and `acpilot-widgets`' `forge` feature carries the
+  `ForgeLibrary` that draws `acpilot.Transcript`. CI's new `forge` job runs
+  `cargo xtask forge-check`.
 
 - **Changed** `reference/api.md` for the resumable terminal attach (P19-5). The
   attach takes `?since=`, `attached` names the sequence the replay accounts for, and

@@ -30,6 +30,7 @@ says what it costs. A proposal becomes binding when an ADR accepts it.
 - [Formation](architecture/formation/) - humans and agents as participants in one workspace, with shared terminals and presence.
 - [Project identity](architecture/project-identity/) - an agent and a login that belong to a project, with no secret in the repository.
 - [The agent hangar](architecture/agent-hangar/) - a shareable agent bundle, and a session owner that decides whose credential answers.
+- [The window on ForgeView](architecture/window-on-forge-view/) - the root swap, the four pane elements the catalog gained, and the parts that still have none.
 - [Resilient transport](architecture/resilient-transport/) - lanes, a four-state health model, and a loaded WSL host that is not a dead one.
 
 ## Releases

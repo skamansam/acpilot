@@ -8,9 +8,17 @@
 //! the relay and the theme map do not, and they are what `cargo test --workspace`
 //! covers.
 //!
-//! # The one element that does not draw
+//! # What draws, and what waits
 //!
-//! `acpilot.Terminal` returns [`None`], so the document draws the placeholder. The
+//! `acpilot.Transcript` draws today, from the rows the host folds into the state.
+//!
+//! The catalog declares `Profiles`, `Palette`, `Source` and `Stats` for the document
+//! a window will load. Each returns [`None`] for now, and the shell draws those panes
+//! itself. Their arms land with the root swap. The plan and the parts
+//! that still have no element are in
+//! `site/src/content/docs/developers/architecture/window-on-forge-view.md`.
+//!
+//! `acpilot.Terminal` also returns [`None`], so the document draws the placeholder. The
 //! bytes arrive correctly, through the relay and the host's `feed_term_frame`. What
 //! is missing is a handle to the view's emulator: `ForgeView` keeps it in a private
 //! map. gpui-forge#194 asks for that accessor, and ADR 0017 §4 records why. A shim
@@ -79,7 +87,9 @@ impl ForgeLibrary for AcpilotLibrary {
                         .into_any_element(),
                 )
             }
-            // gpui-forge#194: no public handle to the view's emulator.
+            // Two reasons, one answer. A pane the shell still draws has no arm yet,
+            // and `Terminal` has no public handle to the view's emulator
+            // (gpui-forge#194).
             _ => None,
         }
     }

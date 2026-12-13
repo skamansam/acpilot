@@ -32,7 +32,14 @@ mod tests {
 
     #[test]
     fn every_element_the_host_renders_is_in_the_catalog() {
-        for element in ["  Transcript:", "  Terminal:"] {
+        for element in [
+            "  Transcript:",
+            "  Terminal:",
+            "  Profiles:",
+            "  Palette:",
+            "  Source:",
+            "  Stats:",
+        ] {
             assert!(
                 CATALOG.contains(element),
                 "the catalog no longer declares {element}"

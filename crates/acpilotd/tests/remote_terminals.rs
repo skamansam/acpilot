@@ -143,7 +143,7 @@ async fn a_remote_terminal_paints_writes_resizes_and_ends() {
     );
     assert_eq!(terminal.summary().size, TerminalSize { cols: 80, rows: 24 });
 
-    let (_replay, mut output) = terminal.attach();
+    let mut output = terminal.attach(None).output;
 
     // The stand-in echoes what it is typed, so this is the input direction and the output
     // direction in one assertion: the bytes went out, and they came back as a frame.
@@ -152,7 +152,7 @@ async fn a_remote_terminal_paints_writes_resizes_and_ends() {
         .await
         .expect("a frame within the budget")
         .expect("a frame");
-    let Output::Data(bytes) = typed else {
+    let Output::Data { bytes, .. } = typed else {
         panic!("the frame was {typed:?}, not output");
     };
     assert_eq!(
@@ -184,7 +184,7 @@ async fn a_remote_terminal_paints_writes_resizes_and_ends() {
             .expect("a frame");
         match frame {
             // The host may paint on its way out; the exit is what this loop is for.
-            Output::Data(_) => continue,
+            Output::Data { .. } => continue,
             Output::Exit { code } => break code,
         }
     };

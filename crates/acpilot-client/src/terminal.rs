@@ -42,13 +42,26 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Duplex for T {}
 /// One frame from an attached terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
-    /// The attach succeeded. The next [`TerminalEvent::Data`] is exactly
-    /// `replay_bytes` long and draws the screen as it stands.
+    /// The attach succeeded. The next [`TerminalEvent::Data`], when `replay_bytes`
+    /// is not zero, is exactly that long and draws the screen as it stands.
     Attached {
         /// The terminal, as the daemon sees it now.
         terminal: TerminalSummary,
         /// Length of the replay frame that follows.
         replay_bytes: usize,
+        /// The last sequence the replay accounts for. It is the cursor a reconnect
+        /// names: [`Terminal::resume`].
+        seq: u64,
+    },
+    /// The bytes that follow are one chunk of output, at this place in the
+    /// terminal's stream and this grid.
+    Frame {
+        /// The chunk's sequence, from 1.
+        seq: u64,
+        /// Columns the bytes were laid out at.
+        cols: u16,
+        /// Rows the bytes were laid out at.
+        rows: u16,
     },
     /// Screen bytes: the replay first, then every chunk as it is produced.
     Data(Vec<u8>),
@@ -87,8 +100,35 @@ impl Terminal {
     /// terminal is a `404` before the upgrade), or an `https://` endpoint, which
     /// this daemon does not serve.
     pub async fn open(endpoint: &str, token: Option<&str>, id: &str) -> Result<Self, ClientError> {
+        Self::attach(endpoint, token, id, None).await
+    }
+
+    /// Attach from a cursor: the last sequence this pane drew.
+    ///
+    /// The daemon answers with the frames it still holds after `since`. A socket that
+    /// dropped mid-build then costs the pane what it missed, not the screen. The
+    /// daemon answers a cursor it can no longer reach with the screen.
+    ///
+    /// # Errors
+    ///
+    /// The same failures as [`Terminal::open`].
+    pub async fn resume(
+        endpoint: &str,
+        token: Option<&str>,
+        id: &str,
+        since: u64,
+    ) -> Result<Self, ClientError> {
+        Self::attach(endpoint, token, id, Some(since)).await
+    }
+
+    async fn attach(
+        endpoint: &str,
+        token: Option<&str>,
+        id: &str,
+        since: Option<u64>,
+    ) -> Result<Self, ClientError> {
         let base = endpoint.trim_end_matches('/');
-        let request = attach_request(base, token, id)?;
+        let request = attach_request(base, token, id, since)?;
         let stream = connect(base, &request).await?;
         let (socket, _response) = client_async(request, stream)
             .await
@@ -121,11 +161,16 @@ impl Terminal {
                         Ok(TerminalNotice::Attached {
                             terminal,
                             replay_bytes,
+                            seq,
                         }) => {
                             return Ok(Some(TerminalEvent::Attached {
                                 terminal,
                                 replay_bytes,
+                                seq,
                             }));
+                        }
+                        Ok(TerminalNotice::Frame { seq, cols, rows }) => {
+                            return Ok(Some(TerminalEvent::Frame { seq, cols, rows }));
                         }
                         Ok(TerminalNotice::Exit { code }) => {
                             return Ok(Some(TerminalEvent::Exit { code }));
@@ -176,8 +221,13 @@ impl Terminal {
 ///
 /// The body is `()` because that is the shape tungstenite's handshake takes: the
 /// headers are the whole request.
-fn attach_request(base: &str, token: Option<&str>, id: &str) -> Result<Request<()>, ClientError> {
-    let (uri, host) = attach_url(base, id)?;
+fn attach_request(
+    base: &str,
+    token: Option<&str>,
+    id: &str,
+    since: Option<u64>,
+) -> Result<Request<()>, ClientError> {
+    let (uri, host) = attach_url(base, id, since)?;
     let mut request = Request::builder()
         .method("GET")
         .uri(&uri)
@@ -203,18 +253,19 @@ fn attach_request(base: &str, token: Option<&str>, id: &str) -> Result<Request<(
 }
 
 /// The `ws://` URL to ask for, and the `Host` header to say it with.
-fn attach_url(base: &str, id: &str) -> Result<(String, String), ClientError> {
+fn attach_url(base: &str, id: &str, since: Option<u64>) -> Result<(String, String), ClientError> {
+    let cursor = since.map_or_else(String::new, |since| format!("?since={since}"));
     if !platform::is_url(base) {
         // A socket: the URL is only what the `Host` header says, as it is for
         // every HTTP call over the same transport.
         return Ok((
-            format!("ws://localhost/v1/terminals/{id}/attach"),
+            format!("ws://localhost/v1/terminals/{id}/attach{cursor}"),
             "localhost".to_owned(),
         ));
     }
     if let Some(rest) = base.strip_prefix("http://") {
         return Ok((
-            format!("ws://{rest}/v1/terminals/{id}/attach"),
+            format!("ws://{rest}/v1/terminals/{id}/attach{cursor}"),
             rest.split('/').next().unwrap_or(rest).to_owned(),
         ));
     }
@@ -257,7 +308,12 @@ impl Terminal {
     /// without a daemon.
     #[cfg(test)]
     fn request(endpoint: &str, token: Option<&str>, id: &str) -> Request<()> {
-        attach_request(endpoint, token, id).expect("a request can be built")
+        attach_request(endpoint, token, id, None).expect("a request can be built")
+    }
+
+    #[cfg(test)]
+    fn resume_request(endpoint: &str, id: &str, since: u64) -> Request<()> {
+        attach_request(endpoint, None, id, Some(since)).expect("a request can be built")
     }
 }
 
@@ -292,8 +348,23 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_names_the_cursor_it_drew_up_to() {
+        let request = Terminal::resume_request("http://127.0.0.1:7777", "t1", 42);
+        assert_eq!(
+            request.uri().to_string(),
+            "ws://127.0.0.1:7777/v1/terminals/t1/attach?since=42"
+        );
+        let socket = Terminal::resume_request("/run/acpilot.sock", "agent-x", 7);
+        assert_eq!(
+            socket.uri().query(),
+            Some("since=7"),
+            "a socket attach carries the cursor too"
+        );
+    }
+
+    #[test]
     fn an_https_endpoint_is_refused_rather_than_spoken_to_in_the_clear() {
-        let error = attach_request("https://box:7443", None, "t1").expect_err("refused");
+        let error = attach_request("https://box:7443", None, "t1", None).expect_err("refused");
         assert!(
             error.to_string().contains("no TLS"),
             "the error says why: {error}"

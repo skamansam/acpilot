@@ -35,7 +35,7 @@
 //! (P2-8 for transcripts, session close for the broker's pending work), not a
 //! shortcut taken while wiring the routes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read};
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,18 @@ const READ: usize = 8192;
 /// memory per terminal with nothing reading it until transcripts persist (P2-8).
 const SCROLLBACK: usize = 0;
 
+/// Bytes of output kept so a pane that reconnects gets what it missed, not only the
+/// screen.
+///
+/// The screen is where the bytes left the program. A pane that was away for one
+/// build step needs those bytes as well. A pane away longer than this gets the
+/// screen, which is a state rather than the road to it.
+const HISTORY_BYTES: usize = 1024 * 1024;
+
+/// Chunks kept, whatever they weigh. A program that writes a byte at a time would
+/// otherwise hold a megabyte of one-byte chunks.
+const HISTORY_FRAMES: usize = 1024;
+
 /// What the output thread publishes.
 ///
 /// `Exit` is a frame rather than a closed channel because the sender lives as
@@ -89,8 +101,18 @@ const SCROLLBACK: usize = 0;
 /// still learn that it died, and how.
 #[derive(Debug, Clone)]
 pub enum Output {
-    /// Bytes exactly as the terminal produced them.
-    Data(Vec<u8>),
+    /// Bytes exactly as the terminal produced them, with the sequence and the grid
+    /// a pane draws them at.
+    Data {
+        /// The chunk's place in this terminal's stream, from 1.
+        seq: u64,
+        /// Columns the bytes were laid out at.
+        cols: u16,
+        /// Rows the bytes were laid out at.
+        rows: u16,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
     /// The process ended, with its code when the host reported one.
     Exit {
         /// Exit code, if any.
@@ -100,10 +122,79 @@ pub enum Output {
 
 /// The screen, and the channel that keeps attached panes up to date with it.
 ///
-/// One mutex covers both; see the module docs for why that is not laziness.
+/// One mutex covers both, for the reason the module docs give. The history is under
+/// it too, because the chunks a pane missed have to be read and subscribed in one
+/// step. On a second lock, the frame after the gap could arrive before the gap is
+/// filled.
 struct Screen {
     parser: vt100::Parser,
     output: broadcast::Sender<Output>,
+    /// The sequence of the newest chunk, `0` before the program printed anything.
+    head: u64,
+    /// The chunks a pane that reconnects may still need, oldest first.
+    history: VecDeque<(u64, Vec<u8>)>,
+    /// Bytes held in `history`, so the bound is about memory rather than frames.
+    history_bytes: usize,
+}
+
+impl Screen {
+    fn new(rows: NonZeroU16, cols: NonZeroU16, output: broadcast::Sender<Output>) -> Self {
+        Self {
+            parser: vt100::Parser::new(rows, cols, SCROLLBACK),
+            output,
+            head: 0,
+            history: VecDeque::new(),
+            history_bytes: 0,
+        }
+    }
+
+    /// Draw a chunk, remember it for a pane that reconnects, and publish it.
+    fn feed(&mut self, bytes: &[u8]) {
+        self.parser.process(bytes);
+        self.head += 1;
+        let (rows, cols) = self.parser.screen().size();
+        let chunk = bytes.to_vec();
+        self.history_bytes += chunk.len();
+        self.history.push_back((self.head, chunk.clone()));
+        // A pane that was away for more than this cannot be given every byte. What
+        // it gets instead is the screen, so dropping the oldest chunks costs
+        // accuracy rather than correctness.
+        while self.history_bytes > HISTORY_BYTES || self.history.len() > HISTORY_FRAMES {
+            let Some((_, dropped)) = self.history.pop_front() else {
+                break;
+            };
+            self.history_bytes -= dropped.len();
+        }
+        let _ = self.output.send(Output::Data {
+            seq: self.head,
+            cols: cols.get(),
+            rows: rows.get(),
+            bytes: chunk,
+        });
+    }
+
+    /// The chunks after `cursor`, when the history still reaches them.
+    ///
+    /// `None` means the daemon cannot rebuild what the pane missed, so the screen is
+    /// the only honest answer.
+    fn missed_since(&self, cursor: u64) -> Option<Vec<(u64, Vec<u8>)>> {
+        if cursor == self.head {
+            return Some(Vec::new());
+        }
+        if cursor > self.head {
+            return None;
+        }
+        if self.history.front()?.0 > cursor + 1 {
+            return None;
+        }
+        Some(
+            self.history
+                .iter()
+                .filter(|(seq, _)| *seq > cursor)
+                .map(|(seq, bytes)| (*seq, bytes.clone()))
+                .collect(),
+        )
+    }
 }
 
 /// Where a pane's keystrokes go, and where its size is set.
@@ -171,7 +262,7 @@ pub struct Terminal {
     /// A sessionless terminal is a client's own — a browser tab on a remote
     /// workspace's shell — and ends when its program does or when the daemon does.
     session_id: Option<SessionId>,
-    /// The command line, for display. Never re-parsed.
+    /// The command line, as a person reads it. Never re-parsed.
     command: String,
     /// Where it runs, for a picker. Set by whoever started it; see [`Terminal::set_origin`].
     origin: Mutex<Origin>,
@@ -190,6 +281,27 @@ impl std::fmt::Debug for Terminal {
             .field("alive", &self.alive.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
+}
+
+/// What an attach sends before it starts following the program.
+///
+/// Two ways to be right, and the cursor picks which one. A pane whose cursor the
+/// history still reaches gets the bytes it missed. A pane with no cursor, or one the
+/// history no longer holds, gets the screen: a state rather than the road to it.
+pub struct Attachment {
+    /// The screen to draw first, when the pane has no usable cursor.
+    ///
+    /// `Some` even for an empty screen. The attach notice's `replay_bytes` says what
+    /// follows, and a pane reads it either way.
+    pub replay: Option<Vec<u8>>,
+    /// The sequence the replay accounts for: live frames start at one past it.
+    pub seq: u64,
+    /// The chunks the pane missed, in order, when the history still holds them.
+    pub missed: Vec<(u64, Vec<u8>)>,
+    /// The grid the replay and the missed chunks were laid out at.
+    pub size: TerminalSize,
+    /// What the terminal publishes from this moment on.
+    pub output: broadcast::Receiver<Output>,
 }
 
 impl Terminal {
@@ -222,10 +334,7 @@ impl Terminal {
             command: command_line,
             origin: Mutex::new(Origin::default()),
             driver: Driver::Pty(Mutex::new(pty)),
-            screen: Mutex::new(Screen {
-                parser: vt100::Parser::new(rows, cols, SCROLLBACK),
-                output,
-            }),
+            screen: Mutex::new(Screen::new(rows, cols, output)),
             alive: AtomicBool::new(true),
         });
 
@@ -288,10 +397,7 @@ impl Terminal {
             command: command_line,
             origin: Mutex::new(Origin::default()),
             driver: Driver::Remote(Mutex::new(remote)),
-            screen: Mutex::new(Screen {
-                parser: vt100::Parser::new(rows, cols, SCROLLBACK),
-                output,
-            }),
+            screen: Mutex::new(Screen::new(rows, cols, output)),
             alive: AtomicBool::new(true),
         });
 
@@ -335,10 +441,7 @@ impl Terminal {
             // machine it runs on: there is nowhere else it could be.
             origin: Mutex::new(Origin::default()),
             driver: Driver::Agent(Mutex::new(Some(handle.clone()))),
-            screen: Mutex::new(Screen {
-                parser: vt100::Parser::new(rows, cols, SCROLLBACK),
-                output: broadcast::channel(OUTPUT_BUFFER).0,
-            }),
+            screen: Mutex::new(Screen::new(rows, cols, broadcast::channel(OUTPUT_BUFFER).0)),
             alive: AtomicBool::new(handle.alive()),
         });
         tokio::spawn(pump_agent(Arc::clone(&terminal), handle));
@@ -357,19 +460,42 @@ impl Terminal {
         self.session_id.as_deref()
     }
 
-    /// The screen as it is now, and everything from this moment on.
+    /// The screen, or the chunks a pane missed, and everything from this moment on.
     ///
-    /// The pair is taken under one lock, so the first live frame follows the
-    /// replay exactly: nothing is lost between them and nothing is repeated.
+    /// One lock covers all three, so the first live frame follows the replay exactly.
+    /// Nothing is lost between them and nothing repeats. `since` is the last sequence
+    /// the pane drew, and `None` is a pane that has nothing yet.
     #[must_use]
-    pub fn attach(&self) -> (Vec<u8>, broadcast::Receiver<Output>) {
+    pub fn attach(&self, since: Option<u64>) -> Attachment {
         let screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+        let head = screen.head;
+        let output = screen.output.subscribe();
+        let (rows, cols) = screen.parser.screen().size();
+        let size = TerminalSize {
+            cols: cols.get(),
+            rows: rows.get(),
+        };
+        let resumed =
+            since.and_then(|cursor| screen.missed_since(cursor).map(|missed| (cursor, missed)));
+        if let Some((cursor, missed)) = resumed {
+            return Attachment {
+                replay: None,
+                seq: cursor,
+                missed,
+                size,
+                output,
+            };
+        }
         // `contents_formatted` is the screen drawn with the escape sequences that
-        // reproduce it, which is what a pane needs: it is not a transcript, it is
-        // a state.
-        let replay = screen.parser.screen().contents_formatted().into_bytes();
-        let receiver = screen.output.subscribe();
-        (replay, receiver)
+        // reproduce it. That is what a pane needs: it is not a transcript, it is a
+        // state.
+        Attachment {
+            replay: Some(screen.parser.screen().contents_formatted().into_bytes()),
+            seq: head,
+            missed: Vec::new(),
+            size,
+            output,
+        }
     }
 
     /// Bytes as if typed. No newline is added: `text` and `text\r` differ.
@@ -443,6 +569,11 @@ impl Terminal {
         }
         let mut screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
         screen.parser.set_size(rows, cols);
+        // Bytes laid out at the old width cannot rebuild the screen at the new one, so
+        // the history ends here. A pane that resumes after a resize gets the screen,
+        // which is the only thing laid out correctly.
+        screen.history.clear();
+        screen.history_bytes = 0;
         Ok(())
     }
 
@@ -531,10 +662,9 @@ fn pump_output(terminal: Arc<Terminal>, mut reader: Box<dyn Read + Send>) {
                     .screen
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                screen.parser.process(&buffer[..read]);
-                // A send with no panes attached is not an error: the screen above
-                // is what a late pane will see.
-                let _ = screen.output.send(Output::Data(buffer[..read].to_vec()));
+                // A send with no panes attached is not an error: the screen is what
+                // a late pane will see.
+                screen.feed(&buffer[..read]);
             }
             // A signal interrupted the read; the terminal is still there.
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -637,8 +767,7 @@ fn feed(terminal: &Terminal, chunk: &[u8]) {
         .screen
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    screen.parser.process(chunk);
-    let _ = screen.output.send(Output::Data(chunk.to_vec()));
+    screen.feed(chunk);
 }
 
 /// Every terminal the daemon owns, by id.
@@ -973,15 +1102,20 @@ async fn create_route(
     create(&state, request).await.map(Json)
 }
 
-/// `WS /v1/terminals/{id}/attach`.
+/// `WS /v1/terminals/{id}/attach?since=`.
 ///
-/// An unknown id is a `404` before the upgrade, so a pane that attached to a
-/// terminal that is gone is told that rather than shown an empty screen.
+/// An unknown id is a `404` before the upgrade. A pane that attached to a terminal
+/// that is gone is told that, rather than shown an empty screen. `since` is the last
+/// sequence a reconnecting pane drew. A value that is not a number is a `400`. A pane
+/// that meant to resume would believe it lost nothing if it silently received the
+/// screen.
 async fn attach(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<String>,
+    Query(query): Query<AttachQuery>,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
+    let since = sequence(query.since.as_deref())?;
     let terminal = state
         .terminals()
         .get(&id)
@@ -993,27 +1127,61 @@ async fn attach(
         // to or the browser fails the handshake, and the name is this one — never the
         // token, which the client already knows and the server has no reason to echo.
         .protocols(["acpilot.v1"])
-        .on_upgrade(move |socket| pump(socket, terminal))
+        .on_upgrade(move |socket| pump(socket, terminal, since))
         .into_response())
+}
+
+/// The query string of the attach route.
+#[derive(Debug, Deserialize)]
+struct AttachQuery {
+    /// The last sequence the pane drew. The attach answers from there.
+    since: Option<String>,
+}
+
+/// `?since=` as a cursor, or `None` for a pane that has nothing yet.
+fn sequence(raw: Option<&str>) -> Result<Option<u64>, ApiError> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(raw) => raw.parse::<u64>().map(Some).map_err(|_| {
+            ApiError::new(AcpilotError::invalid(format!(
+                "`since` is a sequence number, not {raw}"
+            )))
+            .with_detail("since", "the last sequence the pane drew")
+        }),
+    }
 }
 
 /// One pane's lifetime: replay, then live frames, then the exit.
 ///
 /// Closing this socket never ends the terminal — that is the point of attaching
 /// rather than owning. The process ends when it ends, or when something else
-/// kills it.
-async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>) {
-    let (replay, mut output) = terminal.attach();
+/// kills it. `since` is what the pane drew up to. A reconnect then receives the frames
+/// it missed.
+async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>, since: Option<u64>) {
+    let attachment = terminal.attach(since);
+    let replay_bytes = attachment.replay.as_ref().map_or(0, Vec::len);
     let attached = TerminalNotice::Attached {
         terminal: terminal.summary(),
-        replay_bytes: replay.len(),
+        seq: attachment.seq,
+        replay_bytes,
     };
     if send_notice(&mut socket, &attached).await.is_err() {
         return;
     }
-    if socket.send(Message::Binary(replay.into())).await.is_err() {
+    if let Some(replay) = attachment.replay
+        && socket.send(Message::Binary(replay.into())).await.is_err()
+    {
         return;
     }
+    // What the pane missed while its socket was down, in the order the program wrote
+    // it. Sent before the loop, so no live frame can overtake it.
+    let size = attachment.size;
+    for (seq, bytes) in attachment.missed {
+        if send_frame(&mut socket, seq, size, bytes).await.is_err() {
+            return;
+        }
+    }
+    let mut output = attachment.output;
 
     loop {
         tokio::select! {
@@ -1054,8 +1222,14 @@ async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>) {
                 }
             }
             frame = output.recv() => match frame {
-                Ok(Output::Data(bytes)) => {
-                    if socket.send(Message::Binary(bytes.into())).await.is_err() {
+                Ok(Output::Data {
+                    seq,
+                    cols,
+                    rows,
+                    bytes,
+                }) => {
+                    let size = TerminalSize { cols, rows };
+                    if send_frame(&mut socket, seq, size, bytes).await.is_err() {
                         return;
                     }
                 }
@@ -1064,10 +1238,11 @@ async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>) {
                     let _ = socket.send(Message::Close(None)).await;
                     return;
                 }
-                // A pane that has stopped reading is told to attach again, which
-                // costs it one screen rather than the daemon an unbounded queue.
+                // A pane that stopped reading is told to attach again. Its cursor names
+                // where it stopped, so the attach costs it the frames it missed rather
+                // than the screen.
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    close_with(&mut socket, "fell behind; attach again for the current screen").await;
+                    close_with(&mut socket, "fell behind; attach again with ?since= for what you missed").await;
                     return;
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
@@ -1081,6 +1256,28 @@ async fn send_notice(socket: &mut WebSocket, notice: &TerminalNotice) -> Result<
     let text = serde_json::to_string(notice).map_err(|_| ())?;
     socket
         .send(Message::Text(text.into()))
+        .await
+        .map_err(|_| ())
+}
+
+/// Send one data frame: the notice that names it, then its bytes.
+///
+/// The notice comes first because the pane numbers frames from it. A byte stream
+/// alone cannot reveal a lost frame.
+async fn send_frame(
+    socket: &mut WebSocket,
+    seq: u64,
+    size: TerminalSize,
+    bytes: Vec<u8>,
+) -> Result<(), ()> {
+    let notice = TerminalNotice::Frame {
+        seq,
+        cols: size.cols,
+        rows: size.rows,
+    };
+    send_notice(socket, &notice).await?;
+    socket
+        .send(Message::Binary(bytes.into()))
         .await
         .map_err(|_| ())
 }

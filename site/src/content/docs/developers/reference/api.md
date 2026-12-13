@@ -1054,16 +1054,27 @@ output can contain anything a shell can print:
 | --- | --- | --- |
 | client → daemon | binary | Keystrokes, byte for byte. No newline is added. |
 | client → daemon | text | `{"type":"resize","cols":100,"rows":30}` or `{"type":"detach"}` |
-| daemon → client | text | `{"type":"attached","terminal":{…},"replay_bytes":n}` first |
+| daemon → client | text | `{"type":"attached","terminal":{…},"seq":n,"replay_bytes":n}` first |
 | daemon → client | binary | Exactly `replay_bytes` of screen, then live output |
+| daemon → client | text | `{"type":"frame","seq":n,"cols":n,"rows":n}`, before each live frame |
 | daemon → client | text | `{"type":"exit","code":0}` last, then the socket closes |
 
-`attached` is always the first frame. The binary frame after it is exactly
-`replay_bytes` long: the terminal's current screen drawn with the escape sequences
-that reproduce it. That is why attaching late is the normal case rather than a
-race. A pane that opens on a command that finished two minutes ago shows what it
-printed. Live output follows as binary frames, and anything the program writes
-after the attach arrives once, in order.
+`attached` is always the first frame, and its `seq` is the last sequence the replay
+accounts for. The binary frame after it is exactly `replay_bytes` long: the
+terminal's current screen drawn with the escape sequences that reproduce it. That is
+why attaching late is the normal case rather than a race. A pane that opens on a
+command that finished two minutes ago shows what it printed. Live output follows, and
+a `frame` notice names each chunk's sequence and the grid the daemon laid it out at.
+A pane can then tell a repeated frame from a lost one.
+
+`WS /v1/terminals/{id}/attach?since=n` attaches from a cursor: `n` is the last
+sequence the pane drew. The daemon keeps the tail of the program's output, up to
+1 MiB or 1024 chunks, and answers with the chunks after `n`. An outage then costs a
+pane the bytes it missed, not the screen: `attached.seq` is `n` and `replay_bytes` is
+zero. A cursor the daemon can no longer reach, a resize since the pane left, or no
+cursor at all receives the screen instead. `attached.seq` is then the newest chunk
+that screen accounts for. A `since` that is not a number is `400`, because a pane that
+meant to resume would believe it lost nothing if it received the screen.
 
 Closing the socket, or sending `detach`, leaves the process running. A pane is a
 view of a terminal, not its owner. The process ends when it ends. A pane that stops

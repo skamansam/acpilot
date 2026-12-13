@@ -406,6 +406,7 @@ dependencies = [
  "acpilot-store",
  "acpilot-text",
  "acpilot-web",
+ "acpilot-widgets",
  "agent-client-protocol",
  "argon2",
  "axum",

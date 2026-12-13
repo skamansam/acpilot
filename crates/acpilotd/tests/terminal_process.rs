@@ -41,8 +41,10 @@ fn spawn(program: &str, args: &[&str]) -> std::sync::Arc<Terminal> {
 fn wait_for(terminal: &Terminal, needle: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (replay, receiver) = terminal.attach();
-        drop(receiver);
+        let replay = terminal
+            .attach(None)
+            .replay
+            .expect("a first attach replays the screen");
         let screen = String::from_utf8_lossy(&replay).into_owned();
         if screen.contains(needle) {
             return screen;
@@ -76,7 +78,10 @@ fn a_pane_that_arrives_late_sees_what_the_terminal_already_drew() {
     assert!(!terminal.summary().alive);
     // The screen outlives the process: that is what a pane attaching after a
     // command finished has to be able to show.
-    let (replay, _receiver) = terminal.attach();
+    let replay = terminal
+        .attach(None)
+        .replay
+        .expect("a first attach replays the screen");
     assert!(
         String::from_utf8_lossy(&replay).contains("late pane sees this"),
         "{:?}",
@@ -126,8 +131,7 @@ fn closing_a_pane_does_not_end_the_process() {
     {
         // A pane attaching and leaving again: the drop is what a closed socket
         // does to its receiver.
-        let (_replay, receiver) = terminal.attach();
-        drop(receiver);
+        drop(terminal.attach(None));
     }
     wait_for(&terminal, "started");
     assert!(

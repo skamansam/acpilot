@@ -105,9 +105,12 @@ async fn a_browser_that_offers_the_token_as_a_protocol_gets_the_pane() {
     };
     let notice: TerminalNotice = serde_json::from_str(&text).expect("a notice");
     match notice {
+        // `seq` is what the replay accounts for. A live shell may have moved past it
+        // before this attach arrived, and the resume suite pins that.
         TerminalNotice::Attached {
             terminal,
             replay_bytes,
+            seq: _,
         } => {
             assert_eq!(terminal.id, "t1");
             assert_eq!(terminal.session_id.as_deref(), Some("s1"));
@@ -116,7 +119,7 @@ async fn a_browser_that_offers_the_token_as_a_protocol_gets_the_pane() {
                 "a screen replay is a screen, not a scrollback dump"
             );
         }
-        TerminalNotice::Exit { .. } => panic!("a live shell reported an exit on attach"),
+        other => panic!("a live shell sent {other:?} before its screen"),
     }
 
     // And the screen follows as bytes, which is what `term.write` receives.

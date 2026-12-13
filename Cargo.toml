@@ -76,6 +76,10 @@ acpilot-demo = { version = "0.1.0", path = "crates/acpilot-demo" }
 # daemon serves its own frontend and a release tarball has no asset directory to
 # lose.
 acpilot-web = { version = "0.1.0", path = "crates/acpilot-web" }
+# The acpilot half of a Forge document: a transcript's rows, a pane's attach relay
+# and the tokens a theme draws with. A leaf, so a host reads what an acpilot element
+# means without linking a graphics stack (ADR 0016).
+acpilot-widgets = { version = "0.1.0", path = "crates/acpilot-widgets" }
 # The Host seam: where files and processes actually live. Default features are
 # off at this entry point so a consumer that only needs the trait — the agent
 # engine's filesystem guard — links no crypto stack. A consumer that offers
@@ -123,8 +127,8 @@ eventsource-stream = "0.2"
 ratatui = "0.30"
 crossterm = "0.29"
 # What the terminal's own background and foreground are, so `theme_follow_terminal`
-# can solve a palette around them. OSC 11/10 with the parts that are easy to get
-# wrong hand-rolled: feature detection, raw-mode restore, a timeout, tmux.
+# can solve a palette around them. OSC 11/10 with the parts that are easy to trip
+# over hand-rolled: feature detection, raw-mode restore, a timeout, tmux.
 terminal-colorsaurus = "1"
 # The screen behind a terminal pane, parsed here rather than by a widget: the pane
 # also sends keystrokes and resizes back, so it owns the attach, not just the grid.

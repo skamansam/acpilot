@@ -154,6 +154,10 @@ vt100 = { workspace = true }
 # The socket test talks to the daemon the way a client does, over the transport a
 # client uses, rather than through `oneshot` on the router.
 acpilot-client = { workspace = true }
+# A resumed attach exists for the pane that draws it, and the pane's rule for a
+# repeated or a missing frame is the relay's. Driving the daemon's frames through
+# that relay is what makes the two agree on where a reattach resumes (P17-3).
+acpilot-widgets = { workspace = true }
 # The session stream is a socket, and a test that drove it through `oneshot` would
 # never run the upgrade it exists for: this is the client half.
 tokio-tungstenite = { workspace = true }

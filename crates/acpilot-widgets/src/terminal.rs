@@ -74,16 +74,13 @@ impl AttachRelay {
     }
 
     /// The sequence the pane drew up to.
+    ///
+    /// This is the cursor a reconnect names: the attach's `?since=`. The daemon
+    /// then answers from where the pane stopped, not from the beginning of the
+    /// stream.
     #[must_use]
     pub fn cursor(&self) -> u64 {
         self.cursor
-    }
-
-    /// The query a reconnect sends, so the daemon can answer from where the pane
-    /// stopped rather than from the beginning of the stream.
-    #[must_use]
-    pub fn resume_query(&self) -> String {
-        format!("since={}", self.cursor)
     }
 
     /// Take the daemon's `Attached` notice: the replay it is about to send ends at
@@ -207,7 +204,6 @@ mod tests {
             "nothing is drawn while the pane waits for the screen"
         );
         assert_eq!(relay.cursor(), 11, "the cursor did not move past the hole");
-        assert_eq!(relay.resume_query(), "since=11");
     }
 
     #[test]
@@ -217,7 +213,7 @@ mod tests {
         relay.accept(frame(13, 80, 24));
 
         relay.attached(13);
-        assert_eq!(relay.resume_query(), "since=13");
+        assert_eq!(relay.cursor(), 13, "the reattach resumed from the cursor");
         let step = relay.accept(frame(14, 80, 24));
         assert!(matches!(step, Step::Draw(delivery) if delivery.seq == 14));
     }

@@ -3868,7 +3868,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     notification per 8 KiB read. A pane cannot draw the dropped count yet: `skipped_bytes` is
     logged, not sent, because a `TerminalNotice` variant is a wire change and belongs with P19-5's
     attach cursor.
-- [ ] **P19-5 · Resumable terminal attach** (3d)
+- [x] **P19-5 · Resumable terminal attach** (3d)
   - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
     answers from its screen model, so a reconnect mid-build shows the current screen and the
     scrollback the program produced while the socket was down, and follows from there.
@@ -3876,6 +3876,20 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     P13-9 slips, this ticket lands after it rather than growing a second parser.
   - **DoD:** dropping the socket during a build and reattaching shows the correct screen and loses no
     output; a second viewer reuses the same model; the attach names the sequence it resumed from.
+  - **Result:** the attach takes `?since=`, the last sequence the pane drew. The daemon numbers every
+    chunk of output and keeps the tail of them (1 MiB or 1024 chunks) beside the one screen it already
+    had, so a reconnect is answered with the chunks it missed rather than with the screen. The first
+    notice is `attached { seq, replay_bytes }`, where `seq` is the last sequence the replay accounts
+    for. Each live frame is announced by `frame { seq, cols, rows }` before its bytes. A cursor the
+    history no longer reaches, a resize since the pane left, or no cursor gets the screen, and `seq`
+    is then the newest chunk that screen covers. A `since` that is not a number is `400`. The byte
+    offset the ticket also names collapses into the sequence: one sequence is one chunk, and one chunk
+    is one frame. Tests: `crates/acpilotd/tests/terminal_resume.rs` drives the daemon's frames through
+    `acpilot_widgets`' `AttachRelay` and asserts no gap and no duplicate; one test in `acpilot-client`
+    covers the resume URL, and another the `frame` notice it reads back.
+  - **Open:** no client resumes yet. The page reattaches without a cursor, which the daemon answers
+    with the screen, and the TUI does not reattach at all. The history is per terminal and bounded, so
+    a dozen panes cost a dozen megabytes at worst; no measurement of that is recorded yet (P19-8).
 - [ ] **P19-6 · Chaos suite** (3d)
   - `kill -STOP`/`CONT` the helper during typing and during a streaming build; `stress-ng` inside WSL;
     drop an SSH server's connection; restart the daemon. The assertions are the same in each case: no
@@ -3919,8 +3933,8 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
     cite it; the operator page says what the badge means and which choice to take.
 
-- **Blocked on:** D30 (framing) for P19-1, and P13-9's screen model for P19-5. P19-2 and P19-3 are
-  blocked on nothing and can land first, which is the order the goal assessment recommends.
+- **Blocked on:** D30 (framing) for P19-1. P19-2 and P19-3 are blocked on nothing and can land
+  first, which is the order the goal assessment recommends.
 
 ---
 

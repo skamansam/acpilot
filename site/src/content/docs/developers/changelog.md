@@ -13,6 +13,9 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-12
 
+- **Changed** `reference/api.md` for the resumable terminal attach (P19-5). The
+  attach takes `?since=`, `attached` names the sequence the replay accounts for, and
+  a `frame` notice names each live chunk.
 - **Added** ADR 0016, which records the UI foundation review's answer: Forge owns
   the shell's mechanisms and acpilot owns the semantics a document renders. The
   existing pin rule in ADR 0009 still applies to the window's move.

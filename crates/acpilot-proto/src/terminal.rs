@@ -113,18 +113,37 @@ pub enum TerminalControl {
 
 /// A control frame the daemon sends on an attached terminal.
 ///
-/// `Attached` is always first and is followed by exactly `replay_bytes` of
-/// binary data: the terminal's current screen, drawn with the escape sequences
-/// that reproduce it. Live output follows as binary frames, and `Exit` is last.
+/// `Attached` is always first. A binary frame follows it when `replay_bytes` is
+/// not zero: the terminal's current screen, drawn with the escape sequences that
+/// reproduce it. A `Frame` notice names every live frame after that, and `Exit` is
+/// last.
+///
+/// The sequence numbers are the reason this is not only a byte stream. A pane that
+/// reconnects names the last one it drew, and the daemon answers from there.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TerminalNotice {
-    /// The attach succeeded; the screen replay follows.
+    /// The attach succeeded. The screen replay follows when there is one.
     Attached {
         /// The terminal as it is now.
         terminal: TerminalSummary,
+        /// The last sequence the replay accounts for: the next live frame is this
+        /// plus one.
+        ///
+        /// A pane that resumed names this value as its cursor on the next attach,
+        /// so it draws neither a frame twice nor a hole.
+        seq: u64,
         /// Length in bytes of the binary frame that follows.
         replay_bytes: usize,
+    },
+    /// A binary frame follows: one chunk of the program's output.
+    Frame {
+        /// The chunk's place in this terminal's stream, from 1.
+        seq: u64,
+        /// Columns the bytes were laid out at.
+        cols: u16,
+        /// Rows the bytes were laid out at.
+        rows: u16,
     },
     /// The process ended. The stream closes after this frame.
     Exit {

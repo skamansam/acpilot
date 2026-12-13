@@ -1852,12 +1852,17 @@ async fn follow_terminal(
                 Ok(Some(TerminalEvent::Attached {
                     terminal,
                     replay_bytes,
+                    ..
                 })) => {
                     let _ = updates.send(Update::TerminalOpened {
                         terminal,
                         replay_bytes,
                     });
                 }
+                // The daemon numbers every frame so a pane that resumes can skip
+                // what it already drew. This pane draws what arrives and never
+                // resumes, so the number has no use here yet.
+                Ok(Some(TerminalEvent::Frame { .. })) => {}
                 Ok(Some(TerminalEvent::Data(bytes))) => {
                     let _ = updates.send(Update::TerminalData(bytes));
                 }

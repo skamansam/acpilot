@@ -11,6 +11,15 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-13
+
+- **Added** the design note for the window's move onto `ForgeView`. It names the six
+  parts of the shell that still have no catalog element, and the order that keeps the
+  window working at each step.
+- **Changed** the acpilot catalog. `Profiles`, `Palette`, `Source` and `Stats` declare
+  the props and events the desktop shell draws. `crates/acpilot-widgets/tests/forge_catalog.rs`
+  pins them through Forge's own parser.
+
 ## 2026-12-12
 
 - **Added** ADR 0017: Forge 1.1.2 carries Apache-2.0 on every crate, so the pin is

@@ -17,6 +17,12 @@ sources:
   - id: library
     resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-widgets/src/forge_library.rs"
     title: "AcpilotLibrary: the alias, the catalog and the elements it draws"
+  - id: gpuikit
+    resource: "https://crates.io/crates/gpui-kit/0.8.1"
+    title: "gpui-kit 0.8.1: its `gpui` is the package `gpui-pre` 0.3.10"
+  - id: guimanifest
+    resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-gui/Cargo.toml"
+    title: "The window's manifest: `gpui = \"=0.2.2\"`"
   - id: shell
     resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-gui/src/app.rs"
     title: "The desktop shell: the panes, the overlays and the key handlers"
@@ -44,13 +50,29 @@ offered.
 This page is the plan for that swap. It also lists what the catalog still cannot say,
 and what of the shell still waits on a host.
 
+## The blocker the compiler found
+
+The window cannot host a `ForgeView` at the current pins. The window builds on
+`gpui = "=0.2.2"`[^guimanifest]. `gpui-kit` 0.8.1 draws with the crate `gpui-pre`
+0.3.10, which is a second crate named `gpui`[^gpuikit]. Each has its own `App`,
+`Context` and `Entity`. A view from one cannot be an element in the other, and the
+compiler refuses the first `cx.update` on a `ForgeView`.
+
+ADR 0016 §5 anticipated this: the window changes gpui versions when it changes
+roots[^adr0016]. That move is the real first step, and it needs its own ticket. It
+touches every file of `app.rs` and re-runs the P0-3 harness.
+
+These parts work until then. The tests cover the catalog, the arms behind the `forge`
+feature, the frame writer, the desktop document and its parser. The terminal worker
+that feeds the pane needs a window to feed, so it waits with the root.
+
 ## What the swap changes
 
 Three things, in one order.
 
-1. A document. The repository ships none for the desktop. `crates/acpilot-gui` needs
-   one that names `acpilot.Transcript`, the four panes below, and the layout around
-   them.
+1. A document. `crates/acpilot-gui/acpilot.forge.yaml` names `acpilot.Transcript` and
+   `forge.Preview#term`. The catalog declares the four shell parts. The document does
+   not place them yet.
 2. A library registration. `ForgeView::register_library(AcpilotLibrary)` makes the
    `acpilot.*` elements drawable.
 3. A root. `app::open_window` builds `cx.new(|cx| Shell::new(profiles, theme, cx))`
@@ -124,9 +146,8 @@ desktop ships today, and `cargo xtask gui-check` gates it.
 3. **Declare and draw the four shell parts.** The catalog declares `Header`, `Footer`,
    `About` and `Composer`. Their arms are next, and the overlay order becomes a rule
    the shim enforces.
-4. **The terminal pane.** The frame writer and the desktop document are in
-   `acpilot-widgets` and `acpilot-gui`. The host still has to load the document and
-   write `preview.panes.term.frame` from its relay.
+4. **The terminal pane.** The frame writer and the desktop document are in. The host
+   writes `preview.panes.term.frame` from its relay. It waits on the gpui move above.
 5. **One state object.** The shell's fields move into the document state. `Shell` keeps
    its behaviour and writes paths, and the four polls in `main.rs` write batches. The
    daemon's answers do not change.
@@ -135,7 +156,8 @@ desktop ships today, and `cargo xtask gui-check` gates it.
    `KeyDownEvent` itself, or the palette keeps its own text entry.
 7. **The theme.** `widgets::theme::Bridge` reports a `ForgeTheme` on change. `GuiTheme`
    stays the window's colours until the document owns them, then it goes.
-8. **Swap the root.** `open_window` builds a `ForgeView`, and `main.rs` holds
+8. **Swap the root.** This step needs the window on `gpui-pre` 0.3.10 first. Then
+   `open_window` builds a `ForgeView`, and `main.rs` holds
    `Entity<ForgeView>`. `Shell` stays reachable behind a flag for one release, so a
    regression has a way back that is not a revert.
 9. **Delete the second drawing.** The hand-written panes go when the document draws

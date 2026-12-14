@@ -11,6 +11,13 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-14
+
+- **Recorded** why the window cannot load the document yet. The window builds on
+  `gpui` 0.2.2, and `gpui-kit` 0.8.1 draws on the crate `gpui-pre` 0.3.10, so a
+  `ForgeView` cannot be an element in this window. ADR 0016 §5 already asked for the
+  version move first. The note is in the design page and in `TERMINAL.md`.
+
 ## 2026-12-13
 
 - **Added** the design note for the window's move onto `ForgeView`. It names the parts

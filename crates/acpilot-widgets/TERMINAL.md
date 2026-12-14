@@ -78,8 +78,10 @@ The document route needs no accessor. Only an `acpilot.Terminal` arm that owns a
    spelling. Until the shim can draw a grid, the document names `forge.Preview`
    directly.
 
-6. **The host.** Nothing loads the document yet, because the window still roots on
-   `Shell`. The relay's frames reach `feed_frame` when the root swap lands.
+6. **The host.** Nothing loads the document yet. The window builds on `gpui` 0.2.2.
+   The `gpui-kit` base draws on `gpui-pre` 0.3.10. So a `ForgeView` cannot live in
+   this window until the window moves versions (ADR 0016 §5). The relay's frames
+   reach `feed_frame` after that move.
 
 ## What to prove before calling it drawn
 

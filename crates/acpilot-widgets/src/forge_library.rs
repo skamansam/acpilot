@@ -10,9 +10,9 @@
 //!
 //! # What draws, and what waits
 //!
-//! `Transcript`, `Profiles`, `Palette`, `Source` and `Stats` draw from the document's
-//! props. Each reads its list from a prop a host binds, so one state object repaints
-//! every pane.
+//! Nine elements draw from the document's props. `Transcript`, `Profiles`, `Palette`,
+//! `Source` and `Stats` read a list. `Header`, `Footer`, `About` and `Composer` read
+//! the shell's single values. So one state object repaints every pane.
 //!
 //! `acpilot.Terminal` returns [`None`] for now. Its bytes arrive correctly through the
 //! relay, and the surface that paints them is a `forge.Preview` pane in stream mode.
@@ -62,6 +62,10 @@ impl ForgeLibrary for AcpilotLibrary {
             "Palette" => Some(palette(node, key)),
             "Source" => Some(source(node, key)),
             "Stats" => Some(stats(node, key)),
+            "Header" => Some(header(node, key)),
+            "Footer" => Some(footer(node, key)),
+            "About" => Some(about(node, key)),
+            "Composer" => Some(composer(node, key)),
             // gpui-forge#194: no public handle to the view's emulator.
             _ => None,
         }
@@ -270,6 +274,115 @@ fn stats(node: &Node, key: &str) -> AnyElement {
         .flex_row()
         .gap_1()
         .children(segments)
+        .into_any_element()
+}
+
+/// The title strip: the window's name, and the transport word when it is not healthy.
+///
+/// A connected window draws one line. A badge that said `connected` on every healthy
+/// frame would draw attention to the normal case, and a person learns to ignore it.
+fn header(node: &Node, key: &str) -> AnyElement {
+    let title = prop_str(node, "title").unwrap_or_else(|| "Acpilot".to_owned());
+    let transport = prop_str(node, "transport").unwrap_or_else(|| "connected".to_owned());
+    let mut strip = div()
+        .id(format!("{key}-header"))
+        .flex()
+        .flex_row()
+        .gap_1()
+        .child(title);
+    if transport != "connected" {
+        strip = strip.child(div().text_sm().child(transport));
+    }
+    strip.into_any_element()
+}
+
+/// The footer: the profile the window opened on, its detail, and the key hints.
+///
+/// A launch with no profile says so. An empty string would look like a profile whose
+/// name failed to load, and the two need different fixes.
+fn footer(node: &Node, key: &str) -> AnyElement {
+    let profile = prop_str(node, "profile").unwrap_or_default();
+    let detail = prop_str(node, "detail").unwrap_or_default();
+    let hints = prop_str(node, "hints").unwrap_or_default();
+    let path = if profile.is_empty() {
+        "no profile".to_owned()
+    } else {
+        profile
+    };
+    div()
+        .id(format!("{key}-footer"))
+        .flex()
+        .flex_row()
+        .gap_1()
+        .child(path)
+        .child(div().text_sm().child(detail))
+        .child(div().text_sm().child(hints))
+        .into_any_element()
+}
+
+/// The About panel: a title, the four facts, and the way out.
+///
+/// The facts come from the state, not from this crate. A version baked into the shim
+/// would report the shim's version after a release that changed only the daemon.
+fn about(node: &Node, key: &str) -> AnyElement {
+    let title = prop_str(node, "title").unwrap_or_else(|| "Acpilot".to_owned());
+    let tagline = prop_str(node, "tagline").unwrap_or_else(|| {
+        "A code editor that flies your agents. You keep the controls.".to_owned()
+    });
+    let close = prop_str(node, "close").unwrap_or_else(|| "Close (escape)".to_owned());
+    let items = rows_prop(node, "items");
+    div()
+        .id(format!("{key}-about"))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(title)
+        .child(div().text_sm().child(tagline))
+        .children(items.iter().map(|item| {
+            div()
+                .flex()
+                .flex_row()
+                .gap_1()
+                .child(entry_str(item, "label").to_owned())
+                .child(div().text_sm().child(entry_str(item, "value").to_owned()))
+                .into_any_element()
+        }))
+        .child(div().text_sm().child(close))
+        .into_any_element()
+}
+
+/// The composer: the message, what is writing it, and the step it waits on.
+///
+/// The state word and the note go on one line, because the note is the sentence for
+/// the state. A drafting composer with no session says so rather than drawing a blank.
+fn composer(node: &Node, key: &str) -> AnyElement {
+    let text = prop_str(node, "text").unwrap_or_default();
+    let placeholder = prop_str(node, "placeholder")
+        .unwrap_or_else(|| "Type the message, or ctrl-g to draft one".to_owned());
+    let session = prop_str(node, "session").unwrap_or_default();
+    let state = prop_str(node, "state").unwrap_or_else(|| "edit".to_owned());
+    let staged = prop_number(node, "staged").unwrap_or(0.0) as u64;
+    let note = prop_str(node, "note").unwrap_or_default();
+    let hint = prop_str(node, "hint").unwrap_or_default();
+    let field = if text.is_empty() { placeholder } else { text };
+    let session = if session.is_empty() {
+        "no session".to_owned()
+    } else {
+        session
+    };
+    div()
+        .id(format!("{key}-composer"))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(field)
+        .child(
+            div()
+                .text_sm()
+                .child(format!("{session} · {state} · {staged} staged")),
+        )
+        .child(div().text_sm().child(note))
+        .child(div().text_sm().child(hint))
         .into_any_element()
 }
 

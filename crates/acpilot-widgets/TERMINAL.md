@@ -55,23 +55,16 @@ The document route needs no accessor. Only an `acpilot.Terminal` arm that owns a
 
 ## The work, in order
 
-1. **The document.** Name the pane in the desktop document:
+1. **The document.** Done. `crates/acpilot-gui/acpilot.forge.yaml` names
+   `forge.Preview#term` with `remote:` and `mode: stream`. `remote:` must name
+   something. The runtime spawns a `forge-preview-{base}` host for a remote pane, so
+   give the document's base when it needs one. The card draws from state whether that
+   host reports frames or not.
 
-   ```yaml
-   - forge.Preview:
-     id: term
-     remote: acpilot
-     mode: stream
-   ```
-
-   `remote:` must name something. The runtime spawns a `forge-preview-{base}` host
-   for a remote pane, so give the document's base when it needs one. The card draws
-   from state whether that host reports frames or not.
-
-2. **The state writer.** Add a small type to `acpilot-widgets` that turns
-   `terminal::Frame` into the slot value. Write it through `ForgeView::update_state`
-   at `pane_state_path(id, "frame")`. The relay's sequence is the slot's `seq`, so
-   both sides drop a duplicate the same way.
+2. **The state writer.** Done. `terminal::frame_slot` builds the path,
+   `terminal::frame_value` builds `{seq, cols, rows, data}`, and
+   `forge_library::feed_frame` writes it through `ForgeView::update_state`. The relay's
+   sequence is the slot's `seq`, so both sides drop a duplicate the same way.
 
 3. **The resize.** The frame's `cols` and `rows` come from the host's last layout.
    The relay already sends a resize control, so read the grid from there rather than
@@ -82,16 +75,22 @@ The document route needs no accessor. Only an `acpilot.Terminal` arm that owns a
    Register them when typing matters, and send the same control bytes the TUI sends.
 
 5. **The catalog.** `Terminal` keeps its props for a document that wants the acpilot
-   spelling. Until the shim can draw a grid, the desktop document should name
-   `forge.Preview` directly.
+   spelling. Until the shim can draw a grid, the document names `forge.Preview`
+   directly.
+
+6. **The host.** Nothing loads the document yet, because the window still roots on
+   `Shell`. The relay's frames reach `feed_frame` when the root swap lands.
 
 ## What to prove before calling it drawn
 
-- A unit test on the slot value: `{seq, cols, rows, data}` for a known frame, and one
-  for a resent sequence.
-- `forge check` on the document, so the pane and its props compile.
+- A unit test on the slot value: done. `frame_value` covers a known frame and bytes
+  that are not text.
+- The slot matches the pane's own path: done, in `tests/forge_rows.rs`. It compares
+  `frame_slot` with `pane_state_path` for three ids.
+- `forge check` on the document, so the pane and its props compile. The parser test in
+  `tests/forge_document.rs` reads it, and the catalog test reads the props.
 - One screenshot with a real PTY. A grid that paints nothing looks the same as a
-  grid with no process.
+  grid with no process. Still to do, and it needs the host.
 
 ## The alternatives
 

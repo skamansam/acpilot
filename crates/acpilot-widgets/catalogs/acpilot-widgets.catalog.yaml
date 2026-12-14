@@ -179,3 +179,97 @@ elements:
         type: string
         default: "stats · no integrations"
         summary: "The sentence drawn when no integration reported."
+
+  Header:
+    summary: "The window's top strip: what this window is, and the daemon's transport in one word."
+    children: none
+    props:
+      title:
+        type: string
+        summary: "The window's name, which also names the theme it draws."
+      transport:
+        type: enum
+        values: [connected, degraded, disconnected, reconnecting]
+        default: connected
+        summary: "The worst host's transport, as one word. A connected window draws no badge."
+
+  Footer:
+    summary: "The bottom strip: the profile the window opened on, and the keys that do something here."
+    children: none
+    props:
+      profile:
+        type: string
+        summary: "The profile's path. Empty says that the launch passed no profile."
+      detail:
+        type: string
+        summary: "The line beside the path: the profile's rules and its agents file."
+      hints:
+        type: string
+        summary: "The key hints, one phrase each."
+
+  About:
+    summary: "The About panel: the four facts a bug report asks for, and the button that closes it."
+    children: none
+    props:
+      items:
+        type: list<map>
+        bindable: true
+        summary: "One `{label, value}` map per fact, in the panel's order."
+      title:
+        type: string
+        default: "Acpilot"
+      tagline:
+        type: string
+        default: "A code editor that flies your agents. You keep the controls."
+      close:
+        type: string
+        default: "Close (escape)"
+        summary: "The label on the button that closes the panel."
+    events:
+      close:
+        summary: "The panel was dismissed."
+
+  Composer:
+    summary: "The commit message, the session that drafts it, and the step that turns the text into a write."
+    children: none
+    props:
+      text:
+        type: string
+        bindable: true
+        summary: "The message being written. Empty draws `placeholder`."
+      placeholder:
+        type: string
+        default: "Type the message, or ctrl-g to draft one"
+      session:
+        type: string
+        summary: "The session that writes the draft: its agent and its title. Empty says no session is open."
+      state:
+        type: enum
+        values: [edit, drafting, committing, confirm]
+        default: edit
+        summary: "What the composer is doing. `confirm` is the step that waits for a yes."
+      staged:
+        type: number
+        default: 0
+        summary: "How many paths the next commit would hold."
+      note:
+        type: string
+        summary: "The line under the field: an error, or the sentence for the current state."
+      hint:
+        type: string
+        summary: "The keys this panel answers to."
+    events:
+      draft:
+        summary: "Ask the chosen session for a draft from the staged diff."
+      review:
+        summary: "Turn the text into a commit and show the confirmation."
+      confirm:
+        summary: "Write the commit the review named."
+      cancel:
+        summary: "Drop the pending commit and keep the text."
+      next_session:
+        summary: "Choose the next session as the drafting one."
+      previous_session:
+        summary: "Choose the previous session as the drafting one."
+      close:
+        summary: "Close the composer and keep the source pane behind it."

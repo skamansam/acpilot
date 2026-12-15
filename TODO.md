@@ -3803,8 +3803,9 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     nothing else calls it. A ping that goes unanswered for the one-second probe ceiling marks
     the host `degraded`, and a pong returns it to `connected`. The monitor skips a tick while a
     call holds the connection, so it never delays a request. Test:
-    `helper::tests::a_stopped_helper_is_named_degraded_by_the_heartbeat_and_returns_on_continue`
-    stops and continues a real shell stand-in. `measurements/transport-heartbeat.md` holds the
+    `helper::tests::the_heartbeat_names_a_silent_helper_degraded_and_recovers_on_a_pong`
+    covers a silent stand-in on every host, and `crates/acpilotd/tests/helper_heartbeat.rs`
+    covers `SIGSTOP`/`SIGCONT` on Unix. `measurements/transport-heartbeat.md` holds the
     numbers.
   - **Result:** the four states are data on `HostSummary.transport`, overlaid from the live
     connection at read time. The daemon names a stalled host two ways: the heartbeat for an idle

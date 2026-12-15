@@ -1360,31 +1360,30 @@ done
     }
 
     #[test]
-    fn a_stopped_helper_is_named_degraded_by_the_heartbeat_and_returns_on_continue() {
+    fn the_heartbeat_names_a_silent_helper_degraded_and_recovers_on_a_pong() {
         use acpilot_proto::host::TransportState;
         use std::time::{Duration, Instant};
 
-        // Stopping and continuing a process is a POSIX shell fact. A host without
-        // one has nothing to stop, so the test returns rather than faking the signal.
-        let can_stop = std::process::Command::new("sh")
-            .args([
-                "-c",
-                "sleep 5 & p=$!; if kill -STOP \"$p\" 2>/dev/null && kill -CONT \"$p\" 2>/dev/null; then kill \"$p\" 2>/dev/null; exit 0; fi; kill \"$p\" 2>/dev/null; exit 1",
-            ])
+        // A silent helper is a helper that answers nothing while its pipe stays
+        // open. The stand-in goes quiet on `ping` while the marker file exists,
+        // which is a state POSIX `sh` can produce on every host this suite runs.
+        // The Unix signal spelling of the same state is in `tests/helper_heartbeat.rs`.
+        let can_run = std::process::Command::new("sh")
+            .args(["-c", "command -v sed >/dev/null"])
             .status()
             .is_ok_and(|status| status.success());
-        if !can_stop {
+        if !can_run {
             return;
         }
 
         let directory = tempfile::tempdir().expect("temp dir");
         let script = directory.path().join("beating.sh");
-        let pid_file = directory.path().join("helper.pid");
-        // The pid goes to `$1` rather than through `format!`, so the shell's own
-        // braces stay as written.
+        let mute = directory.path().join("mute");
+        // The marker path goes to `$1` rather than through `format!`, so the shell's
+        // own braces stay as written.
         std::fs::write(
             &script,
-            r#"echo $$ > "$1"
+            r#"mute="$1"
 while IFS= read -r line; do
   id=${line#*'"id":'}
   id=${id%%,*}
@@ -1393,6 +1392,7 @@ while IFS= read -r line; do
     *'"method":"hello"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping"]}}\n' "$id" ;;
     *'"method":"ping"'*)
+      if [ -f "$mute" ]; then continue; fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"pong":true}}\n' "$id" ;;
     *)
       printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
@@ -1401,7 +1401,7 @@ done
 "#,
         )
         .expect("the beating helper");
-        let args = vec![script.display().to_string(), pid_file.display().to_string()];
+        let args = vec![script.display().to_string(), mute.display().to_string()];
 
         let connections = Arc::new(Connections::new());
         connections.start_heartbeat();
@@ -1413,30 +1413,18 @@ done
             Some(TransportState::Connected),
             "a handshake is a fact about the transport"
         );
-        let pid = std::fs::read_to_string(&pid_file)
-            .expect("the stand-in wrote its pid")
-            .trim()
-            .to_owned();
 
-        let stopped = std::process::Command::new("sh")
-            .args(["-c", &format!("kill -STOP {pid}")])
-            .status()
-            .expect("kill runs");
-        assert!(stopped.success(), "the stand-in did not stop");
+        std::fs::write(&mute, b"").expect("the mute marker");
         let started = Instant::now();
         while connections.transport("beat") != Some(TransportState::Degraded) {
             assert!(
                 started.elapsed() < Duration::from_secs(3),
-                "the heartbeat did not name a stopped helper within 3 s"
+                "the heartbeat did not name a silent helper within 3 s"
             );
             std::thread::sleep(Duration::from_millis(10));
         }
 
-        let continued = std::process::Command::new("sh")
-            .args(["-c", &format!("kill -CONT {pid}")])
-            .status()
-            .expect("kill runs");
-        assert!(continued.success(), "the stand-in did not continue");
+        std::fs::remove_file(&mute).expect("the marker goes");
         let started = Instant::now();
         while connections.transport("beat") != Some(TransportState::Connected) {
             assert!(

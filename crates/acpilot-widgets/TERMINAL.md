@@ -81,7 +81,8 @@ The document route needs no accessor. Only an `acpilot.Terminal` arm that owns a
 6. **The host.** Nothing loads the document yet. The window builds on `gpui` 0.2.2.
    The `gpui-kit` base draws on `gpui-pre` 0.3.10. So a `ForgeView` cannot live in
    this window until the window moves versions (ADR 0016 §5). The relay's frames
-   reach `feed_frame` after that move.
+   reach `feed_frame` after that move. `TermHost` needs the same move, and a pin
+   that carries it.
 
 ## What to prove before calling it drawn
 
@@ -93,6 +94,23 @@ The document route needs no accessor. Only an `acpilot.Terminal` arm that owns a
   `tests/forge_document.rs` reads it, and the catalog test reads the props.
 - One screenshot with a real PTY. A grid that paints nothing looks the same as a
   grid with no process. Still to do, and it needs the host.
+
+## The route upstream added
+
+The pin is behind. The upstream repository now ships `forge-term-pty`, a `Session` on
+`alacritty_terminal`'s PTY, and `forge_term::view::TermHost`, a focusable element
+with keys, selection and scrollback. Neither exists at rev `6e73c7a`:
+`crates/forge-term/src/view.rs` there has `TermView`, which takes an emulator and
+paints it.
+
+That route fits a gui pane better than a state slot. A host builds
+`TermHost::new(model, style)` over an `Rc<Session>`, and the element takes focus,
+keys and the wheel. A document cannot hold a Rust handle, so `forge.Preview` stays
+the spelling for a pane a document declares.
+
+Using either costs two things. The pin moves to the release that carries the crates,
+which is an ADR 0017 decision. The window also moves to Forge's `gpui`, for the
+reason in step 6.
 
 ## The alternatives
 

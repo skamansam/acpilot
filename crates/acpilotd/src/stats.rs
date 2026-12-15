@@ -234,7 +234,8 @@ async fn page(State(state): State<AppState>) -> Json<Vec<acpilot_stats::Row>> {
 /// The OpenAPI operation for the route above.
 ///
 /// Only the API route is registered: `/app/*` is the page's own surface, described
-/// here and in `docs/api.md`, not something a generated client is pointed at.
+/// here and in `site/src/content/docs/developers/reference/api.md`, not something a
+/// generated client is pointed at.
 pub fn operations() -> Vec<(&'static str, HttpMethod, Operation)> {
     vec![(
         "/v1/stats",

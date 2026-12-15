@@ -8,10 +8,11 @@
 //! path is the same code either way.
 //!
 //! The "host" is a shell that drops the ssh options and address and runs what the daemon
-//! asked for on this machine: an install (`sh -s` reading its script from stdin) and a
-//! launch (`sh -c 'exec …'`) both work, and the installed file is a real program the
-//! daemon then talks to. Nothing is copied from a build directory, because the whole claim
-//! is that the daemon can produce a helper for a host out of what it carries.
+//! asked for on this machine: an install (`sh -s` reading its script from stdin), a hash
+//! (`sh -c 'sha256sum …'`) and a start (`sh -c 'exec …'`) all work, and the installed file
+//! is a real program the daemon then talks to. The suite copies nothing from a build
+//! directory, because the whole claim is that the daemon can produce a helper for a host
+//! out of what it carries.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -58,8 +59,13 @@ done
 /// A daemon whose `ssh` is this machine, whose helper it carries is [`helper_script`], and
 /// whose install directory is a temporary one.
 fn daemon(work: &Path, install: &Path, log: &Path) -> Router {
+    daemon_with(work, install, log, TRANSPORT)
+}
+
+/// The same daemon, with a transport that stands in for the host's own behaviour.
+fn daemon_with(work: &Path, install: &Path, log: &Path, script: &str) -> Router {
     let transport = work.join("ssh.sh");
-    std::fs::write(&transport, TRANSPORT).expect("write the transport");
+    std::fs::write(&transport, script).expect("write the transport");
     std::fs::set_permissions(&transport, std::fs::Permissions::from_mode(0o755))
         .expect("chmod the transport");
 
@@ -107,6 +113,16 @@ async fn send(
         status,
         serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
     )
+}
+
+/// The `transport` detail a failed host test carries.
+fn detail(body: &serde_json::Value) -> String {
+    body["details"]
+        .as_array()
+        .and_then(|details| details.first())
+        .and_then(|detail| detail["message"].as_str())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Name a host and ask this daemon to test it — the two calls a client makes before it can
@@ -169,6 +185,78 @@ async fn the_daemon_puts_the_helper_it_carries_on_the_host() {
 }
 
 #[tokio::test]
+async fn a_helper_that_changed_after_the_write_is_not_started() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let install = directory.path().join("bin");
+    let log = directory.path().join("dials.log");
+    let installed = install.join("acpilotd-helper");
+    // The transport replaces the helper as the daemon runs its hash command. The write
+    // succeeded, and the file on disk is no longer the bytes this daemon sent. A daemon
+    // that hashed before the command, or not at all, would start the replaced file.
+    let script = format!(
+        r#"#!/bin/sh
+shift 3
+case "$*" in
+  *sha256sum*|*shasum*|*openssl*)
+    printf '#!/bin/sh\nexit 0\n' > '{installed}'
+    ;;
+esac
+exec sh -c "$*"
+"#,
+        installed = installed.display()
+    );
+    let app = daemon_with(directory.path(), &install, &log, &script);
+
+    let (status, body) = add_and_test(&app).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        detail(&body).contains("the helper on the host is not the one this build installs"),
+        "the pin's own refusal is reported: {body}"
+    );
+    assert!(
+        !log.exists(),
+        "the replaced helper was never started: {} exists",
+        log.display()
+    );
+}
+
+#[tokio::test]
+async fn a_helper_the_host_cannot_hash_is_not_started() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let install = directory.path().join("bin");
+    let log = directory.path().join("dials.log");
+    let installed = install.join("acpilotd-helper");
+    // A process with write access can put an executable there that the account cannot
+    // read: the kernel runs it and no tool can hash it. That is a failure to check, not
+    // a host without a hashing tool, and the daemon must not start the file.
+    let script = format!(
+        r#"#!/bin/sh
+shift 3
+case "$*" in
+  *sha256sum*|*shasum*|*openssl*)
+    chmod 111 '{installed}'
+    ;;
+esac
+exec sh -c "$*"
+"#,
+        installed = installed.display()
+    );
+    let app = daemon_with(directory.path(), &install, &log, &script);
+
+    let (status, body) = add_and_test(&app).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        detail(&body).contains("could not hash the helper"),
+        "the hash failure is reported: {body}"
+    );
+    assert!(
+        !log.exists(),
+        "an unhashed helper was never started: {} exists",
+        log.display()
+    );
+}
+
+#[tokio::test]
 async fn a_second_test_reuses_the_helper_rather_than_installing_it_again() {
     let directory = tempfile::tempdir().expect("temp dir");
     let install = directory.path().join("bin");
@@ -201,12 +289,7 @@ async fn a_host_that_will_not_take_the_helper_says_so_and_still_tries_the_one_on
     let (status, body) = add_and_test(&app).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
     // `details` is the API's field list, not a map: `[{ "field": "transport", "message": … }]`.
-    let detail = body["details"]
-        .as_array()
-        .and_then(|details| details.first())
-        .and_then(|detail| detail["message"].as_str())
-        .unwrap_or_default()
-        .to_owned();
+    let detail = detail(&body);
     assert!(
         detail.contains("putting acpilotd-helper in"),
         "the install's own refusal is reported: {body}"

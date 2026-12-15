@@ -18,7 +18,7 @@ gpui = "0.2.2"
 # than merely measured. `log` is already in the graph through gpui.
 log = "0.4"
 
-# See docs/notes/gui-bench.md: gpui 0.2.2 -> zed-async-tar -> xattr 0.2.3 uses
+# See site/src/content/docs/developers/measurements/gui-bench.md: gpui 0.2.2 -> zed-async-tar -> xattr 0.2.3 uses
 # `libc::ENOATTR`, which Linux libc dropped in 0.2.190. Irrelevant on Windows and
 # macOS, load-bearing on Linux.
 libc = "=0.2.189"

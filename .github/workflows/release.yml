@@ -30,6 +30,16 @@ name: release
 # The `tap` job publishes the same formulae to `skamansam/homebrew-tap` after
 # Homebrew installs one. `publish` waits for that job too, because the tap is what
 # a `brew install` reads. It must not name a version whose archives nobody shipped.
+#
+# The `artifacts` job reads the uploaded set back: every archive carries
+# `install.json`, every digest matches its sidecar, and every installer verifies each
+# archive it names. `publish` waits for it as well, so an installer that trusts the
+# transport stops the release rather than reaching a user.
+#
+# `publish` signs the tag as well as the archives. One key signs both, so
+# `ACPILOT_RELEASE_PUBKEY` verifies a checksum and the tag that names the commit it
+# belongs to. This workflow makes the tag itself. `gh` makes a lightweight one and
+# cannot sign it, so `--verify-tag` publishes the tag this run already pushed.
 on:
   push:
     branches: [main]
@@ -89,6 +99,42 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+
+  # The body a release publishes is the section `cliff.toml` gives this tag, and this
+  # job renders it before any tag exists. `publish` used to render it, which made
+  # a failed publish unrecoverable: `scripts/changelog.sh notes` refuses a tag that
+  # exists, and by then the run's own tag exists. The text now travels as this run's
+  # artifact, so rerunning the failed `publish` job finds it.
+  notes:
+    name: notes
+    needs: [version]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history, because git-cliff walks the tags to find what came after
+      # the last one. A shallow checkout has one commit and no tags, so the section
+      # it renders is the heading and nothing else. `v0.2.20` and `v0.2.21` shipped
+      # with exactly that body before this job asked for the depth.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: taiki-e/install-action@git-cliff
+
+      - name: The section this tag publishes
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          scripts/changelog.sh notes "$TAG" > notes.md
+          test -s notes.md
+          cat notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
 
   archives:
     name: archives ${{ matrix.triple }}
@@ -254,7 +300,7 @@ jobs:
           set -euo pipefail
           if [ -z "${ACPILOT_RELEASE_PUBKEY:-}" ]; then
             echo "ACPILOT_RELEASE_PUBKEY is not set, so this build could not verify a" >&2
-            echo "release signature. Set the repository variable; docs/release-key.md" >&2
+            echo "release signature. Set the repository variable; site/src/content/docs/developers/releases/signing-key.md" >&2
             echo "has the key generation and the rotation window." >&2
             exit 1
           fi
@@ -348,6 +394,28 @@ jobs:
             target/distrib/source.tar.gz.sha256
             target/distrib/sha256.sum
           if-no-files-found: error
+
+  # The artifact set, read from outside the tool that made it. `cargo xtask dist`
+  # refuses a shell installer that verifies no archive. It writes the digests and the
+  # marker into each PowerShell script. That task can pass while the upload is wrong.
+  # This job runs `scripts/check-release-artifacts.sh` over the files the release
+  # downloaded, and `publish` waits for this job. An installer that trusts the
+  # transport therefore stops the release here.
+  artifacts:
+    name: artifacts
+    needs: [version, archives, installers]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: target/distrib
+          merge-multiple: true
+
+      - name: Every archive carries the marker and every installer verifies it
+        run: scripts/check-release-artifacts.sh
 
   homebrew:
     name: homebrew (macos)
@@ -506,7 +574,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [version, archives, installers, homebrew, tap]
+    needs: [version, archives, installers, artifacts, homebrew, tap, notes]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     # Publishing a release needs `contents: write`, which the workflow already
@@ -525,10 +593,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Every artifact of the run, merged, including the notes this run rendered
+      # before its tag existed. The notes move out of `dist` on the next line, so
+      # they are not attached beside the archives.
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: The notes this run rendered
+        run: |
+          set -euo pipefail
+          test -s dist/notes.md || { echo "this run carries no notes artifact"; exit 1; }
+          mv dist/notes.md notes.md
 
       # The signature is what makes the checksum mean something. Both files travel
       # over the same connection, so an attacker who can replace the archive can
@@ -543,7 +620,7 @@ jobs:
           set -euo pipefail
           if [ -z "${ACPILOT_SIGNING_KEY:-}" ]; then
             echo "ACPILOT_SIGNING_KEY is not set, so this release has no signature." >&2
-            echo "Generate the key as docs/release-key.md describes and add the private" >&2
+            echo "Generate the key as site/src/content/docs/developers/releases/signing-key.md describes and add the private" >&2
             echo "half as a repository secret; publishing unsigned is not an option." >&2
             exit 1
           fi
@@ -558,29 +635,33 @@ jobs:
           test "$signed" -gt 0 || { echo "no checksum files were downloaded"; exit 1; }
           echo "signed $signed checksums"
 
-      - name: Release notes
+      # A tag that names a release has to say who made it. A lightweight tag is a
+      # name for a commit and nothing else, so a moved tag and a rebuilt one look
+      # the same. This step annotates and signs it with the release key, which is the
+      # key whose public half every binary carries.
+      #
+      # This step runs after the notes, because `scripts/changelog.sh notes` refuses a
+      # tag that already exists. It pushes immediately before the release, so the
+      # window in which a tag exists without a release is one step. A signature that
+      # does not verify with `ACPILOT_RELEASE_PUBKEY` stops the script before the
+      # push.
+      - name: Sign the tag this release publishes under
+        env:
+          ACPILOT_SIGNING_KEY: ${{ secrets.ACPILOT_SIGNING_KEY }}
+          ACPILOT_RELEASE_PUBKEY: ${{ vars.ACPILOT_RELEASE_PUBKEY }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          # The tag comes after these notes. So the range starts from the last tag
-          # reachable from the parent commit, not from HEAD^ of the tag.
-          previous=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -z "$previous" ]; then
-            range=""
-            heading="First tagged build."
-          else
-            range="$previous..HEAD"
-            heading="Changes since $previous."
-          fi
-          {
-            echo "$heading"
-            echo
-            git log $range --no-merges --pretty=format:'- %s (%h)' | head -200
-          } > notes.md
-          cat notes.md
+          scripts/release-tag.sh "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
 
       # One archive per program, named after the package and the target. The tag
       # says which version. Every `.sha256` has a `.sig` beside it, and `acpilot
       # update` reads the signature before it reads the digest.
+      #
+      # `--verify-tag` publishes the tag the step above made. Without it, `gh` would
+      # create a lightweight one when none is present, which is the unsigned tag this
+      # workflow no longer makes.
       #
       # The `*-dist-manifest.json` files came along with the archive artifacts because
       # the installers job needs them. They describe how the release was built, not what
@@ -591,7 +672,7 @@ jobs:
         run: |
           rm -f dist/*-dist-manifest.json
           gh release create "${{ needs.version.outputs.tag }}" \
-            --target "${{ github.sha }}" \
+            --verify-tag \
             --title "Acpilot ${{ needs.version.outputs.version }}" \
             --notes-file notes.md \
             dist/*

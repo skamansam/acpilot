@@ -55,7 +55,7 @@ const STARTUP: Duration = Duration::from_secs(15);
 /// The longest a one-shot row may run before the harness gives up on it.
 const ONE_SHOT_WINDOW: Duration = Duration::from_secs(30);
 /// Where the numbers and the machine they came from are written.
-const NOTE: &str = "docs/notes/resources.md";
+const NOTE: &str = "site/src/content/docs/developers/measurements/resources.md";
 /// The daemon alone, with one subscriber: the row a session is measured against.
 const IDLE_ROW: &str = "acpilotd";
 /// The daemon plus one idle session, as the session row is named.

@@ -54,6 +54,6 @@ target's local acceptance.
 
 Message append/history, the resumable message stream, cross-relay federation and
 failover, attachments, search, E2EE, and a client UI. The design note
-[`docs/notes/chat-relay-2026-11-21.md`](https://github.com/skamansam/acpilot/blob/main/docs/notes/chat-relay-2026-11-21.md)
+[`site/src/content/docs/developers/measurements/chat-relay-2026-11-21.md`](https://github.com/skamansam/acpilot/blob/main/site/src/content/docs/developers/measurements/chat-relay-2026-11-21.md)
 records the full shape and the open questions. Until those routes exist, presence
 is the only thing a second daemon can see through the relay.

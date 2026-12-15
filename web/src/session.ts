@@ -153,7 +153,8 @@ function openStream(url: () => string, options: StreamOptions): StreamHandle {
       const response = await doFetch(url(), {
         headers: {
           // The same profile the page's address names, on the stream as well: an
-          // SSE subscription binds its profile at connect (docs/api.md), so
+          // SSE subscription binds its profile at connect (the v1 API reference
+          // in site/src/content/docs/developers/reference/api.md), so
           // leaving it off here would subscribe to the active one instead.
           ...profileHeader(),
           Authorization: `Bearer ${options.token}`,

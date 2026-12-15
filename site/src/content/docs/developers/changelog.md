@@ -1,0 +1,108 @@
+---
+type: "Change Record"
+title: "Bundle history"
+description: "What changed in this bundle, newest date first, and which document each copy came from."
+tags: [history, changelog]
+generated:
+  by: "codebuff/deepseek-v4.1-flash"
+  at: "2026-12-05T13:20:00Z"
+---
+
+A concept's `generated.at` says when its meaning last changed. This page says which
+concepts changed together, and which document a copy came from.
+
+## 2026-12-15
+
+- **Added** the transport heartbeat (P19-2). The daemon pings every live helper
+  every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
+  one is `connected` again on its next ping.
+  `measurements/transport-heartbeat.md` holds the numbers, and `reference/api.md`
+  and the design page describe the two detection paths.
+
+## 2026-12-14
+
+- **Recorded** the terminal route upstream added. `forge-term-pty` and
+  `forge_term::view::TermHost` are newer than the pin, so a gui pane that wants them
+  needs a pin bump and the gpui move first. The design page and `TERMINAL.md` say so.
+
+- **Recorded** why the window cannot load the document yet. The window builds on
+  `gpui` 0.2.2, and `gpui-kit` 0.8.1 draws on the crate `gpui-pre` 0.3.10, so a
+  `ForgeView` cannot be an element in this window. ADR 0016 §5 already asked for the
+  version move first. The note is in the design page and in `TERMINAL.md`.
+
+## 2026-12-13
+
+- **Added** the design note for the window's move onto `ForgeView`. It names the parts
+  of the shell that still have no catalog element, and the order that keeps the window
+  working at each step.
+- **Changed** the acpilot catalog for the rest of the shell. `Header`, `Footer`,
+  `About` and `Composer` declare the title strip, the footer, the build facts and the
+  commit message. `AcpilotLibrary` now draws `Profiles`, `Palette`, `Source` and
+  `Stats` instead of the placeholder.
+- **Added** the desktop document at `crates/acpilot-gui/acpilot.forge.yaml`. It names
+  the transcript and `forge.Preview#term` in stream mode, and `terminal::frame_value`
+  writes the slot that pane paints from.
+- **Changed** the acpilot catalog. `Profiles`, `Palette`, `Source` and `Stats` declare
+  the props and events the desktop shell draws. `crates/acpilot-widgets/tests/forge_catalog.rs`
+  pins them through Forge's own parser.
+
+## 2026-12-12
+
+- **Added** ADR 0017: Forge 1.1.2 carries Apache-2.0 on every crate, so the pin is
+  a `rev` and the `skamansam` git org joins the allow-list. Forge's own schema types
+  now parse the catalog, and `acpilot-widgets`' `forge` feature carries the
+  `ForgeLibrary` that draws `acpilot.Transcript`. CI's new `forge` job runs
+  `cargo xtask forge-check`.
+
+- **Changed** `reference/api.md` for the resumable terminal attach (P19-5). The
+  attach takes `?since=`, `attached` names the sequence the replay accounts for, and
+  a `frame` notice names each live chunk.
+- **Added** ADR 0016, which records the UI foundation review's answer: Forge owns
+  the shell's mechanisms and acpilot owns the semantics a document renders. The
+  existing pin rule in ADR 0009 still applies to the window's move.
+- **Added** `acpilot-widgets`: the transcript row fold (P17-2) and the terminal
+  attach relay with its duplicate and gap rules (P17-3). It also carries the live
+  theme bridge from `AppliedTheme` to Forge colour keys (P17-4). Its catalog is at
+  `catalogs/acpilot-widgets.catalog.yaml`.
+
+## 2026-12-10
+
+- **Changed** `TODO.md` for P19-3. A refused save now opens a diff card in the TUI and
+  in the web editor. Both cards offer to discard the held text and to write the merge
+  the daemon worked out. The outbox also queues per buffer, so two windows on one file
+  keep two texts. `base_text` joined the queue request, and `merged` joined the
+  conflict answer.
+
+## 2026-12-09
+
+- **Added** `measurements/transport.md`: the stall detection and recovery numbers,
+  measured on 2026-12-09, and what they do not support.
+- **Changed** `architecture/resilient-transport.md` to name that measurement and to
+  say that the shipped detector uses the call budget, not a 3 s pong.
+- **Recorded** the edit outbox (P19-3), the TUI transport badge (P19-7, one of three
+  surfaces) and the measurement (P19-8) in `TODO.md`.
+
+## 2026-12-08
+
+- **Added** `architecture/`, five concepts, and a section in the root index that
+  lists them: `goal-assessment`, `formation`, `project-identity`, `agent-hangar`
+  and `resilient-transport`. All five are `draft` and none claims a verification.
+- **Added** tickets for what the assessment found missing: P13-8 and P13-9 in the chat
+  phase.
+- **Added** a project identity phase (P18) and a resilient transport phase (P19).
+- **Added** open decisions D27 to D30 in `TODO.md`.
+- **Changed** `architecture/resilient-transport.md` and `architecture/goal-assessment.md`
+  to record what shipped from issue #405 ahead of the phase. The four-state `transport`
+  field on the host row, the helper's `ping`, the one-second liveness probe and the
+  bounded remote-terminal queue are all in. `reference/api.md` documents the field.
+
+## 2026-12-05
+
+- **Added** `reference/api.md`, the working copy of `docs/api.md`. Every reference to
+  that file now names this concept.
+- **Rewrote** `workflow/branches-and-prs.md` as the full copy of `docs/git-howto.md`.
+  The page was a summary before this change.
+- **Marked** `docs/` historical with `docs/index.md`. The directory stays as the
+  record each concept came from.
+- **Created** the section: `orientation/`, `workflow/`, `releases/`, `reference/`,
+  `reference/decisions/` and `reference/measurements/`.

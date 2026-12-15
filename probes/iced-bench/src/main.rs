@@ -10,7 +10,7 @@
 //! document in a 1400 × 900 window, 50 rows of 18 px visible, 13 px monospace,
 //! three phases (steady, scroll, type) after 30 warm-up frames, one cold shaping
 //! probe of 3 000 lines, and the same three parts of "first paint". Anything that
-//! differs is called out in the report and in `docs/notes/gui-bench.md`; the
+//! differs is called out in the report and in `site/src/content/docs/developers/measurements/gui-bench.md`; the
 //! point of a baseline is that the numbers are comparable, not that the code is.
 //!
 //! Two differences are structural and are not the harness's choice:
@@ -148,7 +148,7 @@ impl Run {
             // iced's tick is stamped at the *start* of handling
             // `RedrawRequested`, before the frame is built, and there is no
             // public "frame presented" callback — so this reports pacing, not
-            // paint. `docs/notes/gui-bench.md` says what that costs.
+            // paint. `site/src/content/docs/developers/measurements/gui-bench.md` says what that costs.
             if let Some(previous) = self.last_tick {
                 frame.interval_us = Some(micros(at.saturating_duration_since(previous)));
             }

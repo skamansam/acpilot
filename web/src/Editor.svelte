@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { basicSetup } from 'codemirror';
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
   import { EditorView, gutter } from '@codemirror/view';
@@ -13,9 +13,11 @@
     ApiError,
     createFile,
     deleteFile,
+    discardQueued,
     formatFile,
     listDirectory,
     preferencesFor,
+    queueEdit,
     readFile,
     renameFile,
     writeFile,
@@ -28,6 +30,7 @@
     languageFor,
     listingRows,
     normalisePath,
+    pageBufferId,
     parentOf,
     saveFailure,
     storedTabs,
@@ -39,6 +42,11 @@
   import { gitMarks, gitMarksFor, setGitMarks } from './git-gutter';
 
   let { token, profile = '' }: { token: string; profile?: string } = $props();
+
+  // This tab's id for the buffers it hands to the daemon. Two windows that open one
+  // file hold two texts, and the daemon keys a held text by buffer.
+  const buffer = pageBufferId();
+  onDestroy(() => buffer.close());
 
   // The daemon's answer, not this component's own idea of it: wrap and rulers
   // are the same preferences the TUI and desktop app apply. An absent profile —
@@ -425,9 +433,146 @@
       // question about the same file, so it is asked again rather than guessed.
       void browse(dir);
     } catch (failure) {
+      // A refused save has nowhere else to go. The daemon holds the buffer, so the
+      // text survives the refusal, and the note says where it went. The palette's
+      // reconnect is what flushes it.
+      const held = await queueEdit(
+        open.path,
+        open.draft,
+        open.file?.etag ?? null,
+        open.file?.text ?? null,
+        buffer.id,
+        token,
+      ).catch(() => null);
+      error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));
+      if (held) {
+        note = `${open.path} is held by the daemon; it writes the buffer when the file agrees.`;
+        // The page retries the flush on a timer, because nothing on this page
+        // reports that a read-only file became writable again.
+        window.dispatchEvent(new CustomEvent('acpilot:held'));
+      }
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** One conflict, as the flush answered it. */
+  type Conflict = {
+    path: string;
+    text: string;
+    queued: string;
+    etag: string;
+    /** Both sides' changes, when they touched different lines. */
+    merged?: string | null;
+  };
+
+  /**
+   * A held buffer the file moved under.
+   *
+   * The answer names both texts. The tab takes the disk's version as its file, so the
+   * diff mode draws exactly the two documents the person has to choose between. The
+   * banner above it offers the answers.
+   */
+  function onConflict(event: Event): void {
+    const detail = (event as CustomEvent<Conflict>).detail;
+    if (!detail || typeof detail.path !== 'string') {
+      return;
+    }
+    const path = normalisePath(detail.path);
+    const index = tabs.findIndex((candidate) => candidate.path === path);
+    if (index < 0) {
+      // A buffer this page has not opened. The diff between the daemon's copy and the
+      // file still answers "what did I have" against "what is there".
+      tabs.push({
+        path,
+        file: { path, text: detail.text, etag: detail.etag, marks: [] },
+        draft: detail.queued,
+        mode: 'diff',
+        generation: 1,
+      });
+      active = tabs.length - 1;
+    } else {
+      const open = tabs[index]!;
+      open.file = {
+        path,
+        text: detail.text,
+        etag: detail.etag,
+        marks: open.file?.marks ?? [],
+      };
+      open.conflict = { etag: detail.etag, merged: detail.merged ?? null };
+      open.mode = 'diff';
+      active = index;
+    }
+    if (index < 0) {
+      tabs[tabs.length - 1]!.conflict = { etag: detail.etag, merged: detail.merged ?? null };
+    }
+    pathInput = path;
+    // No note: the banner over the diff is the message. Two sentences saying one thing
+    // make the page look like it did not hear itself.
+    note = null;
+  }
+
+  /** Write this tab's draft over the file's new version, and settle the entry. */
+  async function keepHeld(): Promise<void> {
+    await settleHeld(tab?.draft);
+  }
+
+  /** Write the merge the daemon offered, which keeps both sides' lines. */
+  async function keepMerged(): Promise<void> {
+    await settleHeld(tab?.conflict?.merged ?? undefined);
+  }
+
+  /** Write one answer over the disk version, and drop the held entry behind it. */
+  async function settleHeld(text: string | undefined): Promise<void> {
+    const open = tab;
+    const conflict = open?.conflict;
+    if (!open || !conflict || text === undefined) {
+      return;
+    }
+    saving = true;
+    error = null;
+    try {
+      const written = await writeFile(open.path, text, conflict.etag, token);
+      open.file = written;
+      open.draft = written.text;
+      open.conflict = null;
+      open.mode = 'edit';
+      showMarks(written.marks ?? []);
+      note = `Saved ${written.path} over the version on disk`;
+      // The write settled the entry. A held copy left behind would ask the same
+      // question on the next flush.
+      await discardQueued(open.path, token).catch(() => {});
+    } catch (failure) {
       error = saveFailure(failure instanceof ApiError ? failure.status : 0, describe(failure));
     } finally {
       saving = false;
+    }
+  }
+
+  /** Throw the held text away and draw the file as it is. */
+  async function takeTheirs(): Promise<void> {
+    const open = tab;
+    if (!open?.conflict) {
+      return;
+    }
+    await discardQueued(open.path, token).catch(() => {});
+    open.conflict = null;
+    await reload();
+    note = `${open.path} shows the disk's version`;
+  }
+
+  /** Throw the held text away and keep this buffer as it is. */
+  async function discardHeld(): Promise<void> {
+    const open = tab;
+    if (!open?.conflict) {
+      return;
+    }
+    try {
+      await discardQueued(open.path, token);
+      open.conflict = null;
+      note = `Discarded the held buffer for ${open.path}`;
+    } catch (failure) {
+      error = describe(failure);
     }
   }
 
@@ -659,6 +804,9 @@
 
   onMount(() => {
     void restoreTabs();
+    // A conflict the flush answers with is drawn here, not described in the page's
+    // note. The choice is between two texts, and this pane has both.
+    window.addEventListener('acpilot:conflict', onConflict);
     if (profile) {
       void preferencesFor(profile, token)
         .then((loaded) => {
@@ -669,7 +817,10 @@
         .catch(() => {});
     }
     // The debounce is short, but a person can reload inside it; unmounting flushes.
-    return () => flushStore();
+    return () => {
+      flushStore();
+      window.removeEventListener('acpilot:conflict', onConflict);
+    };
   });
 </script>
 
@@ -750,7 +901,7 @@
         type="button"
         class="primary"
         onclick={() => void save()}
-        disabled={saving || !dirty}
+        disabled={saving || !dirty || Boolean(tab.conflict)}
       >
         {saving ? 'Saving…' : 'Save'}
       </button>
@@ -860,6 +1011,26 @@
     </div>
   {/if}
 
+  {#if tab?.conflict}
+    <div class="conflict">
+      <p>
+        <strong>{tab.path}</strong> changed on disk, so the save was refused. The daemon
+        holds this buffer; the diff below is the file now against what you typed.
+      </p>
+      <button type="button" class="primary" onclick={() => void keepHeld()} disabled={saving}>
+        Keep mine
+      </button>
+      {#if tab.conflict.merged !== undefined && tab.conflict.merged !== null}
+        <button type="button" onclick={() => void keepMerged()} disabled={saving}>Merge</button>
+      {/if}
+      <button type="button" onclick={() => void takeTheirs()} disabled={saving}>
+        Take the file
+      </button>
+      <button type="button" onclick={() => void discardHeld()} disabled={saving}>
+        Discard held
+      </button>
+    </div>
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if note}<p class="note" role="status">{note}</p>{/if}
   {#if storageNote}<p class="note" role="status">{storageNote}</p>{/if}

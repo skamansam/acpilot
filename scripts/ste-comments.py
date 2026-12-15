@@ -12,11 +12,25 @@ dropped so a marker never reads as markup. Prose files (.md, .mdx, .txt) pass
 through unchanged. Files whose syntax this script does not know are skipped
 silently, because the gate feeds every changed text file through here.
 
+With --ranges, only findings on the lines a change adds are reported. RANGES holds
+one `path<TAB>start-end,...` line per file the diff touched, and a file whose line
+is empty lost lines without adding any, so it is not linted at all. A file with no
+line is reported in full, which is the right answer for a new file. The text is
+linted whole either way: a sentence an added line shares with an unchanged one has
+to read as one sentence, or the rules that span lines report a fragment. A finding
+keeps its place when any line it affects was added, which is how a long sentence
+that starts above the change, or a synonym that repeats one, is still reported.
+
+RANGES and the text come from the same tree. `scripts/ste-check.sh` diffs the
+working tree, never a blob, so an unstaged edit above a staged paragraph cannot
+move a line out of its range.
+
 Usage:
-    ste-comments.py FILE [FILE ...]
+    ste-comments.py [--ranges RANGES] FILE [FILE ...]
 
 Exit 1 when ste-lint.py reports hard violations, 0 otherwise, 2 on usage error.
 """
+import json
 import os
 import re
 import subprocess
@@ -327,16 +341,48 @@ def shadow(path):
     return None
 
 
+def read_ranges(path):
+    """path -> list of (first, last) added lines; an empty list means no line was added."""
+    ranges = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                name, _, spec = raw.rstrip("\n").partition("\t")
+                if not name:
+                    continue
+                spans = []
+                for part in spec.split(","):
+                    first, _, last = part.partition("-")
+                    if first:
+                        spans.append((int(first), int(last or first)))
+                ranges[name] = spans
+    except OSError:
+        return None
+    return ranges
+
+
 def main():
     files = sys.argv[1:]
+    usage = "usage: ste-comments.py [--ranges RANGES] FILE [FILE ...]"
+    ranges = None
+    if files[:1] == ["--ranges"]:
+        if len(files) < 2:
+            print(usage, file=sys.stderr)
+            return 2
+        ranges = read_ranges(files[1])
+        files = files[2:]
     if not files:
-        print("usage: ste-comments.py FILE [FILE ...]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     linter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ste-lint.py")
     shadows = {}
+    added = {}
     with tempfile.TemporaryDirectory(prefix="ste-comments-") as tmp:
         argv = []
         for path in files:
+            spans = ranges.get(path) if ranges is not None else None
+            if spans == []:
+                continue
             text = shadow(path)
             if text is None:
                 continue
@@ -344,19 +390,56 @@ def main():
             with open(name, "w", encoding="utf-8") as fh:
                 fh.write(text)
             shadows[name] = path
+            if spans:
+                added[path] = {
+                    line for first, last in spans
+                    for line in range(first, last + 1)}
             argv.append(name)
         if not argv:
             return 0
+        if ranges is None:
+            proc = subprocess.run(
+                [sys.executable, linter, *argv],
+                capture_output=True, text=True)
+            out = proc.stdout
+            for tmp_path, src in shadows.items():
+                out = out.replace(tmp_path + ":", src + ":")
+            sys.stdout.write(out)
+            if proc.stderr:
+                sys.stderr.write(proc.stderr)
+            return proc.returncode
         proc = subprocess.run(
-            [sys.executable, linter, *argv],
+            [sys.executable, linter, "--json", *argv],
             capture_output=True, text=True)
-        out = proc.stdout
-        for tmp_path, src in shadows.items():
-            out = out.replace(tmp_path + ":", src + ":")
-        sys.stdout.write(out)
-        if proc.stderr:
+        try:
+            report = json.loads(proc.stdout)
+        except ValueError:
+            sys.stdout.write(proc.stdout)
             sys.stderr.write(proc.stderr)
-        return proc.returncode
+            return 2
+        kept = []
+        for finding in report.get("violations", []):
+            source = shadows.get(finding.get("file"))
+            if source is None:
+                continue
+            lines = added.get(source)
+            if lines is not None:
+                first, last = finding.get("span") or (None, None)
+                first = finding["line"] if first is None else min(first, last)
+                last = finding["line"] if last is None else max(first, last)
+                if not any(line in lines for line in range(first, last + 1)):
+                    continue
+            kept.append((source, finding))
+    for source, finding in kept:
+        print(f"{source}:{finding['line']}:{finding['col']} {finding['rule']}: "
+              f"{finding['message']} [{finding['match']}]")
+    words = report.get("words", 0)
+    hard = sum(1 for _, finding in kept if finding.get("level") == "advisory-free")
+    rate = round(len(kept) * 100 / words, 1) if words else 0.0
+    print(f"\n{len(kept)} violations ({hard} hard, baseline 0), "
+          f"{words} words, {rate} per 100 words")
+    print("Hedges/modality (may, might, could) are never flagged: confidence is content.")
+    return 1 if hard else 0
 
 
 if __name__ == "__main__":

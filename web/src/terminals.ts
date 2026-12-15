@@ -58,9 +58,15 @@ export function paneWhere(pane: TerminalSummary): string {
   return pane.workspace || pane.host ? origin : `session ${pane.session_id}`;
 }
 
-/** What an attaching pane hears from the daemon. */
+/**
+ * What an attaching pane hears from the daemon.
+ *
+ * A `frame` notice names the output that follows it. The page draws bytes as they
+ * arrive and reattaches without a cursor, so the number is not read here.
+ */
 export type AttachNotice =
-  | { type: 'attached'; terminal: TerminalSummary; replay_bytes: number }
+  | { type: 'attached'; terminal: TerminalSummary; replay_bytes: number; seq: number }
+  | { type: 'frame'; seq: number; cols: number; rows: number }
   | { type: 'exit'; code?: number };
 
 /** What a scripted client can do to an attached pane. */

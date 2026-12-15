@@ -1,6 +1,6 @@
 //! The design phase's task P0-5 — the Windows half of the WSL helper.
 //!
-//! `docs/notes/pty-agents.md` and `docs/notes/lsp-servers.md` both stop at the
+//! `site/src/content/docs/developers/measurements/pty-agents.md` and `site/src/content/docs/developers/measurements/lsp-servers.md` both stop at the
 //! Windows boundary: WSL2's Linux PTY is a real PTY, and calling `wsl.exe` from
 //! inside WSL is interop, not the path the product ships. The helper actually
 //! runs the other way round — a Windows `acpilotd` spawns `wsl.exe`, which starts

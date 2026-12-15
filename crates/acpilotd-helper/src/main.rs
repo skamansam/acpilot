@@ -2,7 +2,7 @@
 //!
 //! One process per host, spoken to over stdin/stdout as line-delimited JSON-RPC 2.0.
 //! A session rather than a call: the design phase's measurement (P0-5, see
-//! `docs/notes/wsl-helper.md`) put a fresh spawn at ~140–200 ms and a message on a
+//! `site/src/content/docs/developers/measurements/wsl-helper.md`) put a fresh spawn at ~140–200 ms and a message on a
 //! warm one at 0.1 ms, so a daemon that spawned per request would pay a 1,400× tax
 //! on every turn.
 //!
@@ -33,7 +33,7 @@
 //!
 //! `lsp.start` does the same for a language server over pipes rather than a PTY: the
 //! daemon sends its `initialize` through `lsp.write` and reads the answers as
-//! `lsp.data`, so a server on the host indexes the host's files. `docs/notes/ssh-agent.md`
+//! `lsp.data`, so a server on the host indexes the host's files. `site/src/content/docs/developers/measurements/ssh-agent.md`
 //! says why it is pipes: a PTY would add echo and CRLF translation the protocol never
 //! asked for.
 //!
@@ -163,8 +163,9 @@ fn error_line(id: Value, failure: &Failure) -> Value {
 /// [`call`] does not answer is a promise that fails on first use. A test calls each
 /// name to keep the list true, and the list is in the handshake so a daemon does not
 /// have to assume what the helper it reached can do.
-const METHODS: [&str; 17] = [
+const METHODS: [&str; 18] = [
     "hello",
+    "ping",
     "fs.read",
     "fs.write",
     "fs.list",
@@ -191,6 +192,11 @@ fn call(
 ) -> Result<Value, Failure> {
     match method {
         "hello" => hello(params),
+        // Liveness, and nothing else. A daemon that hears nothing from this process
+        // cannot tell a loaded host from a dead one. Issue #405 is that guess going
+        // wrong. This answers on the same pipe as everything else, so a pong proves the
+        // pipe, the process and this loop all still work.
+        "ping" => Ok(json!({ "pong": true })),
         "fs.read" => read(params),
         "fs.write" => write(params),
         "fs.list" => list(params),

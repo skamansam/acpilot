@@ -254,6 +254,70 @@ impl Client {
         self.get("/v1/agents").await
     }
 
+    /// `GET /v1/hosts`.
+    ///
+    /// The rows a transport badge is drawn from. The daemon decides the state, so a
+    /// window, the desktop app and the page show one answer for one host. A client
+    /// that measured its own timeout would produce a second opinion, and the two
+    /// disagree exactly when somebody needs them to agree (P19-7).
+    pub async fn hosts(&self) -> Result<Vec<acpilot_proto::host::HostSummary>, ClientError> {
+        self.get("/v1/hosts").await
+    }
+
+    /// `POST /v1/files/outbox`: hold a save this client could not make.
+    ///
+    /// The daemon keeps the buffer, so a refused or unreachable write does not lose
+    /// the text. The queue is a promise about a file, not a second copy of one: a
+    /// later save of the same buffer replaces the held text.
+    pub async fn queue_edit(
+        &self,
+        request: &acpilot_proto::file::OutboxEditRequest,
+    ) -> Result<acpilot_proto::file::OutboxEntry, ClientError> {
+        let path = "/v1/files/outbox";
+        let builder = self.http.post(self.request_url(path)).json(request);
+        self.send(builder, path).await
+    }
+
+    /// `GET /v1/files/outbox`: the buffers the daemon holds.
+    ///
+    /// A client reads this to find its own buffer among them. The flush answer names
+    /// paths only, so a write from another window is otherwise indistinguishable from
+    /// this one's.
+    pub async fn outbox(&self) -> Result<acpilot_proto::file::OutboxSummary, ClientError> {
+        self.get("/v1/files/outbox").await
+    }
+
+    /// `DELETE /v1/files/outbox?path=`: throw a held buffer away.
+    ///
+    /// Answers `204` with no body, so it does not go through the decode step the
+    /// other calls share.
+    pub async fn discard_outbox(&self, path: &str) -> Result<(), ClientError> {
+        let route = format!("/v1/files/outbox?path={}", query_value(path));
+        let response = self
+            .http
+            .delete(self.request_url(&route))
+            .send()
+            .await
+            .map_err(|source| self.transport(&route, source))?;
+        if !response.status().is_success() {
+            return Err(self.api_error(response, &route).await);
+        }
+        Ok(())
+    }
+
+    /// `POST /v1/files/outbox/flush`: write the buffers the daemon holds.
+    ///
+    /// Called when the transports answer again. A buffer whose file moved is a
+    /// conflict rather than a write, so the answer says which buffers nobody wrote.
+    pub async fn flush_outbox(&self) -> Result<acpilot_proto::file::OutboxFlush, ClientError> {
+        let path = "/v1/files/outbox/flush";
+        let builder = self
+            .http
+            .post(self.request_url(path))
+            .json(&acpilot_proto::file::OutboxFlushRequest::default());
+        self.send(builder, path).await
+    }
+
     /// `POST /v1/agents/{id}/trust`: record the binary a person approved.
     ///
     /// The answer is the agent's own summary, so a caller that just cleared the

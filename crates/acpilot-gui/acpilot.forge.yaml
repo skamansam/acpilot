@@ -1,0 +1,34 @@
+# The desktop document, as far as it goes.
+#
+# The window still roots on `Shell` (`crates/acpilot-gui/src/app.rs`), so nothing
+# loads this file yet. It names the two elements a host can already draw from state:
+# the transcript rows, and a PTY pane that Forge paints itself.
+#
+# `crates/acpilot-widgets/TERMINAL.md` records why the pane is a `forge.Preview`
+# rather than `acpilot.Terminal`: the pinned runtime keeps its emulator private, and
+# this pane reads `preview.panes.term.frame` instead. The host writes that slot with
+# `terminal::frame_value` and feeds the same bytes through `feed_term_frame`.
+#
+# Props sit at the same indentation as the element key, not under it.
+$schema: https://gpui-forge.rudeboy.dev/schema/1.0/gpui-kit.json
+forge: "1.0"
+base: gpui-kit
+use:
+  acpilot: acpilot-widgets
+  forge: forge
+
+root:
+  VStack:
+  style:
+    grow: 1
+    padding: 12px
+    gap: 8px
+  children:
+    - acpilot.Transcript:
+      style:
+        grow: 1
+    - forge.Preview#term:
+      remote: acpilot
+      mode: stream
+      style:
+        height: 320px

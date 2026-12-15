@@ -13,10 +13,16 @@ interfaces, zero rewrites.**
   `P4.5` models, `P4.6` mod shop, `P5` command line, `P6` editor,
   `P6.5` version control. Then `P7` language intelligence, `P8` remote hosts,
   `P9` Windows, `P10` desktop, `P11` web, `P12` release, `P13` chat,
-  `P14` studio.
+  `P14` studio, `P15` forge, `P18` project identity, `P19` resilient transport.
+- `P16` and `P17` are taken. They belong to two proposals that live on the board
+  and not in this file: Checkride (epic #310) and the UI foundation review
+  (#332). The review's decision landed on 2026-12-12 as ADR 0016, and its
+  remaining items are issues #435 to #437. ADR 0017 pins Forge's schema crate at
+  1.1.2 and records what the renderer still waits for. A new phase takes the next
+  free number, which is why the two design notes below landed as `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.
 - "DoD" (definition of done) is stated per phase. It is deliberately testable.
-- Anything marked **[decide]** needs a short ADR in `docs/adr/` before code lands.
+- Anything marked **[decide]** needs a short ADR in `site/src/content/docs/developers/decisions/` before code lands.
 - Estimates are ideal engineering days, not calendar promises.
 - A ticket that only applies to some platforms carries a tag after its code:
   `· [windows]`, `· [linux]`, `· [macos]`, `· [wsl]`, or a set such as
@@ -51,9 +57,9 @@ probe answers one question that would be expensive to get wrong.
   - **Answer:** the exact capabilities of each agent, the `session/update` kinds that
     arrive, the `stopReason` values, and whether `session/load` works.
   - **Exit criteria:** a transcript of two different agents driving the same 40 lines
-    of client code, checked into `docs/notes/acp-transcripts.md`.
+    of client code, checked into `site/src/content/docs/developers/measurements/acp-transcripts.md`.
   - **Result:** the client is `probes/acp-handshake` (613 lines, standalone crate,
-    SDK 3.4.0), and the transcript is `docs/notes/acp-transcripts.md`. It ran Claude
+    SDK 3.4.0), and the transcript is `site/src/content/docs/developers/measurements/acp-transcripts.md`. It ran Claude
     Agent 0.94.0 and OpenCode 1.19.3 through one code path. Both advertise
     `loadSession`, and both replay a **condensed** history: 5 and 7 updates for turns
     that streamed 29 and 16. So `session/load` cannot replace our own transcript.
@@ -89,7 +95,7 @@ probe answers one question that would be expensive to get wrong.
     empty. A single write of `text` plus Enter silently fails to submit in Freebuff,
     and it looks exactly like a completed turn. Both programs probe the terminal
     (`CSI ? u`, `CSI > 0 q`, plus `6 n`/`c`), and both gate the first prompt behind a
-    dialog. Numbers, screens and commands: `docs/notes/pty-agents.md`. All runs were
+    dialog. Numbers, screens and commands: `site/src/content/docs/developers/measurements/pty-agents.md`. All runs were
     on WSL2 (kernel 6.18.33.2-microsoft-standard-WSL2), which is a real Linux PTY.
     So these numbers say nothing about Windows ConPTY, which the design phase's task
     P0-5 owns.
@@ -108,7 +114,7 @@ probe answers one question that would be expensive to get wrong.
   - Write down the upstream gaps we hit in 0.2.2 (accessibility is known) as a list
     we and the GUI-builder project can push on together. That list, not a wish, is
     what justifies escalating to a git `rev`.
-  - **Exit criteria:** numbers in `docs/notes/gui-bench.md` against the budgets
+  - **Exit criteria:** numbers in `site/src/content/docs/developers/measurements/gui-bench.md` against the budgets
     (§Perf). If gpui misses by >2×, needs a nightly toolchain, or cannot build from a
     clean vendored tree, fall back to `iced` 0.14 → Tauri **now**. Say so in the
     ADR.
@@ -143,7 +149,7 @@ probe answers one question that would be expensive to get wrong.
     property of how the app starts, not of the framework. The pin still needs
     **`libc` held at ≤ 0.2.189** on Linux (`xattr` 0.2.3 uses `libc::ENOATTR`) and
     `libxkbcommon-x11`'s dev symlink even with X11 off. Numbers, method and
-    limitations: `docs/notes/gui-bench.md`. Still unmeasured: the tree-sitter
+    limitations: `site/src/content/docs/developers/measurements/gui-bench.md`. Still unmeasured: the tree-sitter
     highlight cost for a 3k-line window, a profile of the window and device phase,
     and a macOS run.
 
@@ -173,7 +179,7 @@ probe answers one question that would be expensive to get wrong.
     44.7–49.8 ms, and the whole 103-frame ACP exchange is 43.1–51.4 ms (5 runs). So
     connect once per host and multiplex, which is the same verdict as the design
     phase's task P0-5 from a different transport. Numbers, the harness and what the
-    remote-hosts phase's task P8-1 inherits: `docs/notes/ssh-agent.md`. The agent is
+    remote-hosts phase's task P8-1 inherits: `site/src/content/docs/developers/measurements/ssh-agent.md`. The agent is
     a mock that speaks real ACP methods. The design phase's task P0-1 already ran two
     real agents over stdio, and the question here was whether SSH preserves their
     framing.
@@ -220,7 +226,7 @@ probe answers one question that would be expensive to get wrong.
     the request and ending lines with CRLF. Pipes are the transport for the JSON
     channel. ConPTY stays for terminals, where a query responder is mandatory
     anyway. Numbers, the `wslpath` oracle table and every quirk:
-    `docs/notes/wsl-helper.md`. The suite runs on both sides. fmt, clippy and
+    `site/src/content/docs/developers/measurements/wsl-helper.md`. The suite runs on both sides. fmt, clippy and
     `cargo test` (23) run under Windows and inside the distro. The helper's 4 unit
     tests run with `rustc --test` on either OS, and `helper/check_protocol.py` runs
     against a native helper build in both. CI (`.github/workflows/ci.yml`, job `p0-5 probe`) runs that
@@ -279,7 +285,7 @@ probe answers one question that would be expensive to get wrong.
   - **Answer:** the UTF-16 vs UTF-8 conversion cost per keystroke, and whether any
     server sends malformed URIs (Windows drive letters, percent-encoding, `file://`
     with a host).
-  - **Exit criteria:** a capability table in `docs/notes/lsp-servers.md` plus a
+  - **Exit criteria:** a capability table in `site/src/content/docs/developers/measurements/lsp-servers.md` plus a
     position-conversion function with proptests, liftable into `acpilot-lsp`.
   - **Result:** the conversion lives in `acpilot-lsp::position` (proptested over
     emoji, CJK, combining marks and CRLF). The rule is **negotiate both, honour the
@@ -292,7 +298,7 @@ probe answers one question that would be expensive to get wrong.
     after one `-32802` cancellation, and it is the only server that sends
     substantial `$/progress` traffic (133 notifications for a one-file index).
     Measurements, commands and the `async-lsp` 0.2 assessment:
-    `docs/notes/lsp-servers.md`.
+    `site/src/content/docs/developers/measurements/lsp-servers.md`.
 
 ---
 
@@ -304,7 +310,7 @@ probe answers one question that would be expensive to get wrong.
 - [x] **P1-4** `AcpilotError` in `acpilot-core::error` with the seven variants; `ApiError` newtype in `acpilotd` maps to `404/409/403/502/502/500/500`; `exit_code()` maps to `3/4/5/1`, with `USAGE = 2` owned by the parser. Both mappings are unit-tested.
 - [x] **P1-5** `.github/workflows/ci.yml`: fmt, clippy `-D warnings`, nextest, docs-feature tests, `cargo-deny`, and an OpenAPI-snapshot freshness job, on linux+macos+windows. `.github/workflows/release.yml` started as a stub; it is now a hand-written workflow that decides the version from labels and packages the binaries itself, and `cargo-dist` reads `dist-workspace.toml` rather than generating it (P12-1). A separate `p0-5 probe` job checks `probes/wsl-helper` on ubuntu+windows: it is deliberately not a workspace member, so the workspace commands cannot reach it.
 - [x] **P1-6** `xtask`: `cargo xtask check` runs what CI runs — including the web UI's checks (`svelte-check`, both vitest runs, and a rebuild compared with the committed page, which fails the check when it drifted), which live in `cargo xtask web-check` so CI's `web` job runs the same list rather than its own copy, and a build of the desktop shell behind `gui` so the shell is not CI-only, with the shell's lint and tests in `cargo xtask gui-check`, which is also the `gui` job's one step; `check --no-web` is the Rust-only loop; the tasks that had nothing to run yet exited 2 with the phase that owns them rather than pretending to work. All three are wired now that their phases exist: `dev` and `web-build` with the web phase, `dist` with P12-1's packaging.
-- [x] **P1-7** `.gitignore`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, `docs/adr/0001-record-architecture-decisions.md` (with the index of ADRs 0002–0009 to come).
+- [x] **P1-7** `.gitignore`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, `site/src/content/docs/developers/decisions/0001-record-architecture-decisions.md` (with the index of ADRs 0002–0009 to come).
 - [x] **P1-8** `crates/acpilot-proto/tests/openapi_snapshot.rs` with `insta`; the 811-line snapshot is committed and CI fails if regenerating changes it.
   - **DoD:** `cargo xtask check` green; every crate builds; `GET /v1/openapi.json` served by the real daemon; Swagger UI at `/docs` behind the `docs` feature (assets from a CDN, so no build-time download and no third-party script in a default build).
   - **Verified locally (linux):** cross-OS runs are CI's job, not this machine's.
@@ -660,7 +666,7 @@ and deterministic.
 - [x] **P3-8** Hosts API: `POST /v1/hosts` (`local|ssh|wsl`), connection test endpoint, capability report (can spawn? can read fs? latency).
   - **Result (2026-11-03):** the routes the contract listed and the daemon did not have. `GET /v1/hosts` lists the daemon's own host first, `connected` with every capability true — that is a fact about this build, not a probe, since the daemon is running there. `POST /v1/hosts` takes `{ kind, address? }`, refuses `local` (it is already listed) and a remote host without an address, and derives the id from the transport and the address so the same host twice is a `409`. A remote host is added as `connected: false` with **no** capabilities: an optimistic `true` would be a client offering to spawn an agent on a machine nobody has reached. Added hosts are written to the `hosts` table the schema already had and seeded back at startup, so a restart does not forget them. `POST /v1/hosts/{id}/test` answers for the local host and for `ssh`/`wsl` starts `acpilotd-helper` over the host's own transport and shakes hands, answering the protocol-1 capabilities as `connected: true` or `502 host_unavailable` with `transport` in `details`; returning `connected: false` there would be indistinguishable from a host that is merely asleep.
   - **Open:** latency is not reported. A handshake is one line each way, and a number from it would say more about where the helper runs than about the host. Remote hosts are reachable (2026-11-03): the test runs `acpilotd::helper::probe`, which starts the helper through `ssh -o BatchMode=yes <address> acpilotd-helper` or `wsl.exe -d <distro> -e acpilotd-helper` (the programs are `ACPILOT_SSH`/`ACPILOT_WSL` when they are not on `PATH`), so `connected` only becomes true when a helper answered in this process. What remains is reuse: each test is one helper, and a session that keeps one alive is the remote-workspace work P3-9 still lists.
-  - WSL specifics, from the design phase's P0-5 `workspace` measurement (`docs/notes/wsl-helper.md`): discovery is one `wsl.exe -l -q`, and **absence must be silent** — no distro, a failing `wsl.exe`, or an empty list means no `wsl://` host, no prompt, no error; drop `docker-desktop`. That rule is already written and tested in the probe (`probes/wsl-helper/src/discovery.rs`, five real-process tests on both OSes), so the service phase's task P3-8 should reuse the code rather than restate the rule. A folder opened as `\\wsl.localhost\<distro>\...` becomes `wsl://<distro>` plus a Linux cwd (infer the distro from the path, don't ask). Spawn one helper per host and multiplex ids (0.1 ms per message vs ~125 ms per spawn), always with `--cd <linux path>` and an absolute helper path. Read files in-distro: the same 37 KB file costs 13.0 ms over UNC and 0.096 ms inside (136×), so UNC is for read-only browsing only.
+  - WSL specifics, from the design phase's P0-5 `workspace` measurement (`site/src/content/docs/developers/measurements/wsl-helper.md`): discovery is one `wsl.exe -l -q`, and **absence must be silent** — no distro, a failing `wsl.exe`, or an empty list means no `wsl://` host, no prompt, no error; drop `docker-desktop`. That rule is already written and tested in the probe (`probes/wsl-helper/src/discovery.rs`, five real-process tests on both OSes), so the service phase's task P3-8 should reuse the code rather than restate the rule. A folder opened as `\\wsl.localhost\<distro>\...` becomes `wsl://<distro>` plus a Linux cwd (infer the distro from the path, don't ask). Spawn one helper per host and multiplex ids (0.1 ms per message vs ~125 ms per spawn), always with `--cd <linux path>` and an absolute helper path. Read files in-distro: the same 37 KB file costs 13.0 ms over UNC and 0.096 ms inside (136×), so UNC is for read-only browsing only.
 - [x] **P3-9** `acpilotd-helper`: a 300-line stdio JSON-RPC shim that the daemon drops into a remote/WSL host and reuses for fs+PTY+spawn+LSP, so remote behaviour is identical to local. Static musl build, embedded in the daemon binary (`include_bytes!`), uploaded on connect with a version handshake.
   - **Result (2026-11-04):** the helper travels, and a far host is asked its own questions.
     A build given `ACPILOT_HELPER_BIN` embeds the binary (`build.rs` writes an empty file
@@ -1184,7 +1190,7 @@ Three rules:
 
 Its own phase, numbered `P4.5` so every existing task id stays valid. It lands after
 profiles (recipes are per-profile data, and credentials are keyring entries) and before
-the CLI grows the commands that drive it. Decisions and consequences: `docs/adr/0002-local-models-and-the-model-lab.md`.
+the CLI grows the commands that drive it. Decisions and consequences: `site/src/content/docs/developers/decisions/0002-local-models-and-the-model-lab.md`.
 
 The shape in one paragraph: a **provider** is an HTTP chat endpoint; a **recipe** is a tuned
 configuration for one model of one provider; the **lab** is a UI over the API that edits
@@ -1814,7 +1820,7 @@ record back through `GET /v1/recipes/{id}/runs/{run}` for the files the run reso
 ## Mod shop phase (P4.6) — Extensions: the mod shop (≈11 days)
 
 Its own phase, numbered after the model lab for the same reason: no existing task id moves.
-Decisions and the argument against WASM-everything: `docs/adr/0003-extensions-are-data-first.md`.
+Decisions and the argument against WASM-everything: `site/src/content/docs/developers/decisions/0003-extensions-are-data-first.md`.
 
 The shape: a **declarative** extension is a directory with `extension.toml` and assets — a theme,
 language-server presets, agent presets, grammars, snippets, a keymap layer. It is installed once
@@ -2321,7 +2327,7 @@ The largest single chunk. Editor first, agent pane second, but both in one binar
   - **Tests:** 14 in the module — the mapping, the four grammars, a range that stays inside its lines, the edit diff (including that it never splits a `😀`), the registry's caching, extension-to-language, and the two properties above — plus the oracle test against `tree-sitter-highlight`. The crate is 70 tests.
   - **Open:** no injections (markdown in a doc comment, HTML in a JS string), no locals query (so a grammar cannot dim an unused variable), and four grammars compiled in — the other eleven of README §5 and every extension grammar are P4.6-8. The P0-3 note's unmeasured item, highlight cost for a 3k-line window, is still unmeasured; the design makes it a per-edit rather than per-frame cost, but that wants a number.
 - [ ] **P6-3** TUI shell: ratatui `Layout` with editor pane, tab strip, status line (profile, mode, position), agent sidebar, transcript pane, command palette (`Ctrl-P`), which-key hints.
-  - **Started 2026-10-25 (the shell, drawn):** `acpilot tui --demo` draws the whole interface from `crates/acpilot-demo` — files tree, tab strip and editor, agent sidebar, status line, stats bar, command palette, which-key hints, toast, and the permission card with the diff in it. The demo is a *worker*, not a branch in the app: it speaks the same `Update` channel `backend::spawn` does, so every pane is the real pane and the design cannot promise something the product has no seam for. The seeded world is data only, in protocol types, in a crate of its own, so the desktop app (P10) renders the same sessions, tree, buffer and diff instead of a second guess — that is what "the same three panels in every UI" costs to keep true. **Keys:** `Tab` cycles files → editor → sessions → prompt and never lands in the terminal (a shell wants the byte); `?` lists the focused pane's keys; `Ctrl-P` opens the palette. A command that is not built is tagged with its task, and running it raises a toast (`planned · P7-4 · Go to definition`, "not implemented in this build") that the next key dismisses, with the same sentence on the status line — a modal was rejected because the screen is being reviewed rather than used, and a dialog would turn every press into two. Under 100 columns the tree folds away rather than squeezing the editor, and the status line drops the address while the stats bar drops the model and latency. **Not in this pass:** the tree and the buffer are seeded (P6-6, P6-4), no split panes or mouse, and the transcript has no scrollback of its own. The layout, the keys and the questions it is meant to settle are `docs/notes/tui-shell.md`. **Tests:** six in `acpilot-demo` (the transcript's ordering, the permission naming the diff's file, the tree's flattening, every planned row naming a task, the seeded screen having colour and a prompt, and the palette holding both kinds of row), seven more in the TUI (the palette filtering and running a planned row, a query that matches nothing, a notice dismissed by the next key, the tree moving and a file naming P6-1, the editor's cursor and `Ctrl-S`, the demo seeded through the real renderer, and a narrow terminal dropping the tree) and three drawing tests (the three panels and both footer rows, the palette's task tags, and the toast). Verified by running `tui --demo` at 140×42 and 80×24: palette filtering, the toast, the tree's toggle and open, the editor cursor and the status line's position, the terminal picker, the seeded screen, and copy mode.
+  - **Started 2026-10-25 (the shell, drawn):** `acpilot tui --demo` draws the whole interface from `crates/acpilot-demo` — files tree, tab strip and editor, agent sidebar, status line, stats bar, command palette, which-key hints, toast, and the permission card with the diff in it. The demo is a *worker*, not a branch in the app: it speaks the same `Update` channel `backend::spawn` does, so every pane is the real pane and the design cannot promise something the product has no seam for. The seeded world is data only, in protocol types, in a crate of its own, so the desktop app (P10) renders the same sessions, tree, buffer and diff instead of a second guess — that is what "the same three panels in every UI" costs to keep true. **Keys:** `Tab` cycles files → editor → sessions → prompt and never lands in the terminal (a shell wants the byte); `?` lists the focused pane's keys; `Ctrl-P` opens the palette. A command that is not built is tagged with its task, and running it raises a toast (`planned · P7-4 · Go to definition`, "not implemented in this build") that the next key dismisses, with the same sentence on the status line — a modal was rejected because the screen is being reviewed rather than used, and a dialog would turn every press into two. Under 100 columns the tree folds away rather than squeezing the editor, and the status line drops the address while the stats bar drops the model and latency. **Not in this pass:** the tree and the buffer are seeded (P6-6, P6-4), no split panes or mouse, and the transcript has no scrollback of its own. The layout, the keys and the questions it is meant to settle are `site/src/content/docs/developers/measurements/tui-shell.md`. **Tests:** six in `acpilot-demo` (the transcript's ordering, the permission naming the diff's file, the tree's flattening, every planned row naming a task, the seeded screen having colour and a prompt, and the palette holding both kinds of row), seven more in the TUI (the palette filtering and running a planned row, a query that matches nothing, a notice dismissed by the next key, the tree moving and a file naming P6-1, the editor's cursor and `Ctrl-S`, the demo seeded through the real renderer, and a narrow terminal dropping the tree) and three drawing tests (the three panels and both footer rows, the palette's task tags, and the toast). Verified by running `tui --demo` at 140×42 and 80×24: palette filtering, the toast, the tree's toggle and open, the editor cursor and the status line's position, the terminal picker, the seeded screen, and copy mode.
 - [x] **P6-4** Editor pane: virtualised line rendering (only visible rows), horizontal scroll, gutter with line numbers + diff markers, current-line highlight, bracket matching, search-in-file (`/`), go-to-line. — **done 2026-10-28**
   - **Result:** the TUI's editor pane draws the seeded buffer as a real `acpilot_text::Document` now, and the arithmetic it needs is `acpilot-text::pane`, a new module of 20 tests. `Viewport` is two numbers — the first visible line and the first visible cell — plus a size, and it answers with the rows that fit and the cells of them the horizontal scroll left. `reveal` scrolls the least that puts a caret on screen, both ways, so a motion key never has to think about the view. `Find` is smart case, non-overlapping, per line, wrapping both directions, with `hit(offset)` telling the current match from the others by binary search because a pane asks once per cell it draws. `bracket_at` matches from the caret or the character just behind it, because the caret after typing `)` is past the bracket, and `parse_position` reads what a go-to-line box actually gets: `12`, `12:5`, `12 5`. The pane itself (`crates/acpilot-tui/src/editor.rs`) holds the document, one `Highlights` from the app's `Grammars`, the viewport, the git markers, the search and the two prompts, and paints rows as runs of a `SyntaxToken` plus a state — so the renderer maps tokens to theme colours and decides nothing about the text.
   - **The gutter is git's, since the same day:** `acpilot-git` grew `LineChanges` and a patch parser — `line_changes(patch, path)` reads a unified diff's hunk headers and its `+`/`-` runs for one file, keyed by the line number in the file as it is *now*, and a removal followed by an addition at the same place is one `~` rather than a `-` and a `+` for a line that never went anywhere. The editor is seeded with `line_changes(&demo.diff.patch(), path)`, so the marks beside the code and the diff in the permission card are the same edit read once instead of two lists that could drift; `Repo::line_changes(path)` answers the same type from the working tree, which is the call P6-6's tree will make. `EditorBuffer` lost its per-line `status` with it: what a line is, is the diff's question, not the buffer's.
@@ -2332,7 +2338,7 @@ The largest single chunk. Editor first, agent pane second, but both in one binar
   - **Open:** the buffer is the seeded one — opening a file from the tree is P6-6, and the pane is read-only until insert mode (P6-5); nothing saves, because a save goes through the daemon's files API (P7-10 serialises writes per file). No soft wrap: a long line scrolls, which is a layout a pane chooses and changes what "one row" means. `n`/`N` walk one buffer; a workspace-wide result list is P6-6, and the palette's two rows now move the keyboard to the editor rather than naming a task. The `?`/`Tab` globals are suppressed while a prompt is up, which is a special case a keymap layer (P6-5) should own.
 - [x] **P6-5** Keymap layer: Vim (normal/insert/visual, `hjkl`, motions, `:` commands) and a VS Code-ish default; `keymap.toml` overrides; `?` shows effective bindings. — **done 2026-11-07**
   - **Started 2026-11-01 (insert mode and undo):** the pane has two modes and says which. `Mode { Normal, Insert }` lives in `crates/acpilot-tui/src/editor.rs` because it is a property of the pane, not of the app: one mode's keys are text and the other's are commands, and the pane is the thing that knows which. Six keys get you in — `i` at the caret, `a` after it, `I` and `A` at the ends of the line, `o` and `O` on a line of their own (which leaves the caret on the new line, so `O` walks back up one because the newline lands at the old line's start). In insert mode every printable key is text and the rest are what a text field has: `Enter` a line, `Backspace`/`Delete` a character from either side, `Tab` and `Shift-Tab` a level in or out, arrows and Home/End move, `Ctrl-Z` undoes, `Esc` comes back. Undo is `u` or `Ctrl-Z` and redo is `Ctrl-Y` — not vim's `Ctrl-R`, because that is the client's refresh from every pane and a chord that means two things is a bug report.
-  - **`?` and `Tab` are the buffer's in insert mode, and the app's outside it.** Both are handled above the pane-specific match, so insert mode had to be asked for before them: `Tab` cycles panes and `?` opens the key list everywhere else, and a text field that did either would be a pane arguing with itself. The chords above stay the app's — a pane that could not be left with `Ctrl-T` would be a keyboard with no way out. `?` is a typed character in insert mode, which is why the panel cannot list those keys while they are the pane's: the normal-mode list names the way in, and the insert keys are in `docs/notes/tui-shell.md`.
+  - **`?` and `Tab` are the buffer's in insert mode, and the app's outside it.** Both are handled above the pane-specific match, so insert mode had to be asked for before them: `Tab` cycles panes and `?` opens the key list everywhere else, and a text field that did either would be a pane arguing with itself. The chords above stay the app's — a pane that could not be left with `Ctrl-T` would be a keyboard with no way out. `?` is a typed character in insert mode, which is why the panel cannot list those keys while they are the pane's: the normal-mode list names the way in, and the insert keys are in `site/src/content/docs/developers/measurements/tui-shell.md`.
   - **Dirty is read off the history, not kept as a flag.** The history starts empty when a file is opened, so "there is a step to take back" is exactly "this text is not the text that was opened" — including after undoing all the way back to it, which a flag would get wrong. The tab shows `app.rs +` while it is true and drops the `+` when undo returns to the file. A save is still P7-10 and `Ctrl-S` still raises a toast naming it, so an edited buffer is honest about being unsaved rather than pretending it is a copy of the file.
   - **The mode is in the title.** `app.rs · insert` replaces `app.rs · read-only` — a mode change nobody notices is a pane whose keyboard appears to have stopped working, and the status line changes word with it. The design pass's `seeded` marker left the title to make room, which a test caught the hard way: at the 48 columns the editor is drawn at in the shell test, `· normal · seeded` pushed the running search out of the title entirely, so the smaller fact kept and the larger one lost. `demo · seeded` is still on the status line.
   - **Tests:** five in `editor` (typing landing in the document with undo back to the opened text and redo putting it back, backspace and delete from either side, `o`/`O` leaving the caret on the new line, a tab being one indent level, and a mode change saying so) and three in `app` (insert mode typing `!?` into the buffer with `?` not opening the key list and `Esc` giving the motions back, `Tab` indenting in insert mode and cycling a pane outside it, and undo/redo walking the edits with the dirty mark following) plus a drawing test that the title says which mode and the tab marks an edited buffer. 175 in the crate, 92 in `acpilot-text`.
@@ -2771,7 +2777,7 @@ untrusted binary with your repo and your network is exactly the hole worth closi
     `lsp.stderr` (read so a full pipe cannot block it) and its end as `lsp.exit`, with
     the id this process assigns for the same reason `pty.*` assigns one. Pipes rather
     than a PTY, because a PTY adds echo and CRLF translation to a protocol that is
-    already framed (`docs/notes/ssh-agent.md` makes the same point from the client side).
+    already framed (`site/src/content/docs/developers/measurements/ssh-agent.md` makes the same point from the client side).
     `acpilot-lsp`'s client learned a second transport: `Server::attach` takes a pipe
     instead of a child, so `Session`'s handshake, document sync and questions are the
     same code for a server on this machine and one three hops away — the only thing that
@@ -2852,7 +2858,7 @@ untrusted binary with your repo and your network is exactly the hole worth closi
 ## Remote hosts phase (P8) — SSH hosts (≈10 days)
 
 - [ ] **P8-1** `acpilot-host::ssh`: `SshHost` on `russh` — connect (agent auth, key files, password via keyring, `known_hosts` verification with TOFU prompt), keepalive, reconnect with backoff.
-  **Started 2026-10-22:** `acpilot-host::ssh` implements `Host` over one connection — `connect` with a key file and a `known_hosts` policy (strict, TOFU, or explicit accept-any), exec channels that keep stderr out of the frame stream and preserve exit codes, PTY channels with resize, and one session thread multiplexing channels (byte-stream readers on the caller's side, per `docs/notes/ssh-agent.md`). `tests/ssh_host.rs` exercises all of it against the design phase's P0-4 real `sshd`. Still open here: ssh-agent and password/keyring auth, keepalives, reconnect/backoff, `signal`/kill semantics verified against a server, a connect timeout policy beyond the 30 s dial guard, and RSA keys — disabled because the `rsa` crate carries RUSTSEC-2023-0071 with no fix, so `ssh-rsa`-only servers are refused rather than the advisory suppressed.
+  **Started 2026-10-22:** `acpilot-host::ssh` implements `Host` over one connection — `connect` with a key file and a `known_hosts` policy (strict, TOFU, or explicit accept-any), exec channels that keep stderr out of the frame stream and preserve exit codes, PTY channels with resize, and one session thread multiplexing channels (byte-stream readers on the caller's side, per `site/src/content/docs/developers/measurements/ssh-agent.md`). `tests/ssh_host.rs` exercises all of it against the design phase's P0-4 real `sshd`. Still open here: ssh-agent and password/keyring auth, keepalives, reconnect/backoff, `signal`/kill semantics verified against a server, a connect timeout policy beyond the 30 s dial guard, and RSA keys — disabled because the `rsa` crate carries RUSTSEC-2023-0071 with no fix, so `ssh-rsa`-only servers are refused rather than the advisory suppressed.
 - [ ] **P8-2** `ssh2-config` parsing: `Host`/`HostName`/`User`/`Port`/`IdentityFile`/`ProxyJump`/`Include`/`ForwardAgent`; surface unknown directives as warnings in `acpilot host test`.
 - [ ] **P8-3** Capabilities over SSH: upload `acpilotd-helper` (musl, `scp`-less — write via `exec` + base64 or SFTP), version handshake, then fs/PTY/spawn/LSP through the helper.
 - [ ] **P8-4** Remote workspace: root path on remote, file read/write with ETag, `notify`-equivalent via helper polling interval (500 ms) until inotify-over-SSH exists.
@@ -2921,20 +2927,20 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
 
 ## Desktop phase (P10) — GUI (≈25 days)
 
-- [x] **P10-1 · recorded 2026-10-24** Probe outcome review from the design phase's task P0-3, written up as `docs/adr/0009-gui-framework.md` (ADR 0001 reserved 0009 for the GUI framework; this task said 0007, which is profiles). Records the exact pin, the numbers that justify it, the veto restated as a comparison rather than an absolute 2×, and five recorded triggers that would supersede it. Two claims were corrected on the way: the `zed-font-kit` git dependency does not exist at this pin (zero git sources in the probe lockfile), and the manifest's `"0.2.2"` was a caret that floats across 0.2.x, now `=0.2.2`. Also noted: the probe's default-feature iced build contains no `accesskit` either, so the accessibility bridge is implementation work under either framework.
+- [x] **P10-1 · recorded 2026-10-24** Probe outcome review from the design phase's task P0-3, written up as `site/src/content/docs/developers/decisions/0009-gui-framework.md` (ADR 0001 reserved 0009 for the GUI framework; this task said 0007, which is profiles). Records the exact pin, the numbers that justify it, the veto restated as a comparison rather than an absolute 2×, and five recorded triggers that would supersede it. Two claims were corrected on the way: the `zed-font-kit` git dependency does not exist at this pin (zero git sources in the probe lockfile), and the manifest's `"0.2.2"` was a caret that floats across 0.2.x, now `=0.2.2`. Also noted: the probe's default-feature iced build contains no `accesskit` either, so the accessibility bridge is implementation work under either framework.
 - [ ] **P10-2** `acpilot-gui` shell on gpui 0.2.2: `Application` + `Entity`/`View` tree, window and menu bar, theme tokens (shared `theme.toml` with TUI), profile switcher, command palette, panes, and keyboard-first navigation via gpui `KeyBinding` contexts (same keymap data as the TUI, not a second hand-written table).
   - **Started 2026-10-24:** gpui is wired in behind a `gui` feature, off by default so `cargo test --workspace` still compiles no renderer. `theme.rs` follows a theme's `extends` chain into `0xRRGGBB` words and refuses a palette with a hole by naming the tokens; `profiles.rs` reads what `--profile` hands it (name, rule count, whether it declares agents); `keymap.rs` is the keyboard table; `palette.rs` is the command list and its matching. The shell draws a menu bar (`Acpilot`, `Profile`), a command palette on `secondary-shift-p`, and the profile list, all reachable by keyboard or click. 28 tests, the two data layers and the palette's matching among them; the view is type-checked and runs. **The window's first daemon connection (2026-10-26):** it subscribes to `GET /v1/events` and recolours on a `prefs` frame, so `theme_gui` is the daemon's answer rather than the window's own file read and a save reaches every open window live. No daemon is spawned — owning sessions over that connection is P10-4.
     The keymap is data with *contexts per binding*: `down` is "next profile" in the shell and "next row" in the palette, and one table row says both, so the TUI can read the same table when the editor phase (P6) gives it a palette. Text entry is read from `on_key_down` because gpui 0.2.2 has no text field — the one place this slice works around the framework rather than with it.
     Platform notes: native menus are macOS-only at this pin, which is why the palette is the path that works everywhere. On this box gpui 0.2.2 **panics on WSLg's Wayland** (`xdg_wm_base` → `UnsupportedVersion`); with `WAYLAND_DISPLAY` unset it opens on Xwayland and runs. Next: panes, then the text surface (the desktop phase's tasks P10-3 and P10-4).
     Two build facts that cost an hour and are now written down: the lockfile must hold `libc` at **0.2.189** for gpui 0.2.2's `xattr` on Linux (ADR 0009 §5), and the Linux link needs `libxkbcommon-x11`'s dev symlink.
     **One command for the shell too (2026-10-29):** CI's `gui` job was the only place the shell was linted, linked and tested, and its steps were raw cargo lines a developer had to retype. They are `cargo xtask gui-check` now — the lint with `gui,gui-tests`, the build (the link is where the missing `xkbcommon-x11` symlink shows up), and `cargo xtask test gui` — and the job is that one step, so the feature pair and the order are written once. `cargo xtask check` still only builds the shell: the harness is a second gpui build and the gate should not pay for it.
-    **First paint moved off the critical path (2026-10-24).** Since the trace from the design phase's P0-3 put 320–411 ms of a 616–652 ms start inside `CreateDevice`, and gpui at the pin offers no async or pre-warmed device, the lever is the device's lifetime. `crates/acpilot-gui/src/platform/` now claims a per-user socket (`$XDG_RUNTIME_DIR/acpilot-gui.sock`, `$TMPDIR` on macOS) before gpui starts; a second launch connects, writes a line, and exits 0 — the instance that owns the socket opens the window and activates. Measured on this box (Linux/X11 through Xwayland on Weston, debug build): a cold launch maps its window in 69–70 ms, a repeat launch in 7–8 ms, with the forwarding process gone in 4 ms. On Linux this saves the boot (font system, `Application::new`), not the device — gpui 0.2.2 creates the blade renderer per window, so that 88–90 ms stays in the warm process. On Windows the trace puts `CreateDevice` inside `Application::new`, so a forwarded launch skips it; that ~41–62 ms remainder is inferred from the phase table, not yet measured. Numbers, method and limits: `docs/notes/gui-bench.md` §"What the app does about it". Windows has no channel yet (`Claim::Unavailable`, every launch is a process) — the desktop phase's P10-5 named pipe is the remaining half.
+    **First paint moved off the critical path (2026-10-24).** Since the trace from the design phase's P0-3 put 320–411 ms of a 616–652 ms start inside `CreateDevice`, and gpui at the pin offers no async or pre-warmed device, the lever is the device's lifetime. `crates/acpilot-gui/src/platform/` now claims a per-user socket (`$XDG_RUNTIME_DIR/acpilot-gui.sock`, `$TMPDIR` on macOS) before gpui starts; a second launch connects, writes a line, and exits 0 — the instance that owns the socket opens the window and activates. Measured on this box (Linux/X11 through Xwayland on Weston, debug build): a cold launch maps its window in 69–70 ms, a repeat launch in 7–8 ms, with the forwarding process gone in 4 ms. On Linux this saves the boot (font system, `Application::new`), not the device — gpui 0.2.2 creates the blade renderer per window, so that 88–90 ms stays in the warm process. On Windows the trace puts `CreateDevice` inside `Application::new`, so a forwarded launch skips it; that ~41–62 ms remainder is inferred from the phase table, not yet measured. Numbers, method and limits: `site/src/content/docs/developers/measurements/gui-bench.md` §"What the app does about it". Windows has no channel yet (`Claim::Unavailable`, every launch is a process) — the desktop phase's P10-5 named pipe is the remaining half.
 - [ ] **P10-3** Text surface on `acpilot-text`: shaped `LineLayout` wrapping, display map for folds, virtualised rows (`uniform_list`), cursor blink, IME, selection, soft-wrap toggle, minimap (optional/later).
 - [ ] **P10-4** Panels: file tree, tabs, editor, agent session list + transcript + composer, permission dialogs, diff review, LSP surfaces (diagnostics, hover, completion, code actions — from the daemon, same as the TUI), terminal (`vt100` grid rendered as a gpui element, reusing the TUI's grid model), and a sandboxed component-preview panel — the surface the component-system extension packs wait on (see the mod shop's planned extensions).
 - [ ] **P10-5** System integration: menu bar, open-with, recent workspaces, drag-and-drop files, notifications on turn completion/needs-input, dock/taskbar badge, single instance + deep links (`acpilot://session/<id>`).
   - **Single instance, Unix done (2026-10-24):** landed under the desktop phase's task P10-2 because it is first paint rather than chrome. The seam is `crates/acpilot-gui/src/platform/{mod,unix,windows}.rs`; Windows returns `Claim::Unavailable` until a named pipe exists there, so every Windows launch is still its own process. Deep links will ride the same channel — the request is currently one unparsed line, and `acpilot://` parsing belongs at that accept loop.
 - [ ] **P10-6** Performance pass against the budgets in §Performance budgets; `tracing` spans + a frame-timing overlay (gpui has no off-the-shelf integration, so measure in-crate and keep the harness alongside the editor).
-  - the design phase's P0-3 phase trace (2026-10-24) puts **320–411 ms of a 616–652 ms start inside `CreateDevice` on Direct3D 11.1**, before any window exists — window creation is 34–46 ms and the view ~0. So the lever is the device's lifetime (pre-warm, reuse, or a splash that precedes it), not a faster view. Numbers: `docs/notes/gui-bench.md`.
+  - the design phase's P0-3 phase trace (2026-10-24) puts **320–411 ms of a 616–652 ms start inside `CreateDevice` on Direct3D 11.1**, before any window exists — window creation is 34–46 ms and the view ~0. So the lever is the device's lifetime (pre-warm, reuse, or a splash that precedes it), not a faster view. Numbers: `site/src/content/docs/developers/measurements/gui-bench.md`.
   - **Reuse is the lever taken (2026-10-24):** a second launch forwards to the running process instead of starting one (the desktop phase's P10-2 note). Still open on this budget: a Linux first-paint number (the probe's instrument is Windows-only so far), and the Windows figure for a forwarded launch, which the phase table predicts at ~41–62 ms but does not measure.
 - [ ] **P10-7** Accessibility — **not inherited**: gpui 0.2.2 ships no `accesskit` bridge, so this is an implementation task, not an audit. Wire focus order, labels, and role/live-region events for the transcript and permission dialog; 200% scaling; high-contrast theme. Timebox a probe early in the desktop phase (P10): if the bridge is not viable by then, ship TUI-parity keyboard paths, document the gap in the release notes, and treat it as a v0.1 limitation rather than silently claiming accessibility.
 - [ ] **P10-8** Packaging: `.app` bundle + notarisation (macOS), MSI/MSIX (Windows), AppImage + `.deb` (Linux) via `cargo-dist` + `cargo-bundle`.
@@ -3023,7 +3029,7 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     parses the digest, against the public half compiled in from
     `ACPILOT_RELEASE_PUBKEY`. A build without that variable refuses to replace itself,
     and `release.yml` fails rather than publishing unsigned when
-    `ACPILOT_SIGNING_KEY` is unset; `docs/release-key.md` has generation and rotation.
+    `ACPILOT_SIGNING_KEY` is unset; `site/src/content/docs/developers/releases/signing-key.md` has generation and rotation.
     Verified here: `cargo xtask dist` produced the three archives with `install.json`
     inside, and a signed local release served over HTTP was installed by a real
     `acpilot update` (signature verified, digest verified, `acpilotd` and `acpilot`
@@ -3129,7 +3135,7 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     `sha256sum -c` OK, and the archive holds `acpilot`, `install.json`, `README.md`,
     `LICENSE-MIT` and `LICENSE-APACHE`. Plain downloads of that one file truncated six
     times here with an OpenSSL record error, which is a transport fault rather than a
-    bad asset (the digests clear the asset); `docs/notes/release-download.md` records
+    bad asset (the digests clear the asset); `site/src/content/docs/developers/measurements/release-download.md` records
     the ranged fetch that rebuilt it. **Open:** installability is the release's own
     `homebrew` job, which ran `brew install` on the arm64 macOS runner. No machine on
     this Linux box can run Homebrew, so that install did not happen locally.
@@ -3146,18 +3152,81 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
   restart), a `acpilot update` surface, and a marker actually shipped by a package — no
   distribution exists yet, so the table is exercised by tests rather than by installs.
 - [ ] **P12-2** Versioning (`0.1.0`), `CHANGELOG.md` via `git-cliff`, release workflow with signed tags, reproducible builds documented.
+  - **Changelog 2026-12-05:** `CHANGELOG.md` is now generated from the history by
+    `scripts/changelog.sh` from `cliff.toml`. It holds every tag from `v0.1.0` to
+    `v0.2.17` and the commits after the last tag: 280 of the 341 commits, because the
+    62 merge commits are skipped by their parent count. A prefix decides the section,
+    so `feat` lands under Added and
+    `fix` under Fixed, and the gitmoji after the prefix is dropped. A message from
+    before the prefix rule lands under Changes rather than disappearing.
+    `scripts/changelog.sh notes <tag>` prints one release's section, and the
+    `publish` job installs git-cliff with `taiki-e/install-action@git-cliff` and runs
+    exactly that, so the release body is the section a contributor sees locally. The
+    generated `git log` summary in `publish` is gone.
+    **Signed tags 2026-12-05:** the tag a release publishes under is annotated and
+    signed by the same key that signs every archive's `.sha256`, so
+    `ACPILOT_RELEASE_PUBKEY` verifies the digest and the tag with one key.
+    `scripts/release-tag.sh` wraps the PKCS#8 key's 32-byte seed in the OpenSSH
+    format `ssh-keygen` reads, checks that the public half matches the variable,
+    makes the tag at the run's commit, and verifies it before the push; `publish`
+    pushes it and passes `--verify-tag`, so `gh` uses it rather than making a
+    lightweight one. A wrong key, an existing tag and a missing secret each stop
+    the release before anything is pushed. **Regenerated 2026-12-06:** `CHANGELOG.md`
+    now carries every tag from `v0.1.0` to `v0.2.21`, and the first two signed tags,
+    `v0.2.20` and `v0.2.21`, are annotated objects that answer
+    `Good "git" signature for acpilot-release with ED25519 key`. **Open:**
+    reproducible builds, which XT-2 has not measured, and the checked-in file is
+    regenerated by hand before a release, because `main` takes only pull requests.
 - [ ] **P12-3** Docs site (`docs/`): quickstart per interface, agent manifest reference, profile + config reference (`docs/config.md`, cascade and origin), host setup (ssh/wsl), policy reference, LSP server setup (`docs/lsp.md`), API reference from OpenAPI, troubleshooting (`acpilot doctor` output explained).
 - [x] **P12-4** First-run experience, with no setup command and no required `agents.toml`. A launch opens the workspace and editor with sane defaults and writes nothing; a profile without an agents file has no agents rather than an empty roster, and no launch or registry path creates the file. `acpilot doctor` then detects agents on PATH (`claude`, `codex`, `gemini`, `freebuff`) and language servers, tests one handshake, and the first launch prints next steps. Decided 2026-11-08: the handshake is `initialize` only — no session, no prompt — against the first declared local `acp-stdio` agent, and it is what separates "on PATH" from "can run". An agent is declared when a person adds one (the model lab is P4.5); the file is the declaration, not a toll booth. Decided 2026-10-22 and reaffirmed 2026-11-08: `Registry::open_or_create` was removed so a missing file cannot become a generated one.
   - **Result (2026-11-08):** `acpilot doctor` shipped as the detection half. It resolves the workspace through `Root`, reports the profile (a missing one as `not created yet (not required)`), parses the settings file and a declared `agents.toml`, lists the candidate agent programs on `PATH` and every language server this build knows, and exits non-zero only when something *declared* cannot run. It starts no daemon, asks no keyring for a secret the manifest does not name, and writes no file; the integration test asserts the profile directory is still absent afterwards. `acpilot tui` also shows a one-time **next** card when the first agent roster is empty — **Session → Select Agent…** and `acpilot doctor` — dismissed by the next key or click, shown once per launch, and never in the design pass. Nothing is written to remember it. The handshake landed too: the first declared local `acp-stdio` agent that is on `PATH` is started once for ACP `initialize` (ten-second bound, no session, no prompt, child killed when the answer arrives), and the report names its identity and protocol version. An agent that exists but does not answer is a problem, so `doctor` now tells the two failures — no file, no protocol — apart; a `pty` or remote agent is reported as declared but not handshaken rather than falsely failed. The empty **Select Agent…** row now names `agents.toml` and `acpilot doctor` rather than an unbuilt lab, so the launch card has no dead end to point at.
   - **Closed 2026-11-08:** every sentence of this task is shipped. A discovered-but-undeclared program stays a report, never a declaration; the model lab (P4.5) is the writer, not this task.
-- [ ] **P12-5** Telemetry: **none** by default; optional crash reports via `sentry` behind an explicit flag and a documented payload.
+- [x] **P12-5** Telemetry: **none** by default; optional crash reports via `sentry` behind an explicit flag and a documented payload.
+  - **Result 2026-12-06:** the default is a gate in `crates/acpilotd/src/telemetry.rs`, not a
+    sentence. `REPORTER` is `false`, so no dependency opens a connection and no setting
+    turns one on. `[telemetry] crash_reports` reaches `Consent`, and a profile that asks
+    gets a log line saying nothing was sent, because a silent setting would read as
+    collection. The payload is `CrashReport`: version, os, arch, the panic message, and
+    `file:line` with no directory. A test fails when a field arrives without a row in
+    `developers/reference/telemetry.md`, and another keeps a panic location free of both
+    separators.     `acpilotd` calls the gate once at startup, before the first request.
+  - **Sender 2026-12-07:** the `crash-reports` feature adds the `sentry` client, and it is
+    off by default, so the release archives still link no transport. `REPORTER` is
+    `cfg!(feature = "crash-reports")` rather than a hand-written `false`. A report needs
+    three conditions at once: the feature, `[telemetry] crash_reports = true`, and
+    `[telemetry] dsn`. Each missing one gets its own log line and sends nothing. The
+    sender keeps no default integrations, so no session, log or context integration
+    observes the process, and `send_default_pii` is off. The panic hook builds the event
+    from the panic itself, so no backtrace and no library list travel. `at` is the
+    panicking file's name and line, with no directory. The client is captured once
+    rather than read from the hub, because a panic can happen on any thread. Two tests
+    hold the payload to the page, and a third binds a loopback listener, points a DSN at
+    it, panics on purpose and reads the request. CI runs them in a named step, because a
+    feature that no job compiles is a feature that stops building.
 - [ ] **P12-6** Security review: token handling, path traversal, permission bypass attempts, command injection in manifests, LSP binary trust pins (P7-12), cross-profile secret leakage (P4-5), helper upload integrity (signature or hash pin), `cargo audit` clean.
-- [ ] **P12-7** Migration story: config/state paths stable from 0.1 (`~/.config/acpilot`, `~/.local/share/acpilot`, one subtree per profile), documented, with a tested upgrade path from a pre-profile layout.
+  - **Review 2026-12-06:** `developers/reference/security.md` answers each of the seven questions with the code that settles it and the test or command behind it. Token handling compares in constant time (`acpilot_host::token::same`), pins the access token's header before the signature and calls `verify_strict`, then holds the claims to `iss`, `exp`, the password-change epoch and the revocation list; an account store that will not open refuses every request. Paths refuse `..` before a join and compare the `canonicalize` output with the root, in `files.rs` and in a terminal's start directory. The permission broker denies on a timeout and with no listener, and `AllowAlways` lasts one session and covers one request shape. A declared agent starts from an argument vector, so no shell reads a manifest. Program pins live in the store, and two routes write them. The keyring namespaces every secret by the profile name. `cargo deny check advisories` answers `advisories ok`. No product code changed on that day: the page recorded what the code did and where the test was.
+    **Helper pin 2026-12-06:** `helper.rs` now hashes the helper it wrote on the host, with `sha256sum`, `shasum` or `openssl`, and compares the answer with the bytes it sent. A different digest stops the connection before the process starts, so a helper somebody replaced after the upload does not run. A host with none of the three tools logs that it could not check, a hash command that fails otherwise stops the connection, and a helper from the host's `PATH` has no bytes to pin.
+    **Real host 2026-12-06:** `crates/acpilotd/tests/helper_pin_real_ssh.rs` runs the install,
+    the digest and the start over a live `sshd`, and `scripts/real-ssh-pin.sh` starts a
+    throwaway server on a loopback port with a fresh key. Two cases: the digest a fresh
+    `sha256sum` prints on the host matches the bytes the daemon sent, and a file replaced
+    before the hash never runs. Both are ignored by default, because a CI runner has no
+    server to dial.
+    **Fuzz 2026-12-06:** two generative suites throw hostile bytes at the two doors the review named, and both run in `cargo nextest run --workspace`. `crates/acpilot-lsp/tests/wire_fuzz.rs` pushes arbitrary bytes through the `Content-Length` reader. Every case ends in a message, a clean end or a framing error, and no body passes the 64 MiB ceiling. A short body is a truncation rather than a message the parser meets. `crates/acpilotd/src/files.rs` generates paths, and refuses `..`, a root and an absolute path before any join. Every accepted path stays relative and holds only normal components.
+    **WSL probe 2026-12-07:** the same generator now drives the path translation in
+    `probes/wsl-helper/src/paths.rs`, which the WSL host lifts into `acpilot-host`.
+    Seven properties cover a mounted drive's segments, an unmounted drive's error, both
+    round trips, arbitrary text and a foreign distro's name, at 512 cases each.
+    `cargo xtask probe` runs them on Linux and Windows, and the crate stays outside the
+    workspace.
+    **Open:** the pin is a comparison rather than a signature, and the hash and the start are two operations. Neither suite is coverage-guided: `proptest` draws from its own generator rather than from a corpus a mutation fuzzer grows.
+- [x] **P12-7** Migration story: config/state paths stable from 0.1 (`~/.config/acpilot`, `~/.local/share/acpilot`, one subtree per profile), documented, with a tested upgrade path from a pre-profile layout.
+  - **Result (2026-12-05):** `acpilot_profile::adopt` reads the config and data roots and answers what a build from before profiles left there. `acpilot profile adopt` moves it into `default`: `acpilot.db` and its journal become `profile.sqlite`, `sessions/<id>/` and `agents.toml` follow, and `[policy]`, `[hosts]` and `[lsp]` move out of the root `config.toml` into the profile's own. A root `profile.sqlite` is the later database name and wins over `acpilot.db`, and `<data>/transcripts` is the name `v0.2.4` used for the session directory. The database and its journal move as one unit, so a journal never separates from the database it belongs to. The settings file is written to a sibling and renamed, so a failed write leaves the old settings readable. The verb prints every move, and `--dry-run` prints the plan without a write. It never replaces a file that the profile already has, so the root copy stays for a person to compare. A table the profile sets is not work left to do, which makes a second run quiet. `acpilot doctor` prints one line when the old layout is still at the roots, because a report writes nothing. Tests: eight in `acpilot-profile` (a fresh root, the full layout, a second run, a database in both places, a session id in both places, both database names, the `transcripts` name, a root config that does not parse) and one CLI test that runs `--dry-run` and then the verb under `ACPILOT_HOME`. `reference/config.md` now carries the stability promise, the path table and the upgrade table.
 - [ ] **P12-8** *(post-v0.1, noted 2026-10-24)* Update notification: say a newer release exists **once per version**, not on every launch — in `acpilot doctor`, the TUI status line, and the desktop menu, with the upgrade command and no auto-download. Deliberately not v0.1: it means a network call at startup, which P12-5's "none by default" outranks. Noted while wiring ADR 0004's launch path, because the client is already the one place that knows which daemon version it is talking to.
 
 ---
 
-## Chat phase (P13) — Chats, calls, and screen sharing (post-v1, ≈40 days)
+## Chat phase (P13) — Chats, calls, and screen sharing (post-v1, ≈52 days)
 
 A chat is where a team decides what the agent should do next, so it belongs where the work
 does: one **global** chat per profile, and one **project** chat per workspace. A named agent
@@ -3168,6 +3237,11 @@ The chat phase (P13) is deliberately after v0.1. The product is designed around 
 a chat adds a second person, which means identity, invites, a server to run, and a data
 boundary that did not exist before. Shipping a half-answer here would turn a local-first
 tool into an accidental social network.
+
+The phase also carries the **formation**: one roster per workspace, where a person's client and
+an agent session are the same kind of participant, and a terminal is a pane with one driver and
+several viewers. Goals 3 and 4 in `site/src/content/docs/developers/architecture/goal-assessment.md`
+land here. The design is `site/src/content/docs/developers/architecture/formation.md`.
 
 What is scoped out on purpose:
 
@@ -3267,6 +3341,41 @@ What is scoped out on purpose:
   - **DoD:** two teammates and one named agent in a project chat, a three-way call with one
     screen share, a reconnect that neither duplicates nor drops a message, and a call whose
     media never touches the daemon's API.
+
+- [ ] **P13-8 · Presence and follow** (5d)
+  - The design in `site/src/content/docs/developers/measurements/presence-follow-2026-11-21.md`,
+    served by one daemon: a per-workspace roster in memory, a full snapshot on connect and after
+    every change, and `share`, `cursor`, `follow` and `viewport` frames.
+  - The roster holds a person's client and an agent session in one shape, so the transcript, the
+    terminal list and the status line read one list rather than two. An agent's row is its
+    session, and its activity is its last edit or tool call.
+  - Ephemeral by construction: nothing is written to the store or the audit log, an expiry
+    removes a crashed client after 45 s, the roster caps at 16, and cursor sharing is off until
+    a person turns it on for that client. Following is a request the target accepts, not a
+    subscription the follower creates.
+  - The carrier is an enum, not a socket, so the relay half is additive when P13-2 lands. The
+    daemon refuses a presence request that names a remote workspace until then.
+  - **DoD:** two windows of one person see each other; a cursor outside the workspace root
+    closes the socket; a target that is not sharing receives no follow; revoking sharing ends
+    every follow within one frame; a `SIGKILL`ed client leaves the roster in 45 s; the roster
+    cap holds; presence writes nothing to disk.
+- [ ] **P13-9 · Shared terminals** (7d)
+  - A terminal is a pane with one **driver** and N **viewers**. The daemon parses each attached
+    terminal into a `vt100` screen, so a viewer that joins late receives the current screen and a
+    scrollback tail instead of restarting the program. [decide] D29.
+  - A viewer receives frames and sends nothing. The driver grants input, which is a lock rather
+    than a merge: one program reads one byte stream. Revocation happens in the daemon, and the
+    next keystroke from a revoked viewer is refused by name.
+  - An agent's terminal is in the roster and watchable by default. Watching a PTY agent's screen
+    is the same feature as watching a colleague's shell, and it is how a `freebuff` session shows
+    what it is doing. A human's shell is watchable only after the driver grants it, because a
+    screen can hold a secret value.
+  - A viewer's disconnect never ends the program, and the program is told the driver's size, not
+    a viewer's. Learning the size from the wrong client resizes a build under someone's hands.
+  - **DoD:** two clients attach one shell and both watch a build; only the driver's keys reach
+    the PTY until a grant; revoking stops input; a late viewer sees the current screen; the
+    daemon's per-terminal screen stays inside its bound; killing a viewer leaves the program
+    running and its screen intact.
 
 ---
 
@@ -3527,6 +3636,323 @@ the repository, not just "merge".
 
 ---
 
+## Project identity phase (P18) — an agent and a login that belong to a project (post-v1, ≈20 days)
+
+v0.1 is one person, one profile and one agent per context. A project that carries its own
+agent choice and its own login is a second axis, and it changes the config cascade that every
+`explain` path reads. That is why it is its own phase and not a P4 ticket: P4 shipped, and a
+ticket added to a closed phase misreports the phase's state.
+
+The goal is concrete. A work repository uses the work Devin login and a personal repository
+uses the personal one. A folder of repositories sets that once for everything under it. No
+secret is ever written into the repository, because a repository is cloned and shared.
+
+The design is `site/src/content/docs/developers/architecture/project-identity.md`. Sharing the
+agent itself is P18-5 and P18-6, and the design is
+`site/src/content/docs/developers/architecture/agent-hangar.md`.
+
+- [ ] **P18-1 · Workspace agent binding** (2d)
+  - `.acpilot/config.toml` gains an `[agents]` table: `default`, `login`, `allow`, `deny`. Every
+    value is a name. No key, no token, no `env` map, and no agent definition, because `agents.toml`
+    v1 is the only place an agent is declared and its schema is frozen (D6).
+  - One new layer in the cascade, between `ACPILOT_*` and the profile default. A layer that names
+    something it cannot resolve is a refusal that names both files, never a fallback. Guessing
+    here means a work repository running on a personal login.
+  - A cloned repository supplies this file, so it is untrusted input: the first read asks whether
+    to trust the directory, a declined project applies no binding, and a binding may only name an
+    agent the profile already declares. It cannot change `policy.toml`.
+  - **DoD:** a project naming a declared agent uses it; a project naming an undeclared one is
+    refused with both paths; a declined trust prompt applies nothing; a `deny` that excludes the
+    `default` is refused; a project file containing a literal secret value is refused by line.
+- [ ] **P18-2 · Project key and project login** (4d)
+  - The keyring gains a project namespace. A project key is the normalised origin URL when the
+    repository has one, else the canonical workspace root; a parent folder may hold a **group
+    key**, and the nearest group wins. The key is recorded in `<data>/index.sqlite`, so a client
+    looks it up rather than computing it. [decide] D27.
+  - `acpilot project login <agent>` writes the value to the keyring and records the name in the
+    project marker. `acpilot project logout` removes the keyring entry and leaves the name, so the
+    next launch says `login needed` rather than choosing a different one.
+  - The keyring entry name is derived from the project key, never supplied by the repository, so
+    one project cannot name another's entry. A keyring the platform does not have is an error that
+    names the platform, not a silent fall back to a file.
+  - **DoD:** two clones of one repository share a login after one prompt; a folder-level login
+    covers every repository under it; a workspace outside the group does not see it; a login for
+    project A cannot be resolved from project B even with the same name; moving the clone keeps
+    the login; no secret appears in any file under the repository after any command.
+- [ ] **P18-3 · Explain, refuse, and say which login** (2d)
+  - `acpilot config explain agents.default` names the layer, the file and the project key that won,
+    and the settings origin tracking already carries the layer, so this is a new row and not a new
+    mechanism.
+  - A credential the provider rejects becomes `login needed for <project>`, not `agent_failed`. The
+    retry path names the command that fixes it, and the status line shows the project key and the
+    agent's source, so "which login is this using" has an answer on screen.
+  - **DoD:** an explain names the new layer for every one of its keys; an expired login produces the
+    named error and the command; no message prints a secret or a keyring value.
+- [ ] **P18-4 · API and CLI** (2d)
+  - Routes for the binding, the project key and a login write, and CLI verbs that are typed calls to
+    them. A response carries a login's *name* and never its value; a write accepts a value and
+    returns nothing that echoes it.
+  - The binding is part of the workspace row a client already reads, so no UI invents a second
+    lookup and the TUI, the desktop app and the browser agree about which agent a project prefers.
+    The v1 route list does not move: these are additions, and the API page's `Planned` table tracks
+    them until they are served.
+  - **DoD:** a script sets a login, reads the binding, and runs a session with it; a read never
+    returns a secret; the web, TUI and GUI show the same default agent for the same workspace.
+- [ ] **P18-5 · Session owner: bring your own agent, or pool one** (3d)
+  - A session gains `owner` and `mode: byo | pooled`. `byo` is the default and means each
+    participant runs their own agent for their own turns, with no credential crossing. `pooled` is
+    one process with several viewers, and the owner prompts and answers permissions unless policy
+    names another person.
+  - A `pooled` session states in its header who pays and who approves, before anyone types. A
+    viewer cannot answer a permission because a chat message is not a grant.
+  - Changing `owner` mid-session is refused: a retried turn after the change would run under a
+    different credential than the one that started it, and the transcript would not say which.
+  - **DoD:** two participants hold one `byo` session each and no credential, transcript or pending
+    list crosses; a `pooled` session admits a viewer who sees the transcript and answers nothing; an
+    ownership change is refused with the reason; the header names the owner for both modes.
+- [ ] **P18-6 · The agent hangar: export and import a bundle** (3d)
+  - A bundle is a directory or a `.tar.zst`: `manifest.json` (`schema_version`, sender, signature,
+    file digests), one unmodified v1 `[[agents]]` entry, the recipe it was promoted from, and its
+    skills. No new manifest field, because `agents-v1` is frozen.
+  - No secret, ever: every `env` value is a `keyring:` reference name, an export refuses an entry
+    that holds a literal value, and an import refuses to run one. A bundle describes an agent; it
+    does not lend a credential.
+  - Import is a review. It shows a field-by-field diff against the profile's own entries, imports
+    `untrusted`, and stays unstartable until a person pins the program's digest with the route that
+    already records agent pins. A signature proves the file arrived intact; the pin is what makes
+    it safe to run.
+  - **DoD:** an agent exported from one profile imports into another with a diff; no keyring value
+    is present in the bundle; the imported agent refuses to start until pinned; a bundle edited to
+    change `command` fails the pin and names the field; a bundle with a mismatched digest is
+    refused by file name.
+- [ ] **P18-7 · Rename the model lab to the agent hangar** (2d)
+  - A hangar is where an airframe is kept, fitted out and handed to another pilot. A lab is where
+    something is tested. The rest of the manual already says ground school, flight deck and flight
+    plan, so this is the one word that arrived from elsewhere.
+  - What moves: the menu rows, the page title, the status-line text, `crates/acpilot-tui/src/lab.rs`,
+    the `Ctrl-K M` label, `site/src/content/docs/flight-test/`, the palette row in `acpilot-demo`,
+    and the prose in README and `TODO.md`. What does not move: any route path, because the v1 API is
+    frozen, and `schema_version`, because the manifest schema is frozen too.
+  - **DoD:** no user-visible string says "model lab"; the TUI and the palette say agent hangar; the
+    docs page is renamed with a redirect; every route and schema is byte-identical; the TUI test
+    that asserts the page title names the hangar.
+- [ ] **P18-8 · Tests** (2d)
+  - Precedence is tested as a table, because the new layer is the one that can run the wrong
+    identity: flag, env, project, profile, global, built-in, each winning alone and each refusing a
+    name it cannot resolve.
+  - The trust prompt and the keyring namespace get their own suites, since both are security
+    properties rather than features: a declined project applies nothing, and a project key cannot
+    reach a sibling's entry.
+  - **DoD:** the table passes for all six layers; a project cannot resolve a sibling's login; the
+    export/import round trip runs an agent under the recipient's own login and never the sender's.
+
+---
+
+## Resilient transport phase (P19) — a loaded host is not a dead one (post-v1, ≈22 days)
+
+A WSL host under `cargo build` is not disconnected. It is busy. VS Code treats the stall as a
+fatal disconnect and reloads the window, which throws the workspace away. Issue #405 is the
+report; the design is `site/src/content/docs/developers/architecture/resilient-transport.md`.
+
+Three properties already hold, and the phase builds on them rather than replacing them: a client owns its buffer and edits optimistically, a session stream replays from its transcript and answers an un-replayable id with `resync`, and a terminal attach replays a tail before it follows. What is missing is a way to tell a stall from an exit, and a place to put edits made during one.
+
+Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helper answers a `ping`, the host row carries a four-state `transport`, a stalled retry is probed in one second instead of waited on for twenty, a late answer to a timed-out call is skipped by id instead of being read as the next call's, and a remote terminal's output queue is bounded. Each ticket below records its own share in a `Started:` line.
+
+- [ ] **P19-1 · Framed transport with priority lanes** (4d)
+  - Replace JSON lines between `acpilotd` and `acpilotd-helper` with a length-prefixed frame that
+    carries a lane, a sequence and a kind. Lane 0 is control (ping, pong, cancel, buffer dirty,
+    permission answer), lane 1 is RPC and buffer sync, lane 2 is bulk (PTY output, search, large
+    reads). Lane 0 has a reserved ring that lane 2 cannot consume, so a heartbeat is a fact about
+    the transport rather than about a build. [decide] D30.
+  - Bounded channels per stream. Lane 2 drops its oldest frame and sets `skipped_bytes`; lanes 0
+    and 1 apply pressure instead of dropping. A build must not be able to OOM the daemon through a
+    slow consumer.
+  - The handshake carries a protocol number. An unknown number is refused by name and the daemon
+    re-uploads the helper; a host that cannot be re-uploaded keeps the lines protocol, and the
+    fallback is reported rather than silent. Both ends ship together, and this is the one change
+    that can strand a running remote host.
+  - **DoD:** a lane-0 ping answers while a lane-2 flood is in progress; a stalled consumer produces
+    `skipped_bytes` and no unbounded growth; an old helper is refused by protocol number and
+    replaced; every existing helper operation (file, PTY, LSP) round-trips on the new frame.
+  - **Open (2026-12-08):** not started, and the argument for it is weaker than issue #405 assumes.
+    The daemon opens **one helper per terminal** (`crates/acpilotd/src/pty_remote.rs`), so a build
+    log never queues behind a control message on the shape that matters. Framing is still the right
+    answer for one connection carrying everything, and D30 still decides it. What landed instead was
+    the liveness probe below, which answers the same question for the shared per-host connection
+    without a protocol break.
+- [x] **P19-2 · Four-state transport health, as data** (3d)
+  - `connected`, `degraded`, `disconnected`, `reconciling`, decided by the daemon and exposed on the
+    host and session rows, so every client renders one badge from one fact. 3 s without a lane-0
+    pong is `degraded`; EOF, a child exit or a user abort is `disconnected`.
+  - `degraded` keeps local edits flowing, pauses background work (indexing, prefetch, speculative
+    LSP), and closes nothing: not a buffer, not a terminal, not a session. A client that computes
+    its own timeout produces a second opinion, and the two disagree exactly when it matters.
+  - **DoD:** stopping the helper's process group flips the state to `degraded` within 3 s and back
+    to `connected` on `CONT`; the UI accepts keys throughout; no buffer, pane or session is closed;
+    the thresholds are named in a measurement note rather than in three clients.
+  - **Started 2026-12-08:** `HostSummary.transport` carries `connected`, `degraded`,
+    `disconnected` or `reconciling`, overlaid at read time from `Connections::transport` so a stored
+    row cannot be stale. The helper answers `ping` (`METHODS` now has 18 names). A call that times
+    out leaves the connection in place and marks the host `degraded`; the next call probes it with
+    `PROBE_TIMEOUT` (1 s) before spending the twenty-second budget, and a pong returns the host to
+    `connected`. A reply to an earlier request is skipped by id, so a timed-out call's late answer
+    is not read as the next call's. A dead pipe is `disconnected` and the next call dials again
+    through `reconciling`. Tests: `helper::tests::a_stalled_helper_is_degraded_and_a_dead_one_is_disconnected`
+    drives two real `sh` stand-ins, and `wire_contract.rs` pins the four wire spellings.
+  - **Heartbeat 2026-12-15:** the daemon pings every live helper every 500 ms while
+    nothing else calls it. A ping that goes unanswered for the one-second probe ceiling marks
+    the host `degraded`, and a pong returns it to `connected`. The monitor skips a tick while a
+    call holds the connection, so it never delays a request. Test:
+    `helper::tests::the_heartbeat_names_a_silent_helper_degraded_and_recovers_on_a_pong`
+    covers a silent stand-in on every host, and `crates/acpilotd/tests/helper_heartbeat.rs`
+    covers `SIGSTOP`/`SIGCONT` on Unix. `measurements/transport-heartbeat.md` holds the
+    numbers.
+  - **Result:** the four states are data on `HostSummary.transport`, overlaid from the live
+    connection at read time. The daemon names a stalled host two ways: the heartbeat for an idle
+    host, measured at 1.5 s to `degraded` and 0.5 s back to `connected` on `CONT`, and the
+    twenty-second call budget for a call in flight, measured at 20.000 s with 3.8 ms to recover.
+    The one-second probe guards the next call after a stall.
+  - **Open:** the 45 s `disconnected` threshold is not implemented, and a stopped helper stays
+    `degraded` until a call finds the pipe ended. The heartbeat skips while a call holds the
+    connection, so a call in flight still detects a stall at its own budget. `reconciling` is
+    momentary rather than a period a person can see.
+- [ ] **P19-3 · Edit outbox and buffer reconciliation** (4d)
+  - Each open buffer carries `base_hash` and a local revision. While degraded, edits queue in a
+    bounded outbox. On reconcile, an unchanged `base_hash` flushes the queue in order. A changed one
+    shows an inline diff against the file's `etag` and never overwrites disk.
+  - The outbox is mirrored in daemon state so a second window can see that edits are queued, and the
+    queue is reported as unsent when a daemon restart loses it. A reconnect is a replay of the
+    missed sequence, then a flush, then connected.
+  - **Started 2026-12-09:** the daemon half is in. `POST /v1/files/outbox` parks a buffer with its
+    `base_etag`. `GET /v1/files/outbox` lets a second window see the queue. `POST /v1/files/outbox/flush`
+    compares each file against that base and writes only an unchanged one. `DELETE /v1/files/outbox`
+    discards. A later save of one buffer replaces the earlier text and keeps the first base, so three
+    saves land as one write. The queue is bounded at 64 buffers and 4 MiB, and it refuses an edit
+    rather than evicting one. It is kept in `<data>/outbox.json`, and a restart lists what it inherited
+    as `unsent`. Tests: six in `crates/acpilotd/tests/outbox.rs` cover the flush, the conflict, the
+    replace, the restart, the bound and a path that escapes.
+  - **Clients 2026-12-10:** the TUI and the web editor both hand a refused save to the outbox instead
+    of dropping it. The TUI writes with `queue_edit` when `PUT /v1/files` fails, and flushes the queue
+    on the first `GET /v1/hosts` answer that is `connected` after one that was not. The page queues
+    from `save()`'s failure path and flushes when the palette stream reopens. A conflict is carried to
+    the status line or the page's note by path, never smoothed over.
+  - **Buffers 2026-12-10:** a queued edit now names the buffer it came from. `OutboxEditRequest`
+    carries an optional `buffer` that `OutboxEntry` echoes, so two windows that open one file keep
+    two entries instead of the second replacing the first. A flush writes the first and answers the
+    other as a conflict with both texts, and the second stays queued for a person. The TUI names
+    `tui-<pid>` and the page names a per-tab id kept in `sessionStorage`. The clients also retry a
+    flush while the daemon holds a writable buffer: every 10 s in the TUI, and on a timer in the
+    page from an `acpilot:held` event. Tests: `two_windows_on_one_file_keep_both_texts` and
+    `a_second_save_of_one_buffer_leaves_the_other_window_queued` in `crates/acpilotd/tests/outbox.rs`,
+    the `OutboxRetry` pair in `acpilot-tui`, and the timer test in `web/src/App.test.ts`.
+  - **Conflict card 2026-12-10:** a conflict is a diff rather than a sentence. The TUI draws a card
+    with the disk's text against the held text and `Enter`, `t` and `d` as the answers. The page
+    opens the tab in its diff mode, with the same three actions. Both read
+    `DELETE /v1/files/outbox?path=`, which is the discard the ticket asks for beside a conflict.
+    A card only ever shows this window's own buffer: another window's conflict is its own question.
+    Tests: five in `acpilot-tui` (`a_held_conflict_draws_both_texts_as_a_diff` and the four keys)
+    and three in `web/src/Editor.test.ts`.
+  - **Merge 2026-12-10:** the card offers both changes as one text. A refused save now travels with
+    the text it was typed over (`OutboxEditRequest.base_text`), the daemon keeps it, and a conflict
+    answers `merged` when `acpilot_core::merge::clean` can combine the two sides. That function
+    refuses a line both sides changed, and an insertion strictly inside a block the other side
+    replaced. `m` writes the merge in the TUI and **Merge** writes it in the page. Tests: nine in
+    `acpilot-core` (`merge::tests`), two in `crates/acpilotd/tests/outbox.rs`, one in `acpilot-tui`
+    for `m`, one for the footer, and two in `web/src/Editor.test.ts`.
+  - **Open:** the merge has no preview: the key writes it and the pane shows the result. The reconnect
+    does not replay the missed event sequence before the flush. The desktop app has no editor, so it
+    has nothing to queue.
+    The permission clause is untouched: that answer is already idempotent by id on its own route.
+  - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
+    the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather
+    than replaying it silently; a permission answer is retried with the same id and applied once.
+- [ ] **P19-4 · PTY coalescing and cancellation** (2d)
+  - Coalesce terminal output into 16–30 ms frames, or keep a fixed tail with a skipped-byte marker,
+    so a verbose build costs bounded memory and a bounded frame rate. Debounce LSP document sync and
+    cancel an in-flight completion or hover when the cursor moves.
+  - **DoD:** a program that writes 100 MB produces a bounded queue and a readable tail; a completion
+    request is cancelled when the cursor moves; typing latency during a flood stays inside the
+    editor's budget.
+  - **Started 2026-12-08:** the daemon-side queue between a remote helper's reader and the screen
+    pump is bounded at 1 MiB, drops whole oldest chunks, and counts every dropped byte
+    (`pty_remote::ScreenQueue`). A chunk bigger than the budget is kept, because dropping the one
+    frame a caller is about to consume saves nothing. `RemotePty` reports what a pane cost and logs
+    it once when the terminal ends. Tests: two in `pty_remote::tests` (the bound holds and every
+    byte is queued or counted; an oversized read survives and a closed queue ends the reader).
+  - **Open:** the 16–30 ms coalescing window, and the helper's own read pace, which is still one
+    notification per 8 KiB read. A pane cannot draw the dropped count yet: `skipped_bytes` is
+    logged, not sent, because a `TerminalNotice` variant is a wire change and belongs with P19-5's
+    attach cursor.
+- [x] **P19-5 · Resumable terminal attach** (3d)
+  - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
+    answers from its screen model, so a reconnect mid-build shows the current screen and the
+    scrollback the program produced while the socket was down, and follows from there.
+  - Blocked on P13-9's screen model, because one program cannot be parsed twice for two answers. If
+    P13-9 slips, this ticket lands after it rather than growing a second parser.
+  - **DoD:** dropping the socket during a build and reattaching shows the correct screen and loses no
+    output; a second viewer reuses the same model; the attach names the sequence it resumed from.
+  - **Result:** the attach takes `?since=`, the last sequence the pane drew. The daemon numbers every
+    chunk of output and keeps the tail of them (1 MiB or 1024 chunks) beside the one screen it already
+    had, so a reconnect is answered with the chunks it missed rather than with the screen. The first
+    notice is `attached { seq, replay_bytes }`, where `seq` is the last sequence the replay accounts
+    for. Each live frame is announced by `frame { seq, cols, rows }` before its bytes. A cursor the
+    history no longer reaches, a resize since the pane left, or no cursor gets the screen, and `seq`
+    is then the newest chunk that screen covers. A `since` that is not a number is `400`. The byte
+    offset the ticket also names collapses into the sequence: one sequence is one chunk, and one chunk
+    is one frame. Tests: `crates/acpilotd/tests/terminal_resume.rs` drives the daemon's frames through
+    `acpilot_widgets`' `AttachRelay` and asserts no gap and no duplicate; one test in `acpilot-client`
+    covers the resume URL, and another the `frame` notice it reads back.
+  - **Open:** no client resumes yet. The page reattaches without a cursor, which the daemon answers
+    with the screen, and the TUI does not reattach at all. The history is per terminal and bounded, so
+    a dozen panes cost a dozen megabytes at worst; no measurement of that is recorded yet (P19-8).
+- [ ] **P19-6 · Chaos suite** (3d)
+  - `kill -STOP`/`CONT` the helper during typing and during a streaming build; `stress-ng` inside WSL;
+    drop an SSH server's connection; restart the daemon. The assertions are the same in each case: no
+    buffer lost, no session closed, the badge names the state, and recovery flushes in order.
+  - This is the acceptance test for the phase. A ticket that cannot be shown under a stalled host is
+    not done, because the failure only appears under load.
+  - **DoD:** four scenarios run in CI where the tool exists and behind a named flag where it does not;
+    each one asserts the state sequence, the absence of data loss and the presence of the recovery
+    path; the WSL run is recorded in a measurement note with numbers.
+- [ ] **P19-7 · The client surfaces** (2d)
+  - One badge and three choices: Retry, Keep editing offline, Inspect logs. The TUI puts it in the
+    status line, the desktop app in its chrome, the browser in the session header, and all three read
+    the same state. A degraded host is never a modal and never a reload.
+  - **Started 2026-12-09:** the TUI badge is in. The window polls `/v1/hosts` on its session tick,
+    keeps the most serious state, and draws `degraded`, `disconnected` or `reconnecting` on the status
+    line beside the connection dot. A `connected` host draws nothing extra, because the dot says it.
+    The badge is a word, never a card, so it cannot take the keyboard from a buffer. `acpilot-client`
+    gained `hosts()`, which is the call the desktop app needs. Test:
+    `ui::tests::the_status_line_names_a_stalled_host_and_says_nothing_about_a_healthy_one`.
+  - **Clients 2026-12-10:** the other two surfaces draw it. The desktop window polls `follow_hosts`
+    every 3 s and draws `degraded`, `disconnected` or `reconnecting` in its header, and the page draws
+    the same word in its topbar. All three read `TransportState::worst`, which is now one function in
+    `acpilot-proto` rather than a ranking per client, so the three cannot disagree about which host is
+    the worst one.
+  - **Open:** `Retry`, `Keep editing offline` and `Inspect logs` have no home: every surface shows the
+    state and has no choice to offer. The page's badge is only as fresh as its load, because it is
+    read with the rest of the page rather than polled.
+  - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
+    no path in any client reloads a workspace because a transport stalled.
+- [ ] **P19-8 · Measurement and docs** (1d)
+  - Record the numbers the thresholds rest on: time to detect a stall, typing latency during one,
+    frames dropped under coalescing, and recovery time to `connected`. The note lives under
+    `site/src/content/docs/developers/measurements/` and the design page cites it.
+  - **Started 2026-12-09:** `measurements/transport.md` holds the numbers from a named machine: a
+    2.5 ms handshake, a 1.6 ms round trip, a stall named at 20.000 s, and a host connected again
+    3.8 ms after it answers. `crates/acpilotd/tests/transport_measure.rs` is the instrument and
+    prints them.
+  - **Open:** the design note's 3 s and 45 s thresholds are not the shipped ones. The note now says
+    so, and cites the measurement, rather than implying the detector measures them. No operator page
+    says what the badge means yet.
+  - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
+    cite it; the operator page says what the badge means and which choice to take.
+
+- **Blocked on:** D30 (framing) for P19-1. P19-2 and P19-3 are blocked on nothing and can land
+  first, which is the order the goal assessment recommends.
+
+---
+
 ## Cross-cutting work (runs alongside phases)
 
 ### Testing
@@ -3599,8 +4025,8 @@ RTX 5060, warm caches): keystroke→paint is met by both `gpui` and `iced` at
 iced 851–896 ms — and the cost is window/device creation, not the view, which is
 ~0 ms per frame. Until that phase has a profile, read 150 ms as a target for how
 the app *starts* (pre-warmed process, restored window), not a number a framework
-reaches from a cold process. Numbers and method: `docs/notes/gui-bench.md`; the
-decision they settle is `docs/adr/0009-gui-framework.md`.
+reaches from a cold process. Numbers and method: `site/src/content/docs/developers/measurements/gui-bench.md`; the
+decision they settle is `site/src/content/docs/developers/decisions/0009-gui-framework.md`.
 
 - [ ] **XT-4** A number for every program's CPU and memory (3d)
   - The table above names an idle daemon's RSS and a session's memory, and nothing in
@@ -3615,7 +4041,7 @@ decision they settle is `docs/adr/0009-gui-framework.md`.
     workspace starts, measured as children of the daemon so one figure covers
     initialization and another covers diagnostics after an edit in a 100k-line file.
     `acpilotd-helper` joins the list when the Windows phase (P9) gives it a build. Every
-    run writes `docs/notes/resources.md` with the machine's state beside the figure,
+    run writes `site/src/content/docs/developers/measurements/resources.md` with the machine's state beside the figure,
     because the design phase's P0-3 learned that a number without the cache state
     measures the OS rather than the program.
   - **Idle is a load, not the absence of one.** Each row names its window and what
@@ -3658,7 +4084,7 @@ decision they settle is `docs/adr/0009-gui-framework.md`.
   - Progress (2026-11-20): the harness exists and two rows are measured. `cargo xtask
     resources [--debug] [--repeats N]` builds the binaries the archives carry, starts one
     against a temporary profile, drives one scripted load, samples the whole process tree
-    every 100 ms with `sysinfo`, and writes `docs/notes/resources.md` with peak RSS, mean
+    every 100 ms with `sysinfo`, and writes `site/src/content/docs/developers/measurements/resources.md` with peak RSS, mean
     and peak CPU as a fraction of one core, and the thread count — beside the OS, kernel,
     CPU, memory and build profile the figures came from, because a number without its
     machine measures the machine. Each row is measured three times and the median is
@@ -3881,49 +4307,54 @@ Web-only deps live in `web/package.json` (`@codemirror/lsp-client` 6.x, `@codemi
 
 The 2026-11-21 answers are recorded per item. The consequences, the order to build them and
 the questions still blocking an ADR are in
-[`docs/notes/decision-refinement-2026-11-21.md`](docs/notes/decision-refinement-2026-11-21.md).
+[`site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md`](site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md).
 D10, D11 and D13 are decided in ADRs; their GitHub items are stale, not open.
 
-- [x] D1 · GUI framework: **gpui 0.2.2** (decided 2026-10-20 — a sibling GUI-builder project will use gpui, so framework knowledge and pins are shared; the text stack and the reference ACP client come for free). The design phase's task P0-3 did not veto it: `iced` 0.14 was measured at the same frame pacing but ~3× slower to first paint (851–896 ms against 277–326 ms), so the fallback stays a fallback (`docs/notes/gui-bench.md`). Recorded 2026-10-24 in `docs/adr/0009-gui-framework.md`, where the pin was made exact and the veto restated as a comparison.
-- [x] D2 · Multi-client concurrency: **presence and follow, with host-authoritative writes and no CRDT** (ADR 0013 identity; design in `docs/notes/presence-follow-2026-11-21.md`).
-  - **Answer (2026-11-21):** presence and follow, not distributed writes. A user can request another's cursor, see their project's files and open tabs, share a tab into a chat, and follow their cursor; the host UI remains the only writer. No CRDT. Design: [`docs/notes/presence-follow-2026-11-21.md`](docs/notes/presence-follow-2026-11-21.md). The first version is same-daemon only; another person's daemon needs the D22 relay and its trust decision.
+- [x] D1 · GUI framework: **gpui 0.2.2** (decided 2026-10-20 — a sibling GUI-builder project will use gpui, so framework knowledge and pins are shared; the text stack and the reference ACP client come for free). The design phase's task P0-3 did not veto it: `iced` 0.14 was measured at the same frame pacing but ~3× slower to first paint (851–896 ms against 277–326 ms), so the fallback stays a fallback (`site/src/content/docs/developers/measurements/gui-bench.md`). Recorded 2026-10-24 in `site/src/content/docs/developers/decisions/0009-gui-framework.md`, where the pin was made exact and the veto restated as a comparison.
+- [x] D2 · Multi-client concurrency: **presence and follow, with host-authoritative writes and no CRDT** (ADR 0013 identity; design in `site/src/content/docs/developers/measurements/presence-follow-2026-11-21.md`).
+  - **Answer (2026-11-21):** presence and follow, not distributed writes. A user can request another's cursor, see their project's files and open tabs, share a tab into a chat, and follow their cursor; the host UI remains the only writer. No CRDT. Design: [`site/src/content/docs/developers/measurements/presence-follow-2026-11-21.md`](site/src/content/docs/developers/measurements/presence-follow-2026-11-21.md). The first version is same-daemon only; another person's daemon needs the D22 relay and its trust decision.
 - [ ] D3 · Web frontend: Svelte 5 + CodeMirror (recommended) vs Leptos/WASM.
   - **Deferred (2026-11-21):** wants a feature-parity discussion, possibly embedding the desktop UI in the page. Keep the shipped Svelte client until that comparison is made; do not start a rewrite.
 - [x] D4 · Local IPC: **HTTP over a unix socket, one protocol everywhere** (decided 2026-10-24, ADR 0004). A second JSON-RPC transport would be a second error model, a second auth story and a second client for no gain. The socket also carries the auth story: a `0700` directory and a `0600` socket make the filesystem the access boundary, which is what lets the documented "loopback needs no token" rule stay true. TCP loopback becomes an explicit `--addr` opt-in and takes a bearer token, because a TCP listener cannot inherit the filesystem's answer about who is allowed to connect. The same ADR settles the lifecycle around it — one daemon per user, spawned on demand by any client under a lock, with a 2 s readiness wait, a version refusal instead of an automatic kill, and idle exit after 30 minutes with no stream, no pending request and no turn in flight.
 - [x] D5 · Daemon auth: **one JWT session credential from a local account or OIDC; the unix socket stays filesystem-authenticated** (decided 2026-11-21, ADR 0013). One daemon per person; a team daemon needs its own ADR.
-  - **Answer (2026-11-21):** both, not either — local user/password returns a JWT, and OIDC returns a JWT. The unix socket stays filesystem-authenticated. **Decided in [ADR 0013](docs/adr/0013-authentication-one-daemon-per-person.md):** the daemon stays one per person; login exists for TCP and the browser, not for the socket; a team daemon needs its own ADR. The first account can only be created locally.
+  - **Answer (2026-11-21):** both, not either — local user/password returns a JWT, and OIDC returns a JWT. The unix socket stays filesystem-authenticated. **Decided in [ADR 0013](site/src/content/docs/developers/decisions/0013-authentication-one-daemon-per-person.md):** the daemon stays one per person; login exists for TCP and the browser, not for the socket; a team daemon needs its own ADR. The first account can only be created locally.
   - **Implementation (2026-11-21):** `users.sqlite` with Argon2id passwords, Ed25519 access JWTs (15 min), rotating refresh tokens (30 days) with family revocation on reuse, a token epoch, `/v1/auth/status|login|refresh|session|logout`, `acpilot auth init|login|passwd|status|link`, and the TCP switch from bootstrap token to JWT. The browser signs in at `/login`; the refresh token is an `HttpOnly`, `SameSite=Strict` cookie and the page keeps only the access token. OIDC authorization-code + PKCE is configured in `<data>/auth.toml`; the ID token is checked against the provider's JWKS, and an identity must be linked locally with `acpilot auth link <provider> <subject>`.
 - [x] D6 · Licence, URL and versioning of the agent manifest schema: **Apache-2.0, `https://rudeboy.dev/acpilot/schema/agents-v1.json`, major version in the filename, frozen once shipped** (decided 2026-10-22). *Licence:* Apache-2.0 rather than the repository's `MIT OR Apache-2.0`, because this artifact's whole job is to be vendored into another editor's tooling or a pack's CI, and the patent grant is the half MIT does not have; a dual offer just invites the weaker half. It is a subset of what the repo already offers, so nothing in-repo changes — `LICENSE-APACHE` is the text, and the statement sits in the schema's `$comment` and on the manifest page, where someone copying the file will see it. *URL:* the docs site already owns that domain and its Pages deployment, and the file lives at `site/public/schema/agents-v1.json`, so publishing the schema is the same commit as publishing the docs — no second service, no redirect chain to rot, and `skamansam.github.io/acpilot/schema/agents-v1.json` still resolves the same bytes. The `$id` **is** that URL, so the document's identity is the address people paste. *Versioning:* the major is in the filename and matches `schema_version`; within v1 the document may only gain optional keys or enum members, anything a `schema_version = 1` loader would read differently ships as `agents-v2.json` with `schema_version = 2`, and v1 is never edited or deleted again. No `latest.json` and no redirect: a moving URL is how an editor's cached copy falls out of step with the loader silently. Enforced rather than promised — the file is generated (`cargo xtask schema`) and a drift test fails when the committed copy differs, while another asserts the `$id`'s file name matches the committed path.
 - [ ] D7 · Whether `acpilot` ships as one binary with subcommands (recommended) or separate `acpilot`/`acpilotd` binaries everywhere.
-  - **Answer (2026-11-21):** one command with subcommands. The spawn path re-executes `acpilot daemon`; packaging lands with P12. Touches ADR 0004 §5 and ADR 0011; an ADR is pending. See `docs/notes/decision-refinement-2026-11-21.md` §D7.
+  - **Answer (2026-11-21):** one command with subcommands. The spawn path re-executes `acpilot daemon`; packaging lands with P12. Touches ADR 0004 §5 and ADR 0011; an ADR is pending. See `site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md` §D7.
 - [ ] D8 · LSP wire types: `gen-lsp-types` 0.11 with the `url` feature (recommended) vs `ls-types` 0.0.6 (3.18 proposals) vs `lsp-types` 0.97 (unmaintained, `fluent-uri`). Isolated behind `acpilot-lsp::wire` either way.
   - **Deferred (2026-11-21):** compare the three at P7-1; the wire boundary keeps the choice reversible.
-- [x] D9 · Position encoding: **advertise `utf-8` + `utf-16`, use the server's answer, default to UTF-16 when it says nothing** (decided 2026-10-21 on the numbers from the design phase's P0-7). UTF-8 saves 10 ns per conversion and is what rust-analyzer picks; always-UTF-16 would be wrong for it, and assuming UTF-8 breaks the two servers that advertise nothing. Index rebuild, not conversion, is the cost that matters. See `docs/notes/lsp-servers.md`.
+- [x] D9 · Position encoding: **advertise `utf-8` + `utf-16`, use the server's answer, default to UTF-16 when it says nothing** (decided 2026-10-21 on the numbers from the design phase's P0-7). UTF-8 saves 10 ns per conversion and is what rust-analyzer picks; always-UTF-16 would be wrong for it, and assuming UTF-8 breaks the two servers that advertise nothing. Index rebuild, not conversion, is the cost that matters. See `site/src/content/docs/developers/measurements/lsp-servers.md`.
 - [x] D10 · Profile isolation: one daemon with N stores (recommended — profiles must run concurrently) vs one daemon per profile (stronger blast-radius, worse UX).
 - [x] D11 · Profile storage: database per profile (recommended) vs single database with a `profile` column.
 - [x] D12 · Language-server installation: detect-only in v0.1 (recommended) vs managed downloads with checksums.
-  - **Answer (2026-11-21):** managed downloads with checksums, per-language configuration, Rust-first defaults, and research across ~30 languages. This reverses the v0.1 non-goal; the security property that survives is "no silent install". **Decided in [ADR 0014](docs/adr/0014-language-server-catalog.md):** v0.2, a signed reviewed catalog, only redistributable entries carry a download URL, and an install is an explicit command that records the pin.
+  - **Answer (2026-11-21):** managed downloads with checksums, per-language configuration, Rust-first defaults, and research across ~30 languages. This reverses the v0.1 non-goal; the security property that survives is "no silent install". **Decided in [ADR 0014](site/src/content/docs/developers/decisions/0014-language-server-catalog.md):** v0.2, a signed reviewed catalog, only redistributable entries carry a download URL, and an install is an explicit command that records the pin.
   - **Implementation (2026-11-21):** `acpilot lsp search|install|list|remove` verifies a detached signature over `index-v1.json`, checks the archive's size and sha256, refuses unsafe archive paths, installs under `<data>/lsp/<id>/<version>/<target>/`, and records the executable digest. `marketplace/lsp/index-v1.json` is generated from `lsp/*.toml` by `cargo xtask lsp-index`, signed by the built-in `acpilot-lsp` key, and served from the docs domain; the first entry is rust-analyzer 2026-11-16 for Linux. The daemon resolves a managed install ahead of `PATH` and refuses one whose executable no longer hashes to `install.json`, which is the P7-12 pin for a managed server.
 - [x] D13 · Profile inheritance: **`extends` layers non-secret settings; security-sensitive files are copied when a profile is created** (decided 2026-11-09, ADR 0012). Inheriting `agents.toml`, `policy.toml` or `lsp.toml` would let a child run with a credential reference or permission rule it never wrote; preferences are safe to layer. `profile new` (P4-9) copies the domain files.
   - **Note (2026-11-21):** the GitHub item (#239) is still open but this is already decided; the comment asking to discuss it at implementation is stale. Close the item rather than reopen the decision.
 - [x] D14 · Model adapter seam: **one `ChatBackend` trait, `LmStudio` native plus `OpenAiCompatible`, new variants only with their adapter** (decided 2026-10-20, ADR 0002). Anthropic/Gemini are not OpenAI-shaped and are explicitly out of v0.1.
 - [x] D15 · Remote driver trust: **ACP bridge with scopes, `answer_permissions` off by default, permission prompts route to a human** (decided 2026-10-20, ADR 0002). TLS termination is the operator's tunnel in v0.1.
 - [ ] D16 · Token counting: bytes/4 heuristic with a documented error band (recommended for v0.1) vs bundling a tokenizer per model family. The lab's `estimated` flag exists so this can change without rewriting the UI.
-  - **Answer (2026-11-21):** start at bytes/4, then calibrate from observed prompt/completion counts per model (local median ratio, sample count and spread shown) as runs accumulate; no shared corpus. See `docs/notes/decision-refinement-2026-11-21.md` §D16.
+  - **Answer (2026-11-21):** start at bytes/4, then calibrate from observed prompt/completion counts per model (local median ratio, sample count and spread shown) as runs accumulate; no shared corpus. See `site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md` §D16.
 - [x] D17 · Extension registry trust: **signed static index, mandatory SHA-256, reviewed pull requests, no auto-update** (decided 2026-10-20, ADR 0003). A private registry is `--index` plus a trusted key.
 - [ ] D18 · Extension code execution: **Tier 2 (wasmtime, ABI 1, declared capabilities) proposed, not v0.1** (ADR 0003). The open question is the capability set and the resource budget, not whether to have one. The studio phase (P14) supplies the first two customers and so the first two answers it owes: `net.http` (host allowlist from the spec being imported, audited with the extension id, time/size caps) for the API workbench, and `compute` (no capability, a CPU and memory budget) for the regex lab.
 - [x] D19 · Platform order: **unix and macOS first, Windows last, and every OS branch under `src/platform/`** (decided 2026-10-21, ConPTY landed 2026-10-22). The Windows half is the one that cannot be developed on the machines the project is written on, so writing it first means writing it blind. `acpilot-host` has the seam: `Host::spawn` is portable (`std::process`) with one implementation; the local PTY is one implementation too, because `portable-pty` already branches (`platform/unix.rs` forkpty, `platform/windows.rs` ConPTY) and the platform files hold what differs *above* that — echo, `\r\n`, the terminal queries a ConPTY program blocks on, and the fact that killing a ConPTY child does not hang up its tree. `crates/acpilot-host/tests/local_host_windows.rs` asserts the property that matters (a ConPTY child sees a console where a piped child sees a redirection) and runs on `windows-latest` in CI. The rule is enforced, not remembered: a boundary test fails if `cfg(windows)`/`cfg(unix)`/`cfg(target_os…)` appears outside `src/platform/` in any crate, and `cargo xtask check` type-checks the crate for the windows-msvc and both apple targets from any host.
-- [x] D20 · Naming: **`probes/` and "probe", not `spikes/` and "spike"** (decided 2026-10-22). "Spike" is Extreme Programming jargon for a time-boxed investigation; it says nothing about measuring, which is what every one of these does, and it implies throwaway code, which `probes/wsl-helper` is not. A probe is one question, answered with numbers in `docs/notes/`, in a standalone crate with its own lockfile; it outlives its question only while something still runs it. The rule for what belongs there is in `CONTRIBUTING.md` §Probes.
+- [x] D20 · Naming: **`probes/` and "probe", not `spikes/` and "spike"** (decided 2026-10-22). "Spike" is Extreme Programming jargon for a time-boxed investigation; it says nothing about measuring, which is what every one of these does, and it implies throwaway code, which `probes/wsl-helper` is not. A probe is one question, answered with numbers in `site/src/content/docs/developers/measurements/`, in a standalone crate with its own lockfile; it outlives its question only while something still runs it. The rule for what belongs there is in `CONTRIBUTING.md` §Probes.
 - [ ] D21 · Chat storage: a separate `chat.sqlite` per profile (recommended) vs. chat tables in the profile database. Message retention and write volume differ from session history, and a corrupt session store must not take the chat with it.
   - **Answer (2026-11-21):** possibly one database per chat group per profile, because a group may run for years. It may be overkill, and the unit depends on D22's relay and trust model. Not settled.
 - [ ] D22 · Chat server: self-hosted process + SQLite (recommended) vs. a hosted service. The self-hosted form keeps the trust story identical to the daemon's; a hosted form needs an operator, a retention policy, and a statement of who can read the database.
-  - **Design (2026-11-21):** [`docs/notes/chat-relay-2026-11-21.md`](docs/notes/chat-relay-2026-11-21.md) recommends a self-hosted, server-trusted relay in v1 with signed device-key membership and per-group SQLite; E2EE is an envelope mode, not a rewrite. `crates/acpilot-relay` now implements group creation, signed invites and joins, roster/leave revocation, and ephemeral presence; messages, federation and a client UI are still to build.
-  - **Answer (2026-11-21):** a self-hosted group relay keyed by a group UUID, with an invitible connection blob, transitive membership, propagation between servers and failover. Server-trusted versus end-to-end encrypted is unresolved, and that answer decides storage, search and retention. Do not start P13-2 before a design note. See `docs/notes/decision-refinement-2026-11-21.md` §D21-D22.
+  - **Design (2026-11-21):** [`site/src/content/docs/developers/measurements/chat-relay-2026-11-21.md`](site/src/content/docs/developers/measurements/chat-relay-2026-11-21.md) recommends a self-hosted, server-trusted relay in v1 with signed device-key membership and per-group SQLite; E2EE is an envelope mode, not a rewrite. `crates/acpilot-relay` now implements group creation, signed invites and joins, roster/leave revocation, and ephemeral presence; messages, federation and a client UI are still to build.
+  - **Answer (2026-11-21):** a self-hosted group relay keyed by a group UUID, with an invitible connection blob, transitive membership, propagation between servers and failover. Server-trusted versus end-to-end encrypted is unresolved, and that answer decides storage, search and retention. Do not start P13-2 before a design note. See `site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md` §D21-D22.
 - [x] D23 · Config format: **TOML for the files a person maintains, JSON only on the wire** (decided 2026-10-22). `[[agents]]` renders one agent as one block, so adding one is a clean hunk in review; the same data in JSON is an array element that puts a comma on the previous agent's last line in every diff of the file whose whole purpose is "add a line, never a rebuild". TOML has no `null`, so "absent means the default" has one spelling — the idiom `idle_timeout_ms` depends on, and the reason `config.toml` and the API are deliberately not interchangeable: compaction patches need absent-vs-cleared. Comments stay in the file the user owns, so the reason `submit_delay_ms` exists is a comment rather than a `description` field the parser has to carry; and a tool that edits these files must use `toml_edit` so the human's comments and ordering survive a rewrite, which a JSON writer would discard. `toml` also reports spans, so "unknown key" can name a line, which the config page already promises. JSONC was the real contender — it is what IDE settings use, and it has comments — but it has no readable array-of-tables, the `toml`/`serde_json` path we already have does not parse it, and its comments are a patch for a format that cannot express them rather than a structure we need. Depth is the one cost: `[a.b.c]` is about as deep as a file should go before the shape is asking for its own file. Publishing a JSON Schema for the TOML does not move the format — TOML self-identifies with a quoted `"$schema"` key or a `#:schema` line, both of which Taplo and Even Better TOML read — so D6 is the decision that governs how that artifact is licensed.
 - [x] D24 · `extension.toml` format: **stays TOML** (decided 2026-10-22), by D23's rule but on its own facts. It is a human-maintained file in the extension author's repository, reviewed by a human in a pull request against `marketplace/index.toml`, and written once. Its one JSON-shaped corner is `[[contributes]]`, which TOML renders as repeated inline tables where JSON would have an array of objects — the readability argument that decided D23 inverted — but a pack contributes one to five things, edited rarely, so the per-diff cost is small. Against flipping: a second syntax in the loader, a second error style in `ext add`, a second published schema, and a manifest page that has to agree with both. The rule to keep: if the manifest starts carrying *generated* fields — the signed index's per-version checksums (P4.6-4) are the likely ones — do not convert it and do not let a tool reformat it. Split the artifact instead: `extension.toml` hand-written, the generated store record (versions, checksums, signature) JSON. That is D23's "JSON for the wire and for generated state" applied to the store rather than to the manifest.
 - [x] D25 · The extension manifest's published schema: **`https://rudeboy.dev/acpilot/schema/extension-v1.json`, Apache-2.0, frozen once shipped, generated by the same command as the agent schema** (decided 2026-10-22). D6's argument applies unchanged — the artifact exists to be vendored into an extension author's editor and CI, the docs site already serves that directory, and `$id` is the address people paste — so this records only what differs. It is generated from `Manifest` by `schemars` and rewritten by `cargo xtask schema` alongside `agents-v1.json`: one command, one commit, no way to publish one document and forget the other, with a drift test in each crate regenerating its own file. `ExtensionKind` is published from `acpilot-proto`, where the loader's enum lives, rather than restated as a list beside the generator. What JSON Schema cannot say stays the loader's alone and is named in the document: two contributions with the same kind and path, and the `.`/`..` half of the path rule. This does not reopen D24 — the file stays TOML, and the schema describes it to an editor rather than replacing it.
 - [ ] D26 · Extension capabilities as agent tools: **every studio extension action is a brokered tool named `<extension>.<action>`, with its target in the permission subject and one audit row per call** (recommended, studio task P14-5) vs each panel owning a private surface and an agent asking a human to click. The second is cheaper this week and makes the studio unusable from a prompt; the first is why the extensions exist at all. Open only because the tool description format and the subject shape are the studio phase's P14-5 to settle.
-  - **Answer (2026-11-21):** extension actions as brokered tools, but a low-context model cannot hold every schema. Candidate: always expose `tools.search` plus `tools.call`, with top-N schema injection when the window allows. Design at P14-5. See `docs/notes/decision-refinement-2026-11-21.md` §D26.
+  - **Answer (2026-11-21):** extension actions as brokered tools, but a low-context model cannot hold every schema. Candidate: always expose `tools.search` plus `tools.call`, with top-N schema injection when the window allows. Design at P14-5. See `site/src/content/docs/developers/measurements/decision-refinement-2026-11-21.md` §D26.
+- [ ] D27 · Project credential scope: **the OS keyring under a namespace derived from a project key** (recommended, P18-2) vs a secrets file under the data root. The keyring is already the product's answer for an agent's credential and the OS protects it at rest. A file is easier to inspect, back up and diff, and it is a plaintext secret in a directory that every backup tool copies. The open part is the project key: the normalised origin URL when there is one, else the canonical root, with a parent-folder group key and the nearest group winning. Open because a fork, a worktree and a bare mirror make "the same project" arguable, and `acpilot config explain` has to answer it before a login is stored.
+  - **Recommendation:** keyring, with the project key recorded in `<data>/index.sqlite` so it is a lookup and not a client-side hash. Revisit only with a backup story for the file form.
+- [ ] D28 · Sharing an agent: **a signed bundle that travels as a file** (recommended for v1, P18-6) vs a live handoff over the relay vs a curated index. The bundle needs no server and no new trust boundary, and it reuses the agent pin that already decides whether a program may start. A live handoff already has a home: the ACP bridge with scopes, which is one session and ends when the pairing does. A curated index is the extension registry's problem, with its signing and review cost. Open because the bundle's signature authority is undecided: a person's device key, reusing the relay's, or a separate signing key.
+- [ ] D29 · A late terminal viewer: **the daemon keeps the screen** (recommended, P13-9 and P19-5) vs the client keeps it. A client-side screen means a viewer who joins mid-build restarts the program or reads a byte stream from the middle of an escape sequence, and a reconnect cannot resume. A daemon-side `vt100` screen is one model per attached terminal, bounded by the scrollback the route already keeps, and it is the only thing that can answer "what is on screen now". Open because it makes the daemon parse every terminal, including an agent's, and that cost belongs in a measurement before the ticket lands.
+- [ ] D30 · The helper's wire: **length-prefixed frames with three lanes** (recommended, P19-1) vs JSON lines with client-side priority queues. Lanes are the only way to prove the transport is alive while bulk traffic saturates it, and that proof is the whole point of issue #405. The cost is a protocol break between the daemon and a helper already uploaded to a host. Open because the fallback needs an owner: a host that cannot be re-uploaded keeps the lines protocol until it can, and someone has to decide how long that is supported.
 
 ## Definition of done for v0.1.0
 

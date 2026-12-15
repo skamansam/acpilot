@@ -1,6 +1,6 @@
 //! SSH hosts: one connection per host, one channel per exec or terminal.
 //!
-//! Every shape below comes from a measurement in `docs/notes/ssh-agent.md`, not
+//! Every shape below comes from a measurement in `site/src/content/docs/developers/measurements/ssh-agent.md`, not
 //! from how SSH is usually described:
 //!
 //! * **The exec channel is a byte stream, not a message channel.** 103 JSON lines

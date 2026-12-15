@@ -33,7 +33,7 @@ pub const BYTES_PER_TOKEN: usize = 4;
 ///
 /// This is a bound to plan against, not a measurement: four bytes per token is
 /// close for prose and wrong for code, CJK text and long paths. A budget that
-/// fills the window exactly is therefore not a budget. `docs/notes/` gets the real
+/// fills the window exactly is therefore not a budget. `site/src/content/docs/developers/measurements/` gets the real
 /// error once P4.5-6 records what servers report beside what was estimated.
 pub const ESTIMATE_BAND: f32 = 0.25;
 

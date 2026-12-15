@@ -110,6 +110,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     if app.source.is_some() {
         draw_source_control(frame, app, body);
     }
+    if app.held.is_some() {
+        draw_held(frame, app, body);
+    }
     if app.permission_card
         && let Some(request) = app.permissions.get(app.permission_at)
     {
@@ -1608,6 +1611,8 @@ fn pane_origin(terminal: &acpilot_proto::terminal::TerminalSummary) -> Option<St
 /// what did it say — and the address is last because it is the thing that is almost
 /// always the same.
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+    use acpilot_proto::host::TransportState;
+
     let dim = Style::default().fg(app.theme.text_muted());
     let narrow = area.width < 100;
     let mut spans = vec![Span::styled(
@@ -1618,6 +1623,20 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             app.theme.danger()
         }),
     )];
+    // The daemon's own reading of its hosts, when it is not the ordinary one. Never
+    // a modal and never a reload. A stalled host is a word on the line a person
+    // already reads, and the buffer they are typing in stays where it is (P19-7).
+    if let Some(state) = app.transport {
+        let badge = match state {
+            TransportState::Connected => None,
+            TransportState::Degraded => Some(("degraded ", app.theme.warning())),
+            TransportState::Disconnected => Some(("disconnected ", app.theme.danger())),
+            TransportState::Reconciling => Some(("reconnecting ", app.theme.accent_high())),
+        };
+        if let Some((word, colour)) = badge {
+            spans.push(Span::styled(word, Style::default().fg(colour)));
+        }
+    }
     if !app.profile.is_empty() {
         spans.push(Span::styled(
             format!("{} ", app.profile),
@@ -2244,7 +2263,7 @@ fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
     frame.render_widget(Paragraph::new(lines).block(block), card);
 }
 
-/// The first launch's next steps, shown once when the profile declares no agent.
+/// The first run's next steps, shown once when the profile declares no agent.
 ///
 /// A card rather than a modal: the editor behind it is already usable, the next
 /// key dismisses it, and the two commands it names are the two real ways forward.
@@ -2307,7 +2326,7 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
     }
     // No insert-mode list here: `?` is a character in insert mode, so the panel
     // cannot open while those keys are the pane's. The way in is on the normal-mode
-    // list and the insert keys are in `docs/notes/tui-shell.md`, which is the one
+    // list and the insert keys are in `site/src/content/docs/developers/measurements/tui-shell.md`, which is the one
     // place a person reading the settings can find them.
     let context = match app.focus {
         Focus::Files => Some(Context::Files),
@@ -2533,7 +2552,7 @@ fn permission_hint(request: &PermissionRequest, at: usize, total: usize) -> Stri
 /// writes — moving a path across the index, restoring the working tree, then
 /// committing — are decisions that should not be one keystroke away from a pane that
 /// edits text. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that `y`
-/// confirms, and the composer still confirms the commit.
+/// accepts, and the composer still accepts the commit.
 fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
     let Some(source) = &app.source else {
         return;
@@ -2729,6 +2748,73 @@ fn diff_line(text: &str, theme: &Theme) -> Line<'static> {
         _ => theme.text_muted(),
     };
     Line::from(Span::styled(text.to_owned(), Style::default().fg(colour)))
+}
+
+/// The held-buffer card: the disk's text against the copy the daemon keeps.
+///
+/// A unified diff, because the choice is between two documents and a path name is
+/// not one of them. `-` is the file as it is now, `+` is the buffer this window
+/// typed, and the footer names the three answers.
+fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(held) = &app.held else {
+        return;
+    };
+    // Tall enough for the diff and no taller. A card with twenty empty rows reads as
+    // a panel, and this is a question with an answer of a known length.
+    let wanted = u16::try_from(held.rows.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(4);
+    let needed = (u32::from(wanted) * 100).div_ceil(u32::from(area.height.max(1)));
+    let percent = u16::try_from(needed.clamp(20, 70)).unwrap_or(70);
+    let card = middle(area, 110, percent);
+    if card.width < 40 || card.height < 6 {
+        return;
+    }
+    frame.render_widget(Clear, card);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(format!(
+            " Held buffer · {} · - the file now, + this window's text ",
+            held.path
+        ))
+        .border_style(Style::default().fg(app.theme.warning()));
+    let inner = block.inner(card);
+    frame.render_widget(block, card);
+    let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    let height = usize::from(body.height);
+    let rows: Vec<Line<'static>> = held
+        .rows
+        .iter()
+        .skip(held.scroll)
+        .take(height)
+        .map(|row| {
+            // One column in from the border, like the rest of the card's text. A `-`
+            // flush against the frame reads as part of the frame.
+            let mut line = diff_line(row, &app.theme);
+            line.spans.insert(0, Span::raw(" "));
+            line
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(rows), body);
+    let position = if held.rows.len() > height {
+        format!("{}/{} · ", held.scroll + 1, held.rows.len())
+    } else {
+        String::new()
+    };
+    // The footer names `m` only when the daemon could combine the two sides. A key
+    // that cannot do anything is worse than a key the footer never mentions.
+    let merge = if held.merged.is_some() {
+        "m merges both · "
+    } else {
+        ""
+    };
+    frame.render_widget(
+        Paragraph::new(format!(
+            " {position}Enter keeps this buffer · {merge}t takes the file · d discards · Esc later "
+        ))
+        .style(Style::default().fg(app.theme.text_muted())),
+        footer,
+    );
 }
 
 /// The commit composer, over the pane it will commit from.
@@ -4447,6 +4533,36 @@ mod tests {
     }
 
     #[test]
+    fn the_status_line_names_a_stalled_host_and_says_nothing_about_a_healthy_one() {
+        use acpilot_proto::host::TransportState;
+
+        let mut app = app_with_session();
+        app.transport = Some(TransportState::Connected);
+        let text = render(&mut app);
+        assert!(
+            !text.contains("degraded") && !text.contains("disconnected"),
+            "a healthy transport is the dot, not a word: {text}"
+        );
+
+        app.transport = Some(TransportState::Degraded);
+        let text = render(&mut app);
+        assert!(text.contains("degraded"), "{text}");
+
+        app.transport = Some(TransportState::Disconnected);
+        let text = render(&mut app);
+        assert!(text.contains("disconnected"), "{text}");
+
+        // The badge is a word on the status line, not a card. A stalled host never
+        // takes the keyboard away from the buffer somebody is typing in.
+        app.transport = Some(TransportState::Degraded);
+        let text = render(&mut app);
+        assert!(
+            !text.contains("Retry") && !text.contains("Keep editing offline"),
+            "the TUI shows the state and keeps the keys: {text}"
+        );
+    }
+
+    #[test]
     fn the_stats_bar_draws_a_track_and_a_figure_per_integration() {
         let mut app = App::demo(&acpilot_demo::demo());
         let text = render_at(&mut app, 200, 34);
@@ -4849,5 +4965,38 @@ mod tests {
         let text = render(&mut app);
         assert!(!text.contains("line 0\n"), "{text}");
         assert!(text.contains("line 199"), "{text}");
+    }
+
+    #[test]
+    fn the_held_card_offers_a_merge_only_when_there_is_one() {
+        let conflict = |merged: Option<&str>| crate::backend::Update::HeldConflict {
+            path: "notes.md".to_owned(),
+            disk: "one\ntwo\n".to_owned(),
+            queued: "one\nTWO\n".to_owned(),
+            etag: "\"v1\"".to_owned(),
+            merged: merged.map(str::to_owned),
+        };
+
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(conflict(Some("one\nTWO\nthree\n")));
+        let drawn = render(&mut app);
+        assert!(
+            drawn.contains("m merges both"),
+            "the key is offered: {drawn}"
+        );
+        // The diff is drawn a column in from the frame: a `-` flush against the border
+        // reads as part of the border.
+        assert!(drawn.contains("│ -two"), "{drawn}");
+
+        // Without a merge the key is not mentioned: a key that cannot do anything is
+        // worse than a key nobody offered.
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(conflict(None));
+        let drawn = render(&mut app);
+        assert!(!drawn.contains("m merges both"), "{drawn}");
+        assert!(
+            drawn.contains("Enter keeps this buffer · t takes the file"),
+            "{drawn}"
+        );
     }
 }

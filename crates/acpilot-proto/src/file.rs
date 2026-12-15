@@ -362,3 +362,151 @@ pub struct FileWriteRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub if_match: Option<String>,
 }
+
+/// Request body for `POST /v1/files/outbox`.
+///
+/// A save the daemon holds instead of failing. A client that cannot reach its
+/// daemon has nowhere to put a buffer it cannot write. A dropped buffer on a
+/// transport failure is the one loss this API exists to prevent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxEditRequest {
+    /// Workspace id, when the client names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// Workspace-relative path the buffer belongs to.
+    pub path: String,
+    /// The buffer's text, as the editor holds it.
+    pub text: String,
+    /// An id the client chooses for this buffer, and repeats for every save of it.
+    ///
+    /// A path names a file, not an editor. Two windows that open one file hold two
+    /// buffers, and each of them is a text nobody else has. This is what keeps the
+    /// second window's save from replacing the first window's. Absent means the
+    /// caller keeps one buffer for the file, which is all an older client can say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<String>,
+    /// The `etag` the client read the buffer at, absent for a file that does not
+    /// exist yet.
+    ///
+    /// The flush compares the file against this token. An edit made after somebody
+    /// else's save becomes a diff rather than an overwrite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_etag: Option<String>,
+    /// The text the client read at `base_etag`.
+    ///
+    /// A merge needs the version both sides started from, and the client is the only
+    /// party that can name it. The daemon stores it and answers a conflict with the
+    /// combined text when the two sides touched different lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_text: Option<String>,
+}
+
+/// Where a queued buffer stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboxState {
+    /// Waiting to be written. A flush attempts it.
+    Queued,
+    /// The file changed since the client read the buffer. A person decides, and a
+    /// flush does not touch it.
+    Conflict,
+    /// Left by a daemon that stopped before it could write. The edit is still here.
+    /// Nothing reached the file yet.
+    Unsent,
+}
+
+/// One buffer the daemon is holding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxEntry {
+    /// Workspace-relative path.
+    pub path: String,
+    /// The buffer id the client queued this text under, when it named one.
+    ///
+    /// Two entries with the same path and different buffers are two windows of one
+    /// file. A client reads this to find its own buffer among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<String>,
+    /// The `etag` the client read the buffer at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_etag: Option<String>,
+    /// The queued text. A later save of the same buffer replaces it. This is the
+    /// newest state of the file, not a replay of every keystroke's save.
+    pub text: String,
+    /// How many times the client queued the buffer. A second window reads it to
+    /// tell a queued edit that is still arriving from one that stopped.
+    pub revision: u64,
+    /// How many saves the entry took. One is a save made while stalled. More is a
+    /// buffer that kept changing.
+    pub edits: u32,
+    /// Where the entry stands.
+    pub state: OutboxState,
+}
+
+/// The answer to `GET /v1/files/outbox`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxSummary {
+    /// Every buffer this daemon holds, oldest first.
+    pub entries: Vec<OutboxEntry>,
+}
+
+/// The query string of `GET` and `DELETE /v1/files/outbox`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxQuery {
+    /// Workspace id. Absent is the one this daemon serves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// One path, when the caller means one buffer rather than the whole queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// Request body for `POST /v1/files/outbox/flush`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxFlushRequest {
+    /// Workspace id. Absent is the one this daemon serves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// One path, when the caller flushes one buffer rather than the queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// One queued buffer whose file moved while it was waiting.
+///
+/// It carries both texts because the client draws a diff, and a diff needs the two
+/// sides. The daemon has already decided not to write: the disk is the winner until
+/// a person says otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxConflict {
+    /// Workspace-relative path.
+    pub path: String,
+    /// The `etag` the client read the buffer at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_etag: Option<String>,
+    /// The file's current `etag`, which a merged buffer is re-queued against.
+    pub etag: String,
+    /// What is on disk now.
+    pub text: String,
+    /// What the buffer holds, and what the flush did not write.
+    pub queued: String,
+    /// Both sides' changes, when they touched different lines.
+    ///
+    /// Absent when both sides changed the same line. A program that picked one would
+    /// be inventing an intent, so a person reads the diff and writes one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<String>,
+}
+
+/// The answer to `POST /v1/files/outbox/flush`.
+///
+/// An entry left in `remaining` was not written: it is a conflict, or the transport
+/// failed and the next flush is the retry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OutboxFlush {
+    /// The files written, as the write route answers them.
+    pub written: Vec<FileContent>,
+    /// The buffers whose file changed while they waited.
+    pub conflicts: Vec<OutboxConflict>,
+    /// Every buffer still held after this call.
+    pub remaining: Vec<OutboxEntry>,
+}

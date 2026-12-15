@@ -7,7 +7,7 @@
 //! (`\\.\pipe\acpilot-gui-<user>`) is the obvious implementation. It needs a
 //! second thread reading `ConnectNamedPipe` in a loop and a message shape, which
 //! is more than this slice is for — the device path it would cut is the same
-//! 320–411 ms recorded in `docs/notes/gui-bench.md`, so it is worth doing, not
+//! 320–411 ms recorded in `site/src/content/docs/developers/measurements/gui-bench.md`, so it is worth doing, not
 //! worth guessing at.
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};

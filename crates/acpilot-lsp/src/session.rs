@@ -9,7 +9,7 @@
 //! # Why the encoding is recorded rather than assumed
 //!
 //! LSP defaults to UTF-16 columns and the editor's buffer is UTF-8 bytes. Two of the
-//! three servers measured in `docs/notes/lsp-servers.md` say nothing and mean UTF-16;
+//! three servers measured in `site/src/content/docs/developers/measurements/lsp-servers.md` say nothing and mean UTF-16;
 //! `rust-analyzer` picks UTF-8 when offered. So the session advertises both, records
 //! what came back, and reports every location in that encoding — the caller converts,
 //! because only the caller has the text.

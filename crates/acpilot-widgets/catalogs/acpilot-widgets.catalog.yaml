@@ -1,0 +1,275 @@
+# yaml-language-server: $schema=https://gpui-forge.rudeboy.dev/schema/catalog-1.0.json
+#
+# The catalog for `use: acpilot: acpilot-widgets`.
+# A Forge document names these elements.
+# A host registers the library that renders them.
+# The props are the ones `acpilot-widgets` folds.
+# The events are the ones its host may dispatch.
+# A document cannot invent a second spelling of "which row the person clicked".
+catalog: "1.0"
+library: acpilot-widgets
+name: Acpilot Widgets
+version: 0.1.0
+license: MIT OR Apache-2.0
+bases:
+  gpui-kit: "^0.8"
+
+elements:
+  Transcript:
+    summary: "One ACP turn as rows: a growing paragraph per turn, a tool call updated in place by its patches, a plan as its entries, and a folded thought."
+    children: none
+    props:
+      rows:
+        type: list<string>
+        bindable: true
+        summary: "The row keys this host folded, in draw order. The host reads each row's kind and text from its transcript state by key."
+      follow:
+        type: bool
+        default: true
+        summary: "Keep the last row in view while the stream grows."
+      open:
+        type: string
+        summary: "The key of the row whose body is shown. Empty means every row is folded."
+    events:
+      select:
+        payload: row_key
+        summary: "A row was clicked or the keyboard moved to it."
+      fold:
+        payload: row_key
+        summary: "The row was opened or closed."
+      copy:
+        payload: text
+        summary: "Copy the row's text, or the whole transcript when the payload is empty."
+
+  Terminal:
+    summary: "A PTY pane painted through Forge's terminal element. Bytes arrive from the acpilot relay, not from a prop."
+    children: none
+    props:
+      cols:
+        type: number
+        summary: "The grid's width in cells, from the host's last layout."
+      rows:
+        type: number
+        summary: "The grid's height in cells, from the host's last layout."
+      follow:
+        type: bool
+        default: true
+        summary: "Keep the live screen pinned to the bottom while the program writes."
+    events:
+      resize:
+        payload: "cols,rows"
+        summary: "The pane changed shape. The relay sends this as the terminal's resize control."
+      detach:
+        summary: "Leave the stream open and stop drawing it. The process keeps running."
+
+  Profiles:
+    summary: "The profile sidebar: one row per profile a window can open on, with the current row drawn in the accent colour."
+    children: none
+    props:
+      items:
+        type: list<map>
+        bindable: true
+        summary: "One `{name, detail}` map per profile, in draw order. `name` is the row title and `detail` the line under it."
+      selected:
+        type: number
+        default: 0
+        summary: "The row drawn as the current profile."
+    events:
+      select:
+        payload: index
+        summary: "A profile row was clicked or the keyboard moved to it. The payload is its row in `items`."
+
+  Palette:
+    summary: "The command palette: the query typed so far, and the commands it matches, best first."
+    children: none
+    props:
+      query:
+        type: string
+        bindable: true
+        summary: "The text typed so far. Empty draws `placeholder`."
+      placeholder:
+        type: string
+        default: "Type to filter commands"
+        summary: "The line drawn while the query is empty."
+      items:
+        type: list<map>
+        bindable: true
+        summary: "One `{label, detail, command}` map per match, best first. `detail` is the line under the label."
+      selected:
+        type: number
+        default: 0
+        summary: "The row that Enter runs."
+      empty:
+        type: string
+        default: "No command matches that."
+        summary: "The sentence drawn when a query matches nothing."
+    events:
+      choose:
+        payload: command
+        summary: "Run the command the payload names, not the row's position. A filter that reorders rows cannot run the wrong one."
+      dismiss:
+        summary: "Close the palette and leave the window as it was."
+
+  Source:
+    summary: "The source-control pane: the changed paths, the diff of the chosen path, and the staged index."
+    children: none
+    props:
+      branch:
+        type: string
+        summary: "The branch the heading names. Empty draws a detached head."
+      paths:
+        type: list<map>
+        bindable: true
+        summary: "One `{path, status}` map per changed path, in the index's order. `status` is the change in a word."
+      lines:
+        type: list<map>
+        bindable: true
+        summary: "One `{text, heading, hunk}` map per diff line on screen. `heading` is a section title, `hunk` the header a stage acts on."
+      selected:
+        type: number
+        default: 0
+        summary: "The changed path the diff belongs to."
+      staged:
+        type: number
+        default: 0
+        summary: "How many paths the index already holds."
+      loading:
+        type: bool
+        default: false
+        summary: "Draw the waiting line instead of a diff."
+      error:
+        type: string
+        summary: "Why the index could not be read. Empty draws no error line."
+    events:
+      select:
+        payload: index
+        summary: "A changed path was clicked."
+      refresh:
+        summary: "Read the index again."
+      stage:
+        summary: "Stage the selected path."
+      unstage:
+        summary: "Unstage the selected path."
+      stage_hunk:
+        summary: "Stage the chosen hunk."
+      discard:
+        payload: path
+        summary: "Offer to discard the working-tree changes of a path. Nothing is written until `confirm`."
+      checkout:
+        payload: path
+        summary: "Offer to reset a path to `HEAD`, index and working tree. Nothing is written until `confirm`."
+      confirm:
+        summary: "Run the armed write."
+      cancel:
+        summary: "Drop the armed write and change nothing."
+
+  Stats:
+    summary: "The bar under the panes: one segment per integration, with its glyph, its name and what it costs."
+    children: none
+    props:
+      items:
+        type: list<map>
+        bindable: true
+        summary: "One segment per integration, in the bar's order: `{id, marker, label, stale, quiet, sources, context, credits}`. A track is `{fill, text, source}`."
+      show_sources:
+        type: bool
+        default: false
+        summary: "Draw each figure's provenance instead of its numbers."
+      empty:
+        type: string
+        default: "stats · no integrations"
+        summary: "The sentence drawn when no integration reported."
+
+  Header:
+    summary: "The window's top strip: what this window is, and the daemon's transport in one word."
+    children: none
+    props:
+      title:
+        type: string
+        summary: "The window's name, which also names the theme it draws."
+      transport:
+        type: enum
+        values: [connected, degraded, disconnected, reconnecting]
+        default: connected
+        summary: "The worst host's transport, as one word. A connected window draws no badge."
+
+  Footer:
+    summary: "The bottom strip: the profile the window opened on, and the keys that do something here."
+    children: none
+    props:
+      profile:
+        type: string
+        summary: "The profile's path. Empty says that the launch passed no profile."
+      detail:
+        type: string
+        summary: "The line beside the path: the profile's rules and its agents file."
+      hints:
+        type: string
+        summary: "The key hints, one phrase each."
+
+  About:
+    summary: "The About panel: the four facts a bug report asks for, and the button that closes it."
+    children: none
+    props:
+      items:
+        type: list<map>
+        bindable: true
+        summary: "One `{label, value}` map per fact, in the panel's order."
+      title:
+        type: string
+        default: "Acpilot"
+      tagline:
+        type: string
+        default: "A code editor that flies your agents. You keep the controls."
+      close:
+        type: string
+        default: "Close (escape)"
+        summary: "The label on the button that closes the panel."
+    events:
+      close:
+        summary: "The panel was dismissed."
+
+  Composer:
+    summary: "The commit message, the session that drafts it, and the step that turns the text into a write."
+    children: none
+    props:
+      text:
+        type: string
+        bindable: true
+        summary: "The message being written. Empty draws `placeholder`."
+      placeholder:
+        type: string
+        default: "Type the message, or ctrl-g to draft one"
+      session:
+        type: string
+        summary: "The session that writes the draft: its agent and its title. Empty says no session is open."
+      state:
+        type: enum
+        values: [edit, drafting, committing, confirm]
+        default: edit
+        summary: "What the composer is doing. `confirm` is the step that waits for a yes."
+      staged:
+        type: number
+        default: 0
+        summary: "How many paths the next commit would hold."
+      note:
+        type: string
+        summary: "The line under the field: an error, or the sentence for the current state."
+      hint:
+        type: string
+        summary: "The keys this panel answers to."
+    events:
+      draft:
+        summary: "Ask the chosen session for a draft from the staged diff."
+      review:
+        summary: "Turn the text into a commit and show the confirmation."
+      confirm:
+        summary: "Write the commit the review named."
+      cancel:
+        summary: "Drop the pending commit and keep the text."
+      next_session:
+        summary: "Choose the next session as the drafting one."
+      previous_session:
+        summary: "Choose the previous session as the drafting one."
+      close:
+        summary: "Close the composer and keep the source pane behind it."

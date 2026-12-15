@@ -36,9 +36,11 @@ and embeds the bytes. The first connection to a host writes them to
 one `sh -s` reading a base64 payload on stdin. There is no `scp`, no package
 manager, and no question about which version is on the host. The handshake
 refuses a helper whose protocol number is not the daemon's, and the daemon put
-the file there, so it knows. A host that already has a helper on its `PATH` still
-works. Every test and developer build is that case. A host that refuses the write
-falls back to it.
+the file there, so it knows. The daemon also hashes the file on the host and
+compares the answer with the bytes it sent. A different digest stops the
+connection, and the replaced helper never starts. A host that already has a helper
+on its `PATH` still works. Every test and developer build is that case. A host that
+refuses the write falls back to it.
 
 ```mermaid
 flowchart LR

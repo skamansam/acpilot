@@ -620,10 +620,15 @@ def _long_sentence_findings(pieces, filename):
         index = bisect.bisect_right(offsets, start) - 1
         offset = offsets[index]
         lineno, source_column, _ = pieces[index]
+        # The sentence starts on one line and may end on another. A caller that
+        # filters by change needs every line the sentence occupies, not only the
+        # one the finding points at.
+        last = bisect.bisect_right(offsets, max(start, end - 1)) - 1
         findings.append({"file": filename, "line": lineno,
                          "col": source_column + start - offset + 1,
                          "rule": "long-sentence", "level": "advisory-free",
                          "match": f"{n} words",
+                         "span": [lineno, pieces[max(index, last)][0]],
                          "message": f"Sentence has {n} words (cap {MAX_WORDS}). Split it."})
     return findings
 
@@ -1079,6 +1084,7 @@ def _dangling_conjunction_findings(text, filename):
                 "col": finding_col,
                 "rule": "dangling-conjunction",
                 "level": "advisory-free",
+                "span": [index + 1, (index if end_line_index is None else end_line_index) + 1],
                 "match": end_line,
                 "message": "List item ends with a coordinating conjunction. Complete the item or join it with the next item.",
             })
@@ -1446,9 +1452,13 @@ def lint(text, filename="<stdin>"):
             for (lineno, col, match), base in present[1:]:
                 findings.append({"file": filename, "line": lineno, "col": col,
                                  "rule": "synonym-rotation", "level": "advisory-free",
+                                 "span": [present[0][0][0], lineno],
                                  "match": match,
                                  "message": f"'{base}' and '{first_base}' name the same action. Pick one and use it every time."})
     findings.extend(_dangling_conjunction_findings(text, filename))
+    for finding in findings:
+        # Every rule other than the three above is about one line.
+        finding.setdefault("span", [finding["line"], finding["line"]])
     findings.sort(key=lambda f: (f["line"], f["col"]))
     return findings, words_total
 

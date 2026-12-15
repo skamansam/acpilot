@@ -17,7 +17,8 @@ it step by step. Run its Preamble command first. Load nothing else up front.
 This file's own sections still apply: the routing block is about which workflow
 to run, not about which documents describe this codebase.
 
-**Git work follows `docs/git-howto.md`.** It is the authority on branch names, PR
+**Git work follows `site/src/content/docs/developers/workflow/branches-and-prs.md`.** It
+is the authority on branch names, PR
 titles and bodies, commit messages and the stack merge order. Re-read it whenever the
 repository state looks wrong.
 
@@ -40,8 +41,9 @@ repository state looks wrong.
 - Format: `cargo fmt --all -- --check`
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
 - Docs facts: `python3 scripts/docs-facts.py` — each page's phase pill against
-  `TODO.md`, and the API page's route lists against the daemon's router.
-  `cargo xtask check` runs it.
+  `TODO.md`, the API page's route lists, and every other `/v1` route a page
+  names against the daemon's router. `cargo xtask check` and the commit hook
+  run it.
 - Test: `cargo nextest run --workspace` (fall back to `cargo test --workspace`)
 - Run the gate at workspace level. `-p <crate>` alone can pass where the workspace fails.
   `cargo nextest` does not run doctests, which is why CI has a separate
@@ -63,10 +65,11 @@ repository state looks wrong.
 | --- | --- |
 | `TODO.md` | The plan text. Every task has a code (`P2-7`, `XT-1`) that is also a commit reference and an issue title. The **ACPilot Roadmap** project is the source of truth for a ticket's state. A task can be half-done, with its `Open:` list at the bottom. |
 | `CONTRIBUTING.md` | The gate, the test rules, the platform rule, commits and releases. |
-| `docs/git-howto.md` | Branch names, PR titles and bodies, commit format and the stack merge order. |
+| `site/src/content/docs/developers/workflow/branches-and-prs.md` | Branch names, PR titles and bodies, commit format and the stack merge order. |
 | `README.md` §3 and §6 | The process model and the crate list. Read §3 before touching anything that crosses a process boundary. |
-| `docs/adr/` | Decisions that bind this codebase. An ADR is superseded, never edited. |
-| `docs/notes/` | Measurements with numbers. A change that contradicts one needs a new number, not an adjective. |
+| `site/src/content/docs/developers/decisions/` | Decisions that bind this codebase. An ADR is superseded, never edited. |
+| `site/src/content/docs/developers/measurements/` | Measurements with numbers. A change that contradicts one needs a new number, not an adjective. |
+| `site/src/content/docs/developers/` | Developer knowledge in Open Knowledge Format: the gate, the release pipeline, the credentials, the conventions. Read its `index.md` first. |
 
 ## The gate
 
@@ -82,7 +85,9 @@ cargo xtask check --no-web # the Rust-only loop, when Node is not the point
   `git commit --no-verify`. The same failure is waiting in CI.
 - A route that lands moves out of `site/src/content/docs/flight-deck/api.md`'s
   `Planned` table and into `Today`. `python3 scripts/docs-facts.py` fails until it
-  does, and it fails the other way for a route listed that does not exist.
+  does, and it fails the other way for a route listed that does not exist. It
+  also fails for a stale route named on any other page, with or without a
+  method.
 - A wire change also moves `crates/acpilot-proto/tests/snapshots/openapi_snapshot__openapi.snap`:
   regenerate with `INSTA_UPDATE=always cargo test -p acpilot-proto` and review the
   diff. `crates/acpilot-proto/tests/wire_contract.rs` is a contract, not coverage —
@@ -93,6 +98,32 @@ cargo xtask check --no-web # the Rust-only loop, when Node is not the point
   and the regenerated `crates/acpilot-showcase` JSON goes in the same commit.
 - `cargo xtask check` also cross-checks `acpilot-host` for Windows and macOS, and
   runs the P0-5 probe, which is not a workspace member.
+
+## Developer knowledge (OKF)
+
+`site/src/content/docs/developers/` is an Open Knowledge Format bundle published at
+`/developers/`. It records how the repository is built, checked and released, which
+is the knowledge that used to live only in `docs/`, `CONTRIBUTING.md` and this file.
+
+Read its `index.md` before a release, a CI change or a convention question. Update
+it when you learn something a later agent would otherwise repeat, and update the
+file the concept cites. A concept that cites a file which no longer says that is
+worse than no concept, because a reader trusts it.
+
+- One concept per file, with frontmatter: `type`, `title`, `description`, `tags`,
+  `sources`, `generated`.
+- Cite a claim with a footnote whose label is a `sources[].id`.
+- Never add a `verified` entry that a person did not make. A missing entry means
+  unverified, which is the honest state of a document an agent wrote.
+- The sidebar lists the directory (`autogenerate` in `site/astro.config.mjs`), so a
+  new concept needs one edit, not two.
+- No nested `index.md`: Starlight needs a `title` on every page, and OKF forbids
+  frontmatter on a nested index. The bundle root `index.md` carries the map instead.
+- `log.md` cannot live here for the same reason, so the change record is
+  `changelog.md`, typed `Change Record`. Add a dated entry to it when you add or
+  rewrite a concept.
+- Run the validator after a change, when the `okf-generate` skill is present:
+  `python3 ~/.claude/skills/okf-generate/scripts/validate.py site/src/content/docs/developers`
 
 ## Where code goes
 
@@ -125,11 +156,12 @@ If the TUI cannot do something, the GUI must not be able to either.
 - **`agents.toml` is schemad.** The published schema is
   `site/public/schema/agents-v1.json`, generated from the loader's own types and
   frozen once shipped. A new *field* is an `agents-v2.json` decision, not a patch.
-- **The UI copy is not the contract.** `docs/api.md`, `site/src/content/docs/` and
-  `docs/notes/` describe behaviour. If you change the behaviour and leave them
+- **The UI copy is not the contract.**
+  `site/src/content/docs/developers/reference/api.md`, `site/src/content/docs/` and
+  `site/src/content/docs/developers/measurements/` describe behaviour. If you change the behaviour and leave them
   saying the old thing, the change is not finished.
 - **A probe answers one question and is deletable.** Its numbers go in
-  `docs/notes/<topic>.md`. See CONTRIBUTING §Probes.
+  `site/src/content/docs/developers/measurements/<topic>.md`. See CONTRIBUTING §Probes.
 - **Tests are not the place to make a claim true.** A failing test is the finding.
 
 ## Working a ticket
@@ -185,7 +217,8 @@ promise the tool.
 
 Use the `documentation-writer` skill for every change to the website or to any other
 documentation in this repository. That covers `site/src/content/docs/`, `docs/`,
-`README.md`, `CONTRIBUTING.md`, `docs/api.md`, and the help text a person reads.
+`README.md`, `CONTRIBUTING.md`,
+`site/src/content/docs/developers/reference/api.md`, and the help text a person reads.
 
 Load the skill before you write, and name the Diátaxis quadrant the page belongs
 to:
@@ -194,8 +227,8 @@ to:
 | --- | --- | --- |
 | Tutorial | to learn by doing | `ground-school/installation`, `first-flight` |
 | How-to guide | to finish one task | `flight-deck/update`, `systems/hosts`, `safety/` |
-| Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `docs/api.md` |
-| Explanation | to understand why | `systems/`, `ground-school/design`, `docs/adr/`, `docs/notes/` |
+| Reference | to look a fact up | `reference/`, `flight-deck/cli`, `flight-deck/api`, `developers/reference/api` |
+| Explanation | to understand why | `systems/`, `ground-school/design`, `site/src/content/docs/developers/decisions/`, `site/src/content/docs/developers/measurements/` |
 
 - One page, one quadrant, one reader. Split a page that teaches, instructs and
   specifies at once instead of growing it.
@@ -218,4 +251,5 @@ and docs.
 - Preserve facts, conditions, hedges and technical terms. Do not add a claim the
   source did not make.
 - Apply this rule when you touch text. Do not rewrite existing prose only to
-  apply this rule.
+  apply this rule. The `ste` hook lints the prose a commit adds, so a file that
+  already breaks a rule does not block a new paragraph.

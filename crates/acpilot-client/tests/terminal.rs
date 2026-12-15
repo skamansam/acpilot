@@ -34,6 +34,7 @@ fn summary() -> TerminalSummary {
 async fn stub_terminal(mut socket: WebSocket) {
     let attached = TerminalNotice::Attached {
         terminal: summary(),
+        seq: 0,
         replay_bytes: 5,
     };
     let text = serde_json::to_string(&attached).expect("a notice is serialisable");
@@ -67,6 +68,35 @@ fn stub() -> Router {
     )
 }
 
+/// A terminal that answers a resumed attach: no screen, because the drain answered
+/// from the cursor, and one numbered frame after it.
+async fn resumed_terminal(mut socket: WebSocket) {
+    let attached = TerminalNotice::Attached {
+        terminal: summary(),
+        seq: 7,
+        replay_bytes: 0,
+    };
+    let text = serde_json::to_string(&attached).expect("a notice is serialisable");
+    if socket.send(Message::Text(text.into())).await.is_err() {
+        return;
+    }
+    let frame = TerminalNotice::Frame {
+        seq: 8,
+        cols: 100,
+        rows: 30,
+    };
+    let text = serde_json::to_string(&frame).expect("a notice is serialisable");
+    let _ = socket.send(Message::Text(text.into())).await;
+    let _ = socket.send(Message::Binary(b"next".to_vec().into())).await;
+}
+
+fn resumed() -> Router {
+    Router::new().route(
+        "/v1/terminals/t1/attach",
+        get(|upgrade: WebSocketUpgrade| async move { upgrade.on_upgrade(resumed_terminal) }),
+    )
+}
+
 async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -94,9 +124,11 @@ async fn an_attach_reads_the_replay_before_the_live_frames() {
         TerminalEvent::Attached {
             terminal: attached,
             replay_bytes,
+            seq,
         } => {
             assert_eq!(attached.id, "t1");
             assert_eq!(replay_bytes, 5, "the replay says how long it is");
+            assert_eq!(seq, 0, "a first attach accounts for no frame");
         }
         other => panic!("expected `attached` first, got {other:?}"),
     }
@@ -107,6 +139,50 @@ async fn an_attach_reads_the_replay_before_the_live_frames() {
         .expect("the socket is open")
         .expect("the daemon sent a frame");
     assert_eq!(replay, TerminalEvent::Data(b"hello".to_vec()));
+}
+
+#[tokio::test]
+async fn a_resume_reads_the_cursor_and_the_frames_that_follow_it() {
+    let endpoint = serve(resumed()).await;
+    let mut terminal = Terminal::resume(&endpoint, None, "t1", 7)
+        .await
+        .expect("the attach upgrades from the cursor");
+
+    let first = timeout(PATIENCE, terminal.next())
+        .await
+        .expect("a frame arrives")
+        .expect("the socket is open")
+        .expect("the daemon sent a frame");
+    assert_eq!(
+        first,
+        TerminalEvent::Attached {
+            terminal: summary(),
+            replay_bytes: 0,
+            seq: 7,
+        },
+        "the drain from the cursor sends no screen"
+    );
+
+    let frame = timeout(PATIENCE, terminal.next())
+        .await
+        .expect("a frame arrives")
+        .expect("the socket is open")
+        .expect("the daemon sent a frame");
+    assert_eq!(
+        frame,
+        TerminalEvent::Frame {
+            seq: 8,
+            cols: 100,
+            rows: 30,
+        },
+        "the bytes after the cursor are numbered and sized"
+    );
+    let bytes = timeout(PATIENCE, terminal.next())
+        .await
+        .expect("a frame arrives")
+        .expect("the socket is open")
+        .expect("the daemon sent a frame");
+    assert_eq!(bytes, TerminalEvent::Data(b"next".to_vec()));
 }
 
 #[tokio::test]

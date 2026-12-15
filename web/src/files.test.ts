@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { FileContent, FileEntry } from './api';
 import {
@@ -10,11 +10,13 @@ import {
   markLabel,
   markTitle,
   normalisePath,
+  pageBufferId,
   parentOf,
   saveFailure,
   storedTabs,
   tabDirty,
   tabStorage,
+  type ClaimChannel,
 } from './files';
 
 function entry(path: string, isDir = false): FileEntry {
@@ -217,5 +219,70 @@ describe('saveFailure', () => {
   it('falls back to the daemon’s sentence, and never to an empty error', () => {
     expect(saveFailure(500, 'the disk is full')).toBe('the disk is full');
     expect(saveFailure(0, '  ')).toContain('refused the save');
+  });
+});
+
+/**
+ * A `BroadcastChannel` between pages in one test process.
+ *
+ * `postMessage` reaches every other open channel, the way a real one reaches every
+ * other page on the origin.
+ */
+class FakeChannel implements ClaimChannel {
+  static live: FakeChannel[] = [];
+  private listener: ((event: { data: string }) => void) | null = null;
+
+  constructor() {
+    FakeChannel.live.push(this);
+  }
+
+  addEventListener(_type: 'message', listener: (event: { data: string }) => void): void {
+    this.listener = listener;
+  }
+
+  postMessage(id: string): void {
+    for (const peer of FakeChannel.live) {
+      if (peer !== this) {
+        peer.listener?.({ data: id });
+      }
+    }
+  }
+
+  close(): void {
+    FakeChannel.live = FakeChannel.live.filter((peer) => peer !== this);
+  }
+}
+
+describe('a page buffer id', () => {
+  it('survives a reload, so a queued text stays this tab\'s', () => {
+    FakeChannel.live = [];
+    const first = pageBufferId(null);
+
+    expect(pageBufferId(null).id).toBe(first.id);
+  });
+
+  it('mints a new id when a duplicated tab announces the copy', () => {
+    FakeChannel.live = [];
+    // A duplicated tab copies sessionStorage, so both pages start on one id. Each
+    // page announces it, and a page that hears its own id moves on.
+    const original = pageBufferId(new FakeChannel());
+    const copy = pageBufferId(new FakeChannel());
+
+    expect(copy.id).not.toBe(original.id);
+    expect(original.id).not.toBe(copy.id);
+  });
+
+  it('gives an editor an id when storage is blocked', () => {
+    FakeChannel.live = [];
+    const denied = () => {
+      throw new Error('storage is blocked');
+    };
+    vi.stubGlobal('sessionStorage', { getItem: denied, setItem: denied });
+    try {
+      expect(() => pageBufferId(null)).not.toThrow();
+      expect(pageBufferId(null).id).not.toBe(pageBufferId(null).id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

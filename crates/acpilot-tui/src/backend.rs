@@ -32,6 +32,52 @@ use crate::keymap::Keymap;
 /// is faster than a person reads the status line, and the request is tiny.
 const POLL: Duration = Duration::from_secs(1);
 
+/// How often a client asks the daemon to write a buffer it is holding.
+///
+/// The daemon writes only when the file still matches the version the buffer holds.
+/// A retry is then a comparison and a write at most. Ten seconds is the same order
+/// as the host poll that raises the badge. It is also slow enough that a read-only
+/// file costs one request per interval.
+const FLUSH_POLL: Duration = Duration::from_secs(10);
+
+/// When this client asks the daemon to write the buffers it holds.
+///
+/// Two moments. A transport that came back is one, because a buffer queued before
+/// this process may be waiting. A buffer the daemon still holds is the other, and
+/// it needs a clock: a file that becomes writable again changes no host row.
+#[derive(Debug)]
+struct OutboxRetry {
+    /// Whether the daemon holds a buffer this client handed it.
+    held: bool,
+    /// The earliest moment the next attempt may happen.
+    next: tokio::time::Instant,
+}
+
+impl OutboxRetry {
+    fn new(now: tokio::time::Instant) -> Self {
+        Self {
+            held: false,
+            next: now,
+        }
+    }
+
+    /// A save went to the outbox, so the next poll may write it.
+    fn queued(&mut self) {
+        self.held = true;
+    }
+
+    /// Whether this poll asks the daemon, now that every host answered.
+    fn due(&self, returned: bool, now: tokio::time::Instant) -> bool {
+        (returned || self.held) && now >= self.next
+    }
+
+    /// Record what the flush left, and wait one interval before trying again.
+    fn settled(&mut self, still_held: bool, now: tokio::time::Instant) {
+        self.held = still_held;
+        self.next = now + FLUSH_POLL;
+    }
+}
+
 /// How long to wait before reopening a stream that failed.
 const RECONNECT: Duration = Duration::from_secs(2);
 
@@ -226,6 +272,8 @@ pub enum Request {
         text: String,
         /// The `etag` the read answered with.
         etag: String,
+        /// The text the file had at `etag`, so a refusal can offer a merge.
+        base: Option<String>,
         /// Whether to run the daemon's formatter before writing.
         format: bool,
     },
@@ -252,6 +300,31 @@ pub enum Request {
     TerminalResize(TerminalSize),
     /// Leave the terminal. The program keeps running — a pane is a view.
     CloseTerminal,
+    /// Keep the held text for this buffer, over the version on disk.
+    ///
+    /// The write names the disk version as `if_match`, so a third write that landed
+    /// between the conflict and this answer is still refused rather than replaced.
+    ///
+    /// The text is the answer's: the held buffer for a plain keep, or the merge the
+    /// daemon offered when it could combine both sides.
+    WriteHeld {
+        /// The file, relative to the workspace root.
+        path: String,
+        /// The text the daemon holds for this buffer.
+        text: String,
+        /// The etag of the text on disk, from the conflict.
+        etag: String,
+    },
+    /// Drop the held buffer and show the file as it is on disk.
+    TakeTheirs {
+        /// The file the conflict is about.
+        path: String,
+    },
+    /// Drop the held buffer and keep the pane's own draft.
+    DiscardHeld {
+        /// The file the conflict is about.
+        path: String,
+    },
     /// Answer a pending request.
     Resolve {
         /// Request id, as listed.
@@ -270,6 +343,35 @@ pub enum Update {
     Health {
         /// Version string.
         version: String,
+    },
+    /// The daemon's host rows, for the transport badge on the status line.
+    ///
+    /// Every host it knows, with the state the daemon observed. The window does not
+    /// decide the state: two clients that timed out on their own would disagree with
+    /// the daemon and with each other (P19-7).
+    Hosts(Vec<acpilot_proto::host::HostSummary>),
+    /// A held buffer the file no longer matches, with both texts.
+    ///
+    /// A sentence naming a path is not a decision. The card draws the diff between
+    /// the two texts and asks which one survives.
+    HeldConflict {
+        /// The file both texts are about.
+        path: String,
+        /// The text on disk, as the flush read it.
+        disk: String,
+        /// The text the daemon holds for this client's buffer.
+        queued: String,
+        /// The etag of the text on disk.
+        etag: String,
+        /// Both sides' changes, when they touched different lines.
+        merged: Option<String>,
+    },
+    /// A person answered a held conflict, or the daemon dropped its entry.
+    HeldSettled {
+        /// The file it was about.
+        path: String,
+        /// What happened, for the status line.
+        message: String,
     },
     /// The profile's recipes and what the providers reported.
     LabLoaded {
@@ -422,6 +524,9 @@ pub enum Update {
         path: String,
         /// The token the next save must send, which is the new file's.
         etag: String,
+        /// The text the daemon wrote. A flush of an older held buffer answers with
+        /// that text. The pane keeps its newer edits on screen when the two differ.
+        text: String,
     },
     /// A save the formatter rewrote before writing.
     ///
@@ -601,6 +706,101 @@ fn start_attach(
     TerminalLink { commands, task }
 }
 
+/// This client's id for the buffers it queues.
+///
+/// The daemon keys a held text by buffer, so two windows on one file keep two
+/// entries. One process holds one editor, and a pid tells two windows apart.
+fn buffer_id() -> String {
+    format!("tui-{}", std::process::id())
+}
+
+/// The paths whose held text belongs to this client's buffer.
+fn own_paths(summary: &acpilot_proto::file::OutboxSummary, buffer: &str) -> Vec<String> {
+    summary
+        .entries
+        .iter()
+        .filter(|entry| entry.buffer.as_deref() == Some(buffer))
+        .map(|entry| entry.path.clone())
+        .collect()
+}
+
+/// Write every buffer the daemon holds, and say what happened to them.
+///
+/// Called when the transports answer again, and on a timer while the daemon still
+/// holds something. A conflict is the one answer the status line must carry. The
+/// daemon did not write it, and somebody has to decide.
+///
+/// Answers whether a later flush could still write something. A conflict cannot:
+/// it waits for a person.
+async fn flush_outbox(client: &Client, updates: &UnboundedSender<Update>) -> bool {
+    // Which of the held texts are this pane's own. A flush writes every buffer the
+    // daemon holds, and its answer names paths only. Adopting another window's etag
+    // would let the next Ctrl-S overwrite that window's text without a merge. When
+    // the listing fails, this pane reports no save: a write that is not ours must
+    // never become this pane's version.
+    let ours = client
+        .outbox()
+        .await
+        .map(|summary| own_paths(&summary, &buffer_id()))
+        .unwrap_or_default();
+    let Ok(answer) = client.flush_outbox().await else {
+        // A flush that could not be made is the next reconnect's work. The badge
+        // already says the transport is not there.
+        return true;
+    };
+    for content in answer.written.iter().filter(|c| ours.contains(&c.path)) {
+        let _ = updates.send(Update::Saved {
+            path: content.path.clone(),
+            etag: content.etag.clone(),
+            text: content.text.clone(),
+        });
+    }
+    // Only this pane's buffer is a question for this pane. A conflict for another
+    // window's buffer belongs to that window, which hears about it on its own retry.
+    // A card here would offer to write text nobody in this window typed.
+    for conflict in answer
+        .conflicts
+        .iter()
+        .filter(|conflict| ours.contains(&conflict.path))
+    {
+        let _ = updates.send(Update::HeldConflict {
+            path: conflict.path.clone(),
+            disk: conflict.text.clone(),
+            queued: conflict.queued.clone(),
+            etag: conflict.etag.clone(),
+            merged: conflict.merged.clone(),
+        });
+    }
+    let theirs: Vec<&str> = answer
+        .conflicts
+        .iter()
+        .map(|conflict| conflict.path.as_str())
+        .filter(|path| !ours.contains(&(*path).to_owned()))
+        .collect();
+    if !theirs.is_empty() {
+        // The daemon wrote nothing for these, and this window cannot answer for
+        // them. Saying which ones is the help it can give.
+        let _ = updates.send(Update::Status(format!(
+            "{} changed on disk · another window holds the buffer",
+            theirs.join(", ")
+        )));
+    } else if !answer.written.is_empty() {
+        let paths: Vec<&str> = answer
+            .written
+            .iter()
+            .map(|content| content.path.as_str())
+            .collect();
+        let _ = updates.send(Update::Status(format!(
+            "wrote the held buffer · {}",
+            paths.join(", ")
+        )));
+    }
+    answer
+        .remaining
+        .iter()
+        .any(|entry| entry.state != acpilot_proto::file::OutboxState::Conflict)
+}
+
 async fn run(
     client: Client,
     token: Option<String>,
@@ -640,6 +840,11 @@ async fn run(
     // One attach at a time, like the pane. The task owns the socket. This is how
     // the loop types into it and how it is stopped.
     let mut terminal: Option<TerminalLink> = None;
+    // Whether every transport answered at the last poll. A host that comes back is
+    // the moment the outbox can be written. The first answer counts as a reconnect,
+    // so a TUI started beside a restarted daemon drains the queue too.
+    let mut reached = false;
+    let mut outbox = OutboxRetry::new(tokio::time::Instant::now());
     let mut poll = tokio::time::interval(POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stats = tokio::time::interval(STATS_POLL);
@@ -653,6 +858,30 @@ async fn run(
                     // A daemon that went away is reported once per poll. The
                     // status line is a line, not a log.
                     Err(error) => { let _ = updates.send(Update::Status(describe(&error))); }
+                }
+                // The host rows carry the daemon's transport state. Polled with the
+                // sessions because a stalled host is the thing a person is waiting to
+                // be told about, and the badge is the telling.
+                if let Ok(hosts) = client.hosts().await {
+                    let worst = acpilot_proto::host::TransportState::worst(
+                        hosts.iter().filter_map(|host| host.transport),
+                    );
+                    let _ = updates.send(Update::Hosts(hosts));
+                    if worst == Some(acpilot_proto::host::TransportState::Connected) {
+                        let returned = !reached;
+                        reached = true;
+                        // Ask every FLUSH_POLL while the daemon holds a buffer, not
+                        // only on a transition. The cause of a refusal can go away
+                        // without a host row changing: a read-only file, or a helper
+                        // that was restarting.
+                        let now = tokio::time::Instant::now();
+                        if outbox.due(returned, now) {
+                            let still_held = flush_outbox(&client, &updates).await;
+                            outbox.settled(still_held, tokio::time::Instant::now());
+                        }
+                    } else {
+                        reached = false;
+                    }
                 }
                 // The terminal list changes when an agent opens one, which is
                 // exactly when a person wants to attach, so it is polled too.
@@ -774,6 +1003,7 @@ async fn run(
                     path,
                     text,
                     etag,
+                    base,
                     format,
                 }) => {
                     let (text, formatted) = if format {
@@ -801,7 +1031,7 @@ async fn run(
                         workspace: None,
                         path: path.clone(),
                         text: text.clone(),
-                        if_match: Some(etag),
+                        if_match: Some(etag.clone()),
                     };
                     match client.write_file(&body).await {
                         Ok(content) => match formatted {
@@ -817,11 +1047,46 @@ async fn run(
                                 let _ = updates.send(Update::Saved {
                                     path: content.path,
                                     etag: content.etag,
+                                    text,
                                 });
                             }
                         },
                         Err(error) => {
-                            let _ = updates.send(Update::Status(describe(&error)));
+                            // A refused save has nowhere else to go. The daemon holds
+                            // the buffer, so the text is not lost while the status line
+                            // says why the file did not take it. The flush writes it
+                            // when the file and the transport agree.
+                            let queued = client
+                                .queue_edit(&acpilot_proto::file::OutboxEditRequest {
+                                    workspace: None,
+                                    buffer: Some(buffer_id()),
+                                    path: path.clone(),
+                                    text: text.clone(),
+                                    base_etag: Some(etag),
+                                    base_text: base,
+                                })
+                                .await;
+                            let mut accepted = false;
+                            let message = match queued {
+                                Ok(entry)
+                                    if entry.state
+                                        == acpilot_proto::file::OutboxState::Conflict =>
+                                {
+                                    accepted = true;
+                                    format!(
+                                        "held {path} · the file changed on disk; the daemon keeps this buffer until it is resolved"
+                                    )
+                                }
+                                Ok(_) => {
+                                    accepted = true;
+                                    format!("held {path} · the daemon writes it when the file agrees")
+                                }
+                                Err(_) => describe(&error),
+                            };
+                            let _ = updates.send(Update::Status(message));
+                            if accepted {
+                                outbox.queued();
+                            }
                         }
                     }
                 }
@@ -1124,6 +1389,65 @@ async fn run(
                             let _ = updates.send(Update::Status(describe(&error)));
                         }
                     }
+                }
+                Some(Request::WriteHeld { path, text, etag }) => {
+                    let body = acpilot_proto::file::FileWriteRequest {
+                        workspace: None,
+                        path: path.clone(),
+                        text: text.clone(),
+                        if_match: Some(etag),
+                    };
+                    match client.write_file(&body).await {
+                        Ok(content) => {
+                            // The write settles the entry. Leaving it would ask the same
+                            // question again on the next flush.
+                            let _ = client.discard_outbox(&path).await;
+                            let message = format!("kept the held buffer for {path}");
+                            let _ = updates.send(Update::Saved {
+                                path: content.path,
+                                etag: content.etag,
+                                text,
+                            });
+                            let _ = updates.send(Update::HeldSettled { path, message });
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::HeldSettled {
+                                path,
+                                message: format!("the held buffer is still queued · {error}"),
+                            });
+                        }
+                    }
+                }
+                Some(Request::TakeTheirs { path }) => {
+                    let discarded = client.discard_outbox(&path).await;
+                    match client.file(&path).await {
+                        Ok(content) => {
+                            let message = match discarded {
+                                Ok(()) => format!("{path} shows the disk's version"),
+                                Err(error) => format!("{path} shows the disk's version · {error}"),
+                            };
+                            let _ = updates.send(Update::File {
+                                path: content.path,
+                                text: content.text,
+                                etag: content.etag,
+                                marks: content.marks,
+                            });
+                            let _ = updates.send(Update::HeldSettled { path, message });
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::HeldSettled {
+                                path,
+                                message: describe(&error),
+                            });
+                        }
+                    }
+                }
+                Some(Request::DiscardHeld { path }) => {
+                    let message = match client.discard_outbox(&path).await {
+                        Ok(()) => format!("discarded the held buffer for {path}"),
+                        Err(error) => format!("the held buffer is still queued · {error}"),
+                    };
+                    let _ = updates.send(Update::HeldSettled { path, message });
                 }
                 Some(Request::OpenFile(path)) => {
                     match client.file(&path).await {
@@ -1528,12 +1852,17 @@ async fn follow_terminal(
                 Ok(Some(TerminalEvent::Attached {
                     terminal,
                     replay_bytes,
+                    ..
                 })) => {
                     let _ = updates.send(Update::TerminalOpened {
                         terminal,
                         replay_bytes,
                     });
                 }
+                // The daemon numbers every frame so a pane that resumes can skip
+                // what it already drew. This pane draws what arrives and never
+                // resumes, so the number has no use here yet.
+                Ok(Some(TerminalEvent::Frame { .. })) => {}
                 Ok(Some(TerminalEvent::Data(bytes))) => {
                     let _ = updates.send(Update::TerminalData(bytes));
                 }
@@ -1704,6 +2033,13 @@ async fn run_demo(
             Request::Git => {
                 let _ = updates.send(Update::Status(
                     "design pass · the changed file is the fixture's".to_owned(),
+                ));
+            }
+            Request::WriteHeld { .. }
+            | Request::TakeTheirs { .. }
+            | Request::DiscardHeld { .. } => {
+                let _ = updates.send(Update::Status(
+                    "design pass · there is no daemon to hold a buffer".to_owned(),
                 ));
             }
             Request::Stage { .. } | Request::StageHunk { .. } | Request::Unstage { .. } => {
@@ -2021,8 +2357,74 @@ fn describe(error: &ClientError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::listed;
+    use super::{FLUSH_POLL, OutboxRetry, listed, own_paths};
     use acpilot_proto::terminal::{TerminalSize, TerminalSummary};
+    use std::time::Duration;
+
+    #[test]
+    fn a_held_buffer_is_retried_after_the_interval() {
+        let start = tokio::time::Instant::now();
+        let mut retry = OutboxRetry::new(start);
+        assert!(
+            !retry.due(false, start),
+            "nothing is held and no transport came back"
+        );
+
+        retry.queued();
+        assert!(
+            retry.due(false, start),
+            "a refused save is attempted on the next poll"
+        );
+
+        // The flush left it queued, which is what a read-only file does.
+        retry.settled(true, start);
+        assert!(
+            !retry.due(false, start + Duration::from_secs(5)),
+            "the retry waits one interval"
+        );
+        assert!(
+            retry.due(false, start + FLUSH_POLL),
+            "and is attempted when the interval is up"
+        );
+
+        // This time the file took the write.
+        retry.settled(false, start + FLUSH_POLL);
+        assert!(
+            !retry.due(false, start + FLUSH_POLL + FLUSH_POLL),
+            "an empty outbox is not asked again"
+        );
+    }
+
+    #[test]
+    fn only_this_windows_buffer_counts_as_a_save() {
+        let entry = |path: &str, buffer: Option<&str>| acpilot_proto::file::OutboxEntry {
+            path: path.to_owned(),
+            buffer: buffer.map(ToOwned::to_owned),
+            base_etag: None,
+            text: String::new(),
+            revision: 1,
+            edits: 1,
+            state: acpilot_proto::file::OutboxState::Queued,
+        };
+        let summary = acpilot_proto::file::OutboxSummary {
+            entries: vec![
+                entry("mine.md", Some("tui-1")),
+                entry("theirs.md", Some("tui-2")),
+                entry("legacy.md", None),
+            ],
+        };
+        assert_eq!(own_paths(&summary, "tui-1"), ["mine.md"]);
+    }
+
+    #[test]
+    fn a_transport_that_came_back_flushes_with_nothing_held() {
+        let now = tokio::time::Instant::now();
+        let retry = OutboxRetry::new(now);
+        assert!(
+            retry.due(true, now),
+            "the first answer drains a buffer queued by an earlier process"
+        );
+    }
 
     fn pane(id: &str, session: Option<&str>) -> TerminalSummary {
         TerminalSummary {

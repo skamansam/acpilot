@@ -77,6 +77,13 @@ enum Task {
     /// this task, three of that job's steps were raw cargo lines. Now the feature
     /// pair and the order are written once.
     GuiCheck,
+    /// The Forge-dependent half of `acpilot-widgets` alone: its lint and its tests.
+    ///
+    /// CI's `forge` job runs this. The workspace gate cannot, because the `forge`
+    /// feature is off by default, so a plain `cargo test` compiles no graphics
+    /// stack. ADR 0017 keeps the renderer behind that feature until a host draws
+    /// it, and this task is what stops it from rotting unwatched.
+    ForgeCheck,
     /// Build a client, or the daemon it talks to, without running anything.
     ///
     /// `build` rather than `cargo build` for two reasons a newcomer pays for
@@ -215,7 +222,7 @@ enum Task {
     ///
     /// Starts a built binary against a temporary profile. It drives one scripted load.
     /// It samples the whole process tree every 100 ms. The figures go to
-    /// `docs/notes/resources.md`, with the window and the machine they came from.
+    /// `site/src/content/docs/developers/measurements/resources.md`, with the window and the machine they came from.
     /// A number without its load and its hardware measures the machine.
     ///
     /// The rows a phase has not reached yet are named at the end of the run, not
@@ -264,6 +271,13 @@ fn main() -> ExitCode {
         }
         Task::GuiCheck => {
             if check_gui() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Task::ForgeCheck => {
+            if check_forge() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
@@ -657,6 +671,37 @@ const GUI_CLIPPY: [&str; 9] = [
     "acpilot-gui",
     "--features",
     "gui,gui-tests",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+];
+
+/// The `forge` feature's half of the gate: the lint that compiles it, and its tests.
+///
+/// This is the whole of CI's `forge` job. The feature links `gpui-forge-runtime`, so
+/// the workspace gate never builds it: `forge` is off by default, and a plain
+/// `cargo test` needs no graphics stack. The catalog test is outside the feature and
+/// runs in the workspace gate already. This covers the element code.
+fn check_forge() -> bool {
+    let mut clippy = Command::new(env!("CARGO"));
+    clippy.args(FORGE_CLIPPY);
+    if !run_step("clippy (forge)", clippy) {
+        return false;
+    }
+
+    let mut tests = Command::new(env!("CARGO"));
+    tests.args(["test", "-p", "acpilot-widgets", "--features", "forge"]);
+    run_step("test (forge)", tests)
+}
+
+/// The clippy run for the `forge` feature, in the shape of `GUI_CLIPPY`.
+const FORGE_CLIPPY: [&str; 9] = [
+    "clippy",
+    "-p",
+    "acpilot-widgets",
+    "--features",
+    "forge",
     "--all-targets",
     "--",
     "-D",
@@ -3784,6 +3829,22 @@ end
         );
         let cli = Cli::try_parse_from(["xtask", "gui-check"]).expect("`gui-check` is a task");
         assert!(matches!(cli.command, Task::GuiCheck));
+    }
+
+    #[test]
+    fn the_forge_check_is_the_task_ci_runs() {
+        let workflow = fs::read_to_string(path_in_repo(".github/workflows/ci.yml"))
+            .expect("CI is a workflow file");
+        assert!(
+            workflow.contains("run: cargo xtask forge-check"),
+            "CI's forge job no longer runs `cargo xtask forge-check`"
+        );
+        let cli = Cli::try_parse_from(["xtask", "forge-check"]).expect("`forge-check` is a task");
+        assert!(matches!(cli.command, Task::ForgeCheck));
+        assert!(
+            FORGE_CLIPPY.contains(&"forge") && FORGE_CLIPPY.contains(&"--all-targets"),
+            "the lint sees the feature and every target"
+        );
     }
 
     #[test]

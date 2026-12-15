@@ -39,7 +39,10 @@ async fn an_agents_terminal(state: &AppState, script: &str) -> TerminalHandle {
 async fn screen_shows(pane: &Arc<Terminal>, text: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let (replay, _) = pane.attach();
+        let replay = pane
+            .attach(None)
+            .replay
+            .expect("a first attach replays the screen");
         if String::from_utf8_lossy(&replay).contains(text) {
             return;
         }
@@ -177,14 +180,18 @@ async fn a_pane_opened_after_the_program_ended_still_hears_the_exit() {
         .terminals()
         .get(&summary.id)
         .expect("the pane is registered");
-    let (replay, mut frames) = pane.attach();
+    let attachment = pane.attach(None);
+    let replay = attachment
+        .replay
+        .expect("a first attach replays the screen");
+    let mut frames = attachment.output;
 
     let mut seen = String::from_utf8_lossy(&replay).into_owned();
     let code = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match frames.recv().await {
-                Ok(Output::Data(chunk)) => {
-                    seen.push_str(&String::from_utf8_lossy(&chunk));
+                Ok(Output::Data { bytes, .. }) => {
+                    seen.push_str(&String::from_utf8_lossy(&bytes));
                 }
                 Ok(Output::Exit { code }) => return code,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}

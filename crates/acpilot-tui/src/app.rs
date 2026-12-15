@@ -1805,6 +1805,72 @@ impl Review {
     }
 }
 
+/// A held buffer the file no longer matches, and the two texts to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldConflict {
+    /// The file both texts are about.
+    pub path: String,
+    /// The text on disk, as the flush read it.
+    pub disk: String,
+    /// The text the daemon holds for this client's buffer.
+    pub queued: String,
+    /// The etag of the text on disk, for a write that keeps the held buffer.
+    pub etag: String,
+    /// Both sides' changes, when they touched different lines.
+    pub merged: Option<String>,
+    /// The unified diff of the disk text against the held text.
+    pub rows: Vec<String>,
+    /// The first diff row the card draws.
+    pub scroll: usize,
+}
+
+impl HeldConflict {
+    fn new(
+        path: String,
+        disk: String,
+        queued: String,
+        etag: String,
+        merged: Option<String>,
+    ) -> Self {
+        Self {
+            rows: diff_rows(&disk, &queued),
+            path,
+            disk,
+            queued,
+            etag,
+            merged,
+            scroll: 0,
+        }
+    }
+}
+
+/// A unified diff of two texts, one row per line.
+///
+/// Grouped with three lines of context, because the card exists to show what
+/// changed and not to repeat two files. `…` stands for the lines both texts share.
+fn diff_rows(disk: &str, queued: &str) -> Vec<String> {
+    use similar::{ChangeTag, TextDiff};
+
+    let diff = TextDiff::from_lines(disk, queued);
+    let mut rows = Vec::new();
+    for (index, group) in diff.grouped_ops(3).iter().enumerate() {
+        if index > 0 {
+            rows.push("…".to_owned());
+        }
+        for op in group {
+            for change in diff.iter_changes(op) {
+                let sign = match change.tag() {
+                    ChangeTag::Delete => '-',
+                    ChangeTag::Insert => '+',
+                    ChangeTag::Equal => ' ',
+                };
+                rows.push(format!("{sign}{}", change.value().trim_end_matches('\n')));
+            }
+        }
+    }
+    rows
+}
+
 /// Everything the terminal draws, plus the state the keys act on.
 #[derive(Debug)]
 pub struct App {
@@ -1816,6 +1882,19 @@ pub struct App {
     pub workspace: String,
     /// Whether the daemon answered a health check.
     pub connected: bool,
+    /// What the daemon last observed of the transports it reaches.
+    ///
+    /// `None` until a host listing arrives, and `Connected` for a daemon that has no
+    /// remote host. The badge exists for the other three states only. A line that
+    /// said `connected` beside a dot that already means it would spend its width on
+    /// the ordinary case.
+    pub transport: Option<acpilot_proto::host::TransportState>,
+    /// A held buffer the file no longer matches, with both texts.
+    ///
+    /// The flush refuses to write it, and a sentence naming the path asks the person
+    /// to imagine two documents. The card draws them instead, and `Enter`, `t` and
+    /// `d` are the three answers.
+    pub held: Option<HeldConflict>,
     /// The workspace tree, flattened. Empty until the daemon's listing arrives. The
     /// design pass seeds it.
     pub files: Vec<FileNode>,
@@ -2768,6 +2847,8 @@ impl App {
             profile: String::new(),
             workspace: String::new(),
             connected: false,
+            transport: None,
+            held: None,
             files: Vec::new(),
             file_selected: 0,
             show_ignored: false,
@@ -3592,6 +3673,15 @@ impl App {
                 self.connected = true;
                 self.status = format!("connected · acpilotd {version}");
             }
+            Update::Hosts(hosts) => {
+                // One badge for the daemon, from its worst host. A stalled `ssh:box`
+                // means the workspace on that machine cannot be trusted to be
+                // current, whatever this window's own machine is doing. The ranking
+                // is in the protocol crate so every surface reads it the same way.
+                self.transport = acpilot_proto::host::TransportState::worst(
+                    hosts.iter().filter_map(|host| host.transport),
+                );
+            }
             Update::LabLoaded {
                 recipes,
                 models,
@@ -4106,6 +4196,7 @@ impl App {
                 let mut pane = EditorPane::from_text(&path, &text, marks, &mut self.grammars);
                 pane.set_preferences(&self.preferences);
                 pane.set_etag(etag);
+                pane.set_baseline(text.clone());
                 self.editor = Some(pane);
                 self.apply_vim_mode();
                 self.refresh_outline();
@@ -4125,7 +4216,7 @@ impl App {
                 self.set_focus(Focus::Editor);
                 self.status = format!("opened {path} · {lines} lines");
             }
-            Update::Saved { path, etag } => {
+            Update::Saved { path, etag, text } => {
                 // Only the pane the answer is about: a save that landed while another
                 // file was opened must not clear the new buffer's unsaved changes.
                 let mut saved_this = false;
@@ -4133,8 +4224,17 @@ impl App {
                     && editor.path() == path
                 {
                     editor.set_etag(etag);
-                    editor.mark_saved();
-                    self.status = format!("saved {path}");
+                    editor.set_baseline(text.clone());
+                    // A flush of a held buffer answers with the text it wrote. The
+                    // buffer can have newer keystrokes on top of that text, and the
+                    // answer is not about them. Marking the pane saved would drop its
+                    // undo history and hide edits that are not on disk.
+                    if editor.document().text() == text {
+                        editor.mark_saved();
+                        self.status = format!("saved {path}");
+                    } else {
+                        self.status = format!("wrote {path} · the buffer has newer edits");
+                    }
                     saved_this = true;
                 }
                 // A save is a version even when the text did not change since the open.
@@ -4161,6 +4261,7 @@ impl App {
                         editor.settle();
                     }
                     editor.set_etag(etag);
+                    editor.set_baseline(text.clone());
                     editor.mark_saved();
                     self.status = format!("saved {path} · formatted by {server}");
                     saved_this = true;
@@ -4189,6 +4290,27 @@ impl App {
                 }
             }
             Update::Status(message) => self.status = message,
+            Update::HeldConflict {
+                path,
+                disk,
+                queued,
+                etag,
+                merged,
+            } => {
+                // One card at a time. A flush answers every held buffer, and a stack of
+                // cards would ask about a file that is not on screen. The rest stay
+                // queued. The next retry names them.
+                if !self.held.as_ref().is_some_and(|held| held.path == path) {
+                    self.held = Some(HeldConflict::new(path.clone(), disk, queued, etag, merged));
+                    self.status = format!("{path} changed on disk · choose the held buffer's fate");
+                }
+            }
+            Update::HeldSettled { path, message } => {
+                if self.held.as_ref().is_some_and(|held| held.path == path) {
+                    self.held = None;
+                }
+                self.status = message;
+            }
             Update::Preferences(preferences) => {
                 self.preferences = preferences;
                 self.apply_preferences();
@@ -4393,6 +4515,72 @@ impl App {
     ///
     /// [`None`] means the key changed something on screen and nothing needs to
     /// leave the process.
+    /// The keys the held-buffer card takes.
+    ///
+    /// A question rather than a page. `Enter` writes the held text over the file's
+    /// version. `m` writes the merge the daemon offered, when it offered one. `t`
+    /// drops the held text and shows the file. `d` drops it and keeps the draft.
+    /// `Esc` leaves it queued for later.
+    fn held_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let held = self.held.clone()?;
+        let page = 12;
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.held = None;
+                self.status = format!("{} is still held", held.path);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Some(card) = &mut self.held {
+                    card.scroll = (card.scroll + 1).min(card.rows.len().saturating_sub(1));
+                }
+                None
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Some(card) = &mut self.held {
+                    card.scroll = card.scroll.saturating_sub(1);
+                }
+                None
+            }
+            KeyCode::PageDown => {
+                if let Some(card) = &mut self.held {
+                    card.scroll = (card.scroll + page).min(card.rows.len().saturating_sub(1));
+                }
+                None
+            }
+            KeyCode::PageUp => {
+                if let Some(card) = &mut self.held {
+                    card.scroll = card.scroll.saturating_sub(page);
+                }
+                None
+            }
+            KeyCode::Enter => Some(Request::WriteHeld {
+                path: held.path,
+                text: held.queued,
+                etag: held.etag,
+            }),
+            KeyCode::Char('m') => match held.merged {
+                Some(merged) => Some(Request::WriteHeld {
+                    path: held.path,
+                    text: merged,
+                    etag: held.etag,
+                }),
+                None => {
+                    // Nothing to write: both sides changed the same lines, so a merge
+                    // would be this window picking one of them.
+                    self.status = format!(
+                        "{} changed on the same lines in both versions · no merge",
+                        held.path
+                    );
+                    None
+                }
+            },
+            KeyCode::Char('t') => Some(Request::TakeTheirs { path: held.path }),
+            KeyCode::Char('d') => Some(Request::DiscardHeld { path: held.path }),
+            _ => None,
+        }
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<Request> {
         // A notice is for the keystroke that raised it: the next one means it was
         // read and the person moved on.
@@ -4406,6 +4594,12 @@ impl App {
         if self.about {
             self.about = false;
             return None;
+        }
+
+        // A held buffer is a question about two documents. The card covers every
+        // pane, so no key reaches one behind it.
+        if self.held.is_some() {
+            return self.held_key(key);
         }
 
         // The palette is the outermost question. `Ctrl-P` asks it and dismisses it,
@@ -5744,6 +5938,9 @@ impl App {
             self.notice("this buffer did not come from a file · nothing to save");
             return None;
         };
+        // The version this save is an edit of. A refused save sends it to the daemon,
+        // which needs it to offer a merge instead of a choice between two texts.
+        let base = editor.baseline().map(str::to_owned);
         let trimmed = trim && editor.trim_trailing_whitespace(std::time::Instant::now());
         let path = editor.path().to_owned();
         let text = editor.document().text();
@@ -5755,6 +5952,7 @@ impl App {
             path,
             text,
             etag,
+            base,
             format: self.preferences.format_on_save,
         })
     }
@@ -9324,6 +9522,16 @@ mod tests {
         }
     }
 
+    fn held_conflict() -> Update {
+        Update::HeldConflict {
+            path: "notes.md".to_owned(),
+            disk: "one\ntwo\n".to_owned(),
+            queued: "one\nTWO\n".to_owned(),
+            etag: "\"disk\"".to_owned(),
+            merged: None,
+        }
+    }
+
     fn open(app: &mut App) {
         app.apply(Update::Opened {
             id: "s1".to_owned(),
@@ -9871,14 +10079,176 @@ mod tests {
         assert!(app.editor.as_ref().expect("a pane").dirty());
 
         // The answer is the new baseline: the next save has nothing to send.
+        let written = app.editor.as_ref().expect("a pane").document().text();
         app.apply(Update::Saved {
             path: "src/main.rs".to_owned(),
             etag: "\"v2\"".to_owned(),
+            text: written,
         });
         let pane = app.editor.as_ref().expect("a pane");
         assert!(!pane.dirty(), "the buffer and the file agree now");
         assert_eq!(pane.etag(), Some("\"v2\""));
         assert_eq!(app.status, "saved src/main.rs");
+    }
+
+    #[test]
+    fn a_held_conflict_draws_both_texts_as_a_diff() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(held_conflict());
+        let card = app.held.as_ref().expect("a held card");
+        assert!(
+            card.rows.iter().any(|row| row == "-two"),
+            "the disk's line is a deletion: {:?}",
+            card.rows
+        );
+        assert!(
+            card.rows.iter().any(|row| row == "+TWO"),
+            "this window's line is an insertion: {:?}",
+            card.rows
+        );
+        assert!(app.status.contains("notes.md"), "{}", app.status);
+    }
+
+    #[test]
+    fn enter_keeps_the_held_text_over_the_files_version() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(held_conflict());
+
+        let request = app.handle_key(key(KeyCode::Enter)).expect("a request");
+
+        assert_eq!(
+            request,
+            Request::WriteHeld {
+                path: "notes.md".to_owned(),
+                text: "one\nTWO\n".to_owned(),
+                etag: "\"disk\"".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn m_writes_the_merge_the_daemon_offered() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        let mut conflict = held_conflict();
+        if let Update::HeldConflict { merged, .. } = &mut conflict {
+            *merged = Some("one\nTWO\n".to_owned());
+        }
+        app.apply(conflict);
+
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('m'))),
+            Some(Request::WriteHeld {
+                path: "notes.md".to_owned(),
+                text: "one\nTWO\n".to_owned(),
+                etag: "\"disk\"".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn m_says_why_there_is_no_merge_when_one_line_changed_twice() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(held_conflict());
+
+        // The fixture is a conflict with no merge: both sides changed one line.
+        assert_eq!(app.handle_key(key(KeyCode::Char('m'))), None);
+        assert!(app.status.contains("no merge"), "{}", app.status);
+        assert!(app.held.is_some(), "the card is still the question");
+    }
+
+    #[test]
+    fn t_takes_the_file_and_d_discards_the_held_buffer() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(held_conflict());
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('t'))),
+            Some(Request::TakeTheirs {
+                path: "notes.md".to_owned()
+            })
+        );
+
+        app.apply(held_conflict());
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('d'))),
+            Some(Request::DiscardHeld {
+                path: "notes.md".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn esc_leaves_the_buffer_held_and_the_card_takes_no_buffer_keys() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(Update::File {
+            path: "notes.md".to_owned(),
+            text: "one\ntwo\n".to_owned(),
+            etag: "\"disk\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_focus(Focus::Editor);
+        app.apply(held_conflict());
+
+        // `i` is the editor's insert key. While the card is up it must not reach the
+        // buffer, or a keystroke would edit a document nobody answered about.
+        assert_eq!(app.handle_key(key(KeyCode::Char('i'))), None);
+        assert_eq!(app.editor.as_ref().expect("a pane").mode(), Mode::Normal);
+
+        assert_eq!(app.handle_key(key(KeyCode::Esc)), None);
+        assert!(app.held.is_none(), "the card closes");
+        assert!(app.status.contains("still held"), "{}", app.status);
+    }
+
+    #[test]
+    fn a_settled_held_buffer_closes_only_its_own_card() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(held_conflict());
+
+        // A second path's answer is not this card's answer.
+        app.apply(Update::HeldSettled {
+            path: "other.md".to_owned(),
+            message: "other.md shows the disk's version".to_owned(),
+        });
+        assert!(app.held.is_some(), "the card is still the question");
+
+        app.apply(Update::HeldSettled {
+            path: "notes.md".to_owned(),
+            message: "kept the held buffer for notes.md".to_owned(),
+        });
+        assert!(app.held.is_none());
+        assert_eq!(app.status, "kept the held buffer for notes.md");
+    }
+
+    #[test]
+    fn a_held_buffer_the_daemon_wrote_keeps_the_newer_edits() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(Update::File {
+            path: "src/main.rs".to_owned(),
+            text: "fn main() {}\n".to_owned(),
+            etag: "\"v1\"".to_owned(),
+            marks: Vec::new(),
+        });
+        app.set_focus(Focus::Editor);
+        app.handle_key(key(KeyCode::Char('i')));
+        app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Esc));
+
+        // The daemon writes the text it held, which is the buffer before the last
+        // keystroke. The pane still holds work that is not on disk, and the answer
+        // must not clear the undo history that can put it there.
+        app.apply(Update::Saved {
+            path: "src/main.rs".to_owned(),
+            etag: "\"v2\"".to_owned(),
+            text: "fn main() {}\n".to_owned(),
+        });
+        let pane = app.editor.as_ref().expect("a pane");
+        assert!(pane.dirty(), "the newer edits are still not on disk");
+        assert!(pane.document().can_undo(), "and the steps are still there");
+        assert_eq!(
+            pane.etag(),
+            Some("\"v2\""),
+            "the next save names the file the daemon wrote"
+        );
+        assert!(app.status.contains("newer edits"), "{}", app.status);
     }
 
     #[test]

@@ -155,6 +155,8 @@ pub struct Report {
     pub profile: String,
     /// The five roots the profile owns, and whether each is there.
     pub roots: Vec<(String, PathBuf, bool)>,
+    /// Whether a build from before profiles left files at the roots.
+    pub pre_profile: bool,
     /// Keys a settings file set that this build cannot use, with the file that
     /// wrote them. An empty list is the ordinary case.
     pub unknown: Vec<String>,
@@ -226,6 +228,12 @@ impl Report {
         }
         for unknown in &self.unknown {
             out.push_str(&format!("  unknown  {unknown}\n"));
+        }
+        if self.pre_profile {
+            out.push_str(
+                "layout     pre-profile files at the roots · acpilot profile adopt moves them into \
+                 default\n",
+            );
         }
         out.push_str(&format!("workspace  {}\n", self.workspace.display()));
         match &self.project {
@@ -428,6 +436,10 @@ pub fn collect(
         })
         .collect();
 
+    // A machine that ran a build from before profiles keeps its files at the
+    // roots, where no command reads them. The report names that and stops there.
+    let pre_profile = acpilot_profile::adopt::present();
+
     Ok(Report {
         config: acpilot_profile::config_dir(),
         profile,
@@ -438,6 +450,7 @@ pub fn collect(
         handshake,
         roots,
         unknown,
+        pre_profile,
         on_path,
         missing,
         servers,
@@ -514,6 +527,7 @@ mod tests {
             config: PathBuf::from("/cfg"),
             profile: "default · /cfg/profiles/default · not created yet (not required)".into(),
             roots: Vec::new(),
+            pre_profile: false,
             unknown: Vec::new(),
             workspace: PathBuf::from("/work"),
             project: None,
@@ -554,6 +568,17 @@ mod tests {
             text.contains("daemon     /run/acpilot.sock · not reachable · connection refused"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_pre_profile_layout_is_named_with_the_verb_that_moves_it() {
+        let mut report = report();
+        report.pre_profile = true;
+
+        let text = report.render();
+        assert!(text.contains("pre-profile files at the roots"), "{text}");
+        assert!(text.contains("acpilot profile adopt"), "{text}");
+        assert!(report.ok(), "a file to move is not a problem");
     }
 
     #[test]

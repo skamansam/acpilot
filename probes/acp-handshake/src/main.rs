@@ -9,7 +9,7 @@
 //! * whether `session/load` works and how much history it replays.
 //!
 //! Everything is recorded, nothing is interpreted: the run report is the data the
-//! note in `docs/notes/acp-transcripts.md` is written from.
+//! note in `site/src/content/docs/developers/measurements/acp-transcripts.md` is written from.
 //!
 //! ```bash
 //! cargo run -- --agent claude --json /tmp/claude.json

@@ -114,6 +114,13 @@ export default defineConfig({
             { label: 'Agent manifest', link: '/reference/manifest/' },
           ],
         },
+        // How the repository itself works. The pages are an OKF bundle, so the
+        // list comes from the directory. A concept added there appears here with
+        // no second edit, which is what keeps the section current.
+        {
+          label: 'Developer knowledge',
+          items: [{ autogenerate: { directory: 'developers' } }],
+        },
         {
           label: 'In case of emergency',
           items: [{ label: 'FAQ', link: '/faq/' }],

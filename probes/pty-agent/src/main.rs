@@ -11,7 +11,7 @@
 //! The last question is the one worth measuring rather than arguing about, so the
 //! runner evaluates every candidate quiet threshold during the same turn and
 //! records the screen each one would have returned. The note in
-//! `docs/notes/pty-agents.md` is written from those records.
+//! `site/src/content/docs/developers/measurements/pty-agents.md` is written from those records.
 //!
 //! ```bash
 //! # what does the program look like before anyone types?

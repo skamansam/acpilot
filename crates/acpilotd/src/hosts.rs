@@ -27,7 +27,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use acpilot_core::AcpilotError;
-use acpilot_proto::host::{CreateHostRequest, HostCapabilities, HostKind, HostSummary};
+use acpilot_proto::host::{
+    CreateHostRequest, HostCapabilities, HostKind, HostSummary, TransportState,
+};
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
@@ -73,9 +75,14 @@ pub struct Hosts {
 
 impl Default for Hosts {
     fn default() -> Self {
+        let connections = Arc::new(crate::helper::Connections::new());
+        // The monitor starts with the connections it watches, so every daemon has
+        // it. A test that builds `Connections` directly opts in by calling
+        // `start_heartbeat` (issue #405).
+        connections.start_heartbeat();
         Self {
             known: Mutex::new(vec![local_summary()]),
-            connections: Arc::new(crate::helper::Connections::new()),
+            connections,
             ssh: Mutex::new(None),
             identities: RwLock::new(HashMap::new()),
         }
@@ -84,9 +91,31 @@ impl Default for Hosts {
 
 impl Hosts {
     /// Every host, the local one first.
+    ///
+    /// The transport is overlaid at read time rather than stored, because it is a fact
+    /// about a connection and the connection lives beside this list. A stored copy would
+    /// be the answer as of the last write, which is exactly the staleness issue #405 is
+    /// about.
     #[must_use]
     pub fn list(&self) -> Vec<HostSummary> {
-        self.lock().clone()
+        let mut hosts = self.lock().clone();
+        for host in &mut hosts {
+            host.transport = if host.kind == HostKind::Local {
+                // This process is on this machine: there is no transport to be unsure of.
+                Some(TransportState::Connected)
+            } else {
+                self.connections.transport(&host.id).or(host.transport)
+            };
+            host.connected = matches!(
+                host.transport,
+                Some(
+                    TransportState::Connected
+                        | TransportState::Degraded
+                        | TransportState::Reconciling
+                )
+            );
+        }
+        hosts
     }
 
     /// The helper connections this daemon keeps, one per remote host.
@@ -222,6 +251,7 @@ impl Hosts {
                 id: record.id,
                 kind: record.kind,
                 connected: false,
+                transport: None,
                 capabilities: None,
             });
         }
@@ -239,6 +269,7 @@ fn local_summary() -> HostSummary {
         label: "this machine".to_owned(),
         kind: HostKind::Local,
         connected: true,
+        transport: Some(TransportState::Connected),
         capabilities: Some(HostCapabilities {
             filesystem: true,
             pty: true,
@@ -301,6 +332,7 @@ async fn create(
         id: id.clone(),
         kind: request.kind,
         connected: false,
+        transport: None,
         capabilities: None,
     };
     if !state.hosts().insert(host.clone()) {
@@ -392,6 +424,7 @@ async fn remote(
         Ok(Ok(Ok(capabilities))) => {
             let connected = HostSummary {
                 connected: true,
+                transport: state.hosts().connections().transport(&id),
                 capabilities: Some(capabilities),
                 ..host.clone()
             };
@@ -414,6 +447,8 @@ pub(crate) enum Step {
     Installed,
     /// A shell reading the install script from stdin.
     Install,
+    /// A shell that prints the installed helper's SHA-256.
+    Digest,
 }
 
 /// The program and arguments that run the helper on a host.
@@ -475,13 +510,18 @@ pub(crate) fn remote_command_with(
             args.push(destination);
             match step {
                 Step::Path => args.push(crate::helper::INSTALL_NAME.to_owned()),
-                // `ssh` hands the rest of the line to the remote user's shell, so the
-                // launch is quoted once here and expanded (`$HOME`) there.
+                // `ssh` hands the rest of the line to the remote user's shell. That
+                // shell keeps the script as one argument, and the inner shell expands
+                // `$HOME`.
                 Step::Installed => args.push(format!(
                     "sh -c '{}'",
                     launch_script(dir).replace('\'', "'\\''")
                 )),
                 Step::Install => args.push("sh -s".to_owned()),
+                Step::Digest => args.push(format!(
+                    "sh -c '{}'",
+                    digest_script(dir).replace('\'', "'\\''")
+                )),
             }
             (ssh.to_owned(), args)
         }
@@ -501,6 +541,11 @@ pub(crate) fn remote_command_with(
                     args.push("sh".to_owned());
                     args.push("-s".to_owned());
                 }
+                Step::Digest => {
+                    args.push("sh".to_owned());
+                    args.push("-c".to_owned());
+                    args.push(digest_script(dir));
+                }
             }
             (program, args)
         }
@@ -508,6 +553,7 @@ pub(crate) fn remote_command_with(
             Step::Path => (crate::helper::INSTALL_NAME.to_owned(), Vec::new()),
             Step::Installed => ("sh".to_owned(), vec!["-c".to_owned(), launch_script(dir)]),
             Step::Install => ("sh".to_owned(), vec!["-s".to_owned()]),
+            Step::Digest => ("sh".to_owned(), vec!["-c".to_owned(), digest_script(dir)]),
         },
     }
 }
@@ -515,6 +561,25 @@ pub(crate) fn remote_command_with(
 /// The program a shell should `exec` to start the installed helper on a host.
 fn launch_script(dir: &str) -> String {
     format!("exec \"{}\"", helper_path(dir))
+}
+
+/// The script a host's shell runs to print the installed helper's digest.
+///
+/// Three tools, because a host may have any one of them: `sha256sum` on Linux,
+/// `shasum` on macOS, `openssl` almost everywhere. Exit status `3` with no output
+/// means the host has none of the three, and the daemon says so instead of
+/// pretending it checked.
+fn digest_script(dir: &str) -> String {
+    format!(
+        concat!(
+            "p=\"{path}\"\n",
+            "if command -v sha256sum >/dev/null 2>&1; then sha256sum \"$p\"; exit; fi\n",
+            "if command -v shasum >/dev/null 2>&1; then shasum -a 256 \"$p\"; exit; fi\n",
+            "if command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 \"$p\"; exit; fi\n",
+            "exit 3\n",
+        ),
+        path = helper_path(dir),
+    )
 }
 
 /// Where an installed helper lives, as the host's shell spells it.

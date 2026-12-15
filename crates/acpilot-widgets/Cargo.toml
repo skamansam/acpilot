@@ -1,0 +1,39 @@
+[package]
+name = "acpilot-widgets"
+description = "The acpilot domain elements a Forge document uses: transcript rows, terminal attach and the theme bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# The three pieces here are the acpilot half of the Forge adoption (P17).
+# They are data and rules first, so they build without a graphics stack.
+# A document renders the rows this crate folds.
+# A relay dedupes the bytes it receives.
+# The theme bridge names the tokens a Forge theme draws with.
+# The renderer belongs to the client, so `cargo test --workspace` needs no gpui.
+[features]
+default = []
+# The `ForgeLibrary` a document registers, and the renderer that draws it. Off by
+# default: it compiles a graphics stack for code no host runs yet (ADR 0017).
+forge = ["dep:gpui-forge-runtime"]
+
+[dependencies]
+acpilot-extensions = { workspace = true }
+acpilot-palette = { workspace = true }
+acpilot-proto = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The `ForgeLibrary` seam and its elements. Optional because it brings gpui.
+gpui-forge-runtime = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The parser a document's catalog goes through, so the test that reads the shipped
+# file uses one opinion about validity rather than two. Schema types only: no gpui,
+# and no window (ADR 0017).
+forge-spec = { workspace = true }
+# The state the `forge` tests build by hand: it is already a dependency, and an
+# integration test can only see this section.
+serde_json = { workspace = true }

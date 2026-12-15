@@ -77,6 +77,7 @@ fn host_documents() {
         "label": "This machine",
         "kind": "local",
         "connected": true,
+        "transport": "connected",
         "capabilities": {
             "filesystem": true,
             "pty": true,
@@ -816,6 +817,12 @@ fn every_enum_has_one_stable_wire_spelling() {
     assert_wire!(host::HostKind::Local, "local");
     assert_wire!(host::HostKind::Ssh, "ssh");
     assert_wire!(host::HostKind::Wsl, "wsl");
+
+    // The four states a loaded host is told apart by (issue #405).
+    assert_wire!(host::TransportState::Connected, "connected");
+    assert_wire!(host::TransportState::Degraded, "degraded");
+    assert_wire!(host::TransportState::Disconnected, "disconnected");
+    assert_wire!(host::TransportState::Reconciling, "reconciling");
 
     assert_wire!(lsp::PositionEncoding::Utf8, "utf8");
     assert_wire!(lsp::PositionEncoding::Utf16, "utf16");

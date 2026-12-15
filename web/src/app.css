@@ -63,6 +63,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The daemon's transport state. Only drawn when it is not connected: a healthy
+   host is not news, and a word that is always there stops earning a look. */
+.transport {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+
+.transport[data-state='degraded'] {
+  color: var(--warning);
+}
+
+.transport[data-state='disconnected'] {
+  color: var(--danger);
+}
+
+.transport[data-state='reconciling'] {
+  color: var(--accent-high);
+}
+
 main {
   width: min(64rem, 100%);
   margin: 0 auto;
@@ -151,6 +172,25 @@ button:focus-visible {
 .error {
   color: var(--danger);
   margin: 1rem 0 0;
+}
+
+/* A held buffer the file moved under. The diff is the question and these are the
+   answers, so the box is warning-coloured: nothing on disk changed. */
+.conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-radius: 0.5rem;
+  background: var(--bg-panel);
+}
+
+.conflict p {
+  flex: 1 1 20rem;
+  margin: 0;
 }
 
 .facts {

@@ -5,7 +5,7 @@
 //! and reads the answer off the screen. The design phase's task P0-2 probe drove
 //! `freebuff` and Claude Code through a real turn each with one driver, and every
 //! rule below is one of the failures that probe paid for
-//! (`docs/notes/pty-agents.md`).
+//! (`site/src/content/docs/developers/measurements/pty-agents.md`).
 //!
 //! # What the driver owns, so a profile never repeats it
 //!

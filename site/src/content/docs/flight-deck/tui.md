@@ -317,6 +317,22 @@ buffer nobody has touched says there is nothing to save. The seeded one in
 `--demo` says it has no file behind it. A save is a write to a workspace, and the
 design pass has none.
 
+The daemon holds a save it cannot write rather than losing it. It keeps the text
+against the etag the last read returned, and the window asks it to write again on a
+timer. A file that moved since the read is a conflict. The window then draws a card
+over the pane. `-` is the file's line, `+` is this window's line, and the two are one
+unified diff. The card takes four answers. `Enter` writes this window's buffer over
+the file. `m` writes the merge the daemon worked out. `t` drops the held text and
+shows the file. `d` drops the held text and keeps the pane's draft. `Esc` leaves the
+buffer queued for a later retry. `m` appears in the footer only when a merge exists,
+which is when the two sides touched different lines. Two edits of one line are a
+person's choice, and the card names that in the status line instead. The merge has no
+preview. `m` writes it, and the pane then shows the new text.
+
+The card only ever shows this window's own buffer. The daemon holds a buffer per
+window, keyed by the id the window chose. A conflict that belongs to another window
+is that window's question, and the status line names the path it is waiting on.
+
 The buffer has Vim's visual mode as well. `v` starts a run, the motions extend it,
 and `y` copies it. `d`/`x` delete it in one undo step, and `Esc` or another `v`
 leaves it. `:` opens a command line. `:w` is the same daemon write as `Ctrl-S`.
@@ -358,7 +374,7 @@ being a text field means.
 `acpilot tui --demo` draws the whole shell on a seeded world: files, editor, agent
 sidebar, command palette, which-key hints and the stats bar. It uses no daemon and
 reads nothing from disk. Every command that is not built yet is tagged with the
-task that would build it, so the screen is also the work list. `docs/notes/tui-shell.md`
+task that would build it, so the screen is also the work list. `site/src/content/docs/developers/measurements/tui-shell.md`
 is the layout and the decisions it is meant to settle. The desktop app renders the
 same world when it gets its shell, so the two cannot drift apart. Editor panes,
 inline diffs and the workspace picker are the editor phase (P6).

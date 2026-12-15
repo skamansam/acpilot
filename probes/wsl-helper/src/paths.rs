@@ -451,4 +451,112 @@ mod tests {
         );
         assert_eq!(distro_from_unc(""), None);
     }
+
+    /// The properties the hand written cases only sample.
+    mod generative {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// A segment with no separator, no colon and no edge space, so the trim on
+        /// either side cannot change what it names.
+        fn segment() -> impl Strategy<Value = String> {
+            "[A-Za-z0-9_.-]([A-Za-z0-9_ .-]{0,6}[A-Za-z0-9_.-])?"
+        }
+
+        /// A distro with `C:` and `E:` mounted, and no other drive.
+        fn map() -> WslPathMap {
+            WslPathMap::new("Ubuntu-24.04", ['c', 'e'])
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(512))]
+
+            /// A mounted drive lands under `/mnt`, and it keeps every segment.
+            #[test]
+            fn a_mounted_drive_keeps_every_segment(
+                parts in prop::collection::vec(segment(), 1..5),
+            ) {
+                let windows = format!("C:\\{}", parts.join("\\"));
+                prop_assert_eq!(
+                    map().to_linux(&windows).expect("C: is mounted"),
+                    format!("/mnt/c/{}", parts.join("/"))
+                );
+            }
+
+            /// A drive that is not mounted is an error naming that drive and the
+            /// drives that are, rather than a translation nobody can use.
+            #[test]
+            fn an_unmounted_drive_is_named_in_the_error(
+                drive in prop::char::range('d', 'z'),
+                parts in prop::collection::vec(segment(), 0..4),
+            ) {
+                let windows = format!("{drive}:\\{}", parts.join("\\"));
+                let only_c = WslPathMap::new("Ubuntu-24.04", ['c']);
+                match only_c.to_linux(&windows) {
+                    Err(PathError::UnmountedDrive { drive: found, mounted }) => {
+                        prop_assert_eq!(found, drive.to_ascii_lowercase());
+                        prop_assert_eq!(mounted, vec!['c']);
+                    }
+                    other => prop_assert!(false, "{windows} gave {other:?}"),
+                }
+            }
+
+            /// An absolute Linux path survives the round trip through Windows.
+            #[test]
+            fn an_absolute_linux_path_survives_the_round_trip(
+                parts in prop::collection::vec(segment(), 1..5),
+            ) {
+                let path = format!("/{}", parts.join("/"));
+                let windows = map().to_windows(&path).expect("an absolute path");
+                prop_assert_eq!(map().to_linux(&windows).expect("its own translation"), path);
+            }
+
+            /// A drive path survives the round trip, letter and segments both.
+            #[test]
+            fn a_drive_path_survives_the_round_trip(
+                parts in prop::collection::vec(segment(), 1..4),
+            ) {
+                let windows = format!("E:\\{}", parts.join("\\"));
+                let linux = map().to_linux(&windows).expect("E: is mounted");
+                prop_assert_eq!(map().to_windows(&linux).expect("its own translation"), windows);
+            }
+
+            /// Any text gets an answer rather than a panic, and no answer keeps the
+            /// other platform's separator.
+            #[test]
+            fn arbitrary_text_is_answered_without_the_other_separator(input in ".{0,64}") {
+                if let Ok(linux) = map().to_linux(&input) {
+                    prop_assert!(!linux.contains('\\'), "{input:?} gave {linux:?}");
+                }
+                if let Ok(windows) = map().to_windows(&input) {
+                    prop_assert!(!windows.contains('/'), "{input:?} gave {windows:?}");
+                }
+            }
+
+            /// The translator refuses a UNC path for another distro, and the error
+            /// names both.
+            #[test]
+            fn another_distro_is_refused_by_name(distro in "[A-Za-z0-9-]{1,12}") {
+                prop_assume!(!distro.eq_ignore_ascii_case("Ubuntu-24.04"));
+                let windows = format!("\\\\wsl.localhost\\{distro}\\home");
+                match map().to_linux(&windows) {
+                    Err(PathError::OtherDistro { expected, found }) => {
+                        prop_assert_eq!(expected, "Ubuntu-24.04");
+                        prop_assert_eq!(found, distro);
+                    }
+                    other => prop_assert!(false, "{windows} gave {other:?}"),
+                }
+            }
+
+            /// A UNC path for this distro maps under `/`, segment for segment.
+            #[test]
+            fn a_distro_path_maps_under_the_root(
+                parts in prop::collection::vec(segment(), 1..5),
+            ) {
+                let windows = format!("\\\\wsl.localhost\\Ubuntu-24.04\\{}", parts.join("\\"));
+                let linux = map().to_linux(&windows).expect("this distro");
+                prop_assert_eq!(linux, format!("/{}", parts.join("/")));
+            }
+        }
+    }
 }

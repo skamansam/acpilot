@@ -13,6 +13,13 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-15
 
+- **Added** terminal output coalescing (P19-4). The daemon and helper merge reads
+  into frames at most once per 20 ms and at most 64 KiB. Queues hold at most 1 MiB
+  and drop the oldest chunks. A `frame` notice now carries an optional `skipped`
+  count for dropped bytes. `measurements/terminal-coalescing.md` holds the 100 MB
+  numbers, and `reference/api.md` describes the field. LSP sessions skip an
+  unchanged `didChange` and send `$/cancelRequest` when a request times out.
+
 - **Added** the transport heartbeat (P19-2). The daemon pings every live helper
   every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
   one is `connected` again on its next ping.

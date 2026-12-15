@@ -66,7 +66,7 @@ export function paneWhere(pane: TerminalSummary): string {
  */
 export type AttachNotice =
   | { type: 'attached'; terminal: TerminalSummary; replay_bytes: number; seq: number }
-  | { type: 'frame'; seq: number; cols: number; rows: number }
+  | { type: 'frame'; seq: number; cols: number; rows: number; skipped?: number }
   | { type: 'exit'; code?: number };
 
 /** What a scripted client can do to an attached pane. */

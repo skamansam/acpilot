@@ -5,10 +5,11 @@
 //! enough to read in one sitting and generic enough that the language-intelligence phase (P7) can keep it if the
 //! library's transport abstraction turns out to cost more than it saves.
 //!
-//! It does not implement document sync, cancellation, or progress bookkeeping.
-//! It does answer server-to-client requests instead of ignoring them, because a
-//! server blocked on `client/registerCapability` never answers `initialize` and
-//! the resulting hang looks like a slow index.
+//! It does not implement document sync or progress bookkeeping. It cancels a
+//! request whose deadline passes by sending `$/cancelRequest`, so the server can
+//! stop work nobody is waiting for. It does answer server-to-client requests instead
+//! of ignoring them, because a server blocked on `client/registerCapability` never
+//! answers `initialize` and the resulting hang looks like a slow index.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -206,6 +207,14 @@ impl Server {
         match tokio::time::timeout(timeout, receiver).await {
             Err(_) => {
                 lock(&self.pending).remove(&id);
+                let cancel = json!({
+                    "jsonrpc": "2.0",
+                    "method": "$/cancelRequest",
+                    "params": { "id": id },
+                });
+                if let Err(error) = send(&self.stdin, &cancel).await {
+                    eprintln!("acpilot-lsp: failed to send $/cancelRequest: {error}");
+                }
                 Err(ClientError::Timeout(method.to_owned(), timeout))
             }
             Ok(Err(_)) => Err(ClientError::Closed(method.to_owned())),
@@ -442,5 +451,39 @@ mod tests {
     fn registration_is_acknowledged() {
         let response = answer("client/registerCapability", &json!(1), None);
         assert_eq!(response["result"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_request_asks_the_server_to_cancel_it() {
+        let (client_side, server_in) = tokio::io::duplex(4096);
+        let (_client_read, client_writer) = tokio::io::split(client_side);
+        let (_server_out, client_in) = tokio::io::duplex(4096);
+        let reader = tokio::io::BufReader::new(client_in);
+        let mut client = Server::attach(reader, client_writer);
+        let task = tokio::spawn(async move {
+            let mut reader = tokio::io::BufReader::new(server_in);
+            let request = crate::wire::read_message(&mut reader)
+                .await
+                .expect("a framed request")
+                .expect("a request");
+            let cancel = crate::wire::read_message(&mut reader)
+                .await
+                .expect("a framed cancel")
+                .expect("a cancel");
+            (
+                serde_json::from_slice::<Value>(&request).expect("json"),
+                serde_json::from_slice::<Value>(&cancel).expect("json"),
+            )
+        });
+
+        let error = client
+            .request("textDocument/hover", json!({}), Duration::from_millis(50))
+            .await
+            .expect_err("the server never answers");
+        assert!(matches!(error, ClientError::Timeout(..)), "{error:?}");
+        let (request, cancel) = task.await.expect("the stand-in finishes");
+        assert_eq!(request["method"], "textDocument/hover");
+        assert_eq!(cancel["method"], "$/cancelRequest");
+        assert_eq!(cancel["params"]["id"], request["id"]);
     }
 }

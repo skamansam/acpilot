@@ -169,6 +169,11 @@ pub struct Session {
     encoding: PositionEncoding,
     program: String,
     versions: HashMap<String, i32>,
+    /// The last text sent for each document URI.
+    ///
+    /// A request names the whole buffer on every call, so a repeated question about
+    /// unchanged text would otherwise send an equal `didChange` for every keystroke.
+    sent: HashMap<String, String>,
     warm: bool,
     /// Where each document this session opened lives, by document URI.
     ///
@@ -247,6 +252,7 @@ impl Session {
             encoding,
             program: program.to_owned(),
             versions: HashMap::new(),
+            sent: HashMap::new(),
             warm: false,
             documents: HashMap::new(),
             published: HashMap::new(),
@@ -284,6 +290,11 @@ impl Session {
 
     /// Make `text` the server's idea of `path`, opening or replacing it.
     ///
+    /// Unchanged text sends no notification. Keeping the cached publish also lets
+    /// [`Session::diagnostics`] answer at once while the server still holds that text.
+    /// A changed text clears the publish and sends a new version, so the wait for a
+    /// publish always names the text just sent.
+    ///
     /// # Errors
     ///
     /// A path that is not on this filesystem, or a transport that has gone away.
@@ -295,13 +306,16 @@ impl Session {
     ) -> Result<(), SessionError> {
         let uri = file_uri(path)?;
         let key = uri.to_string();
+        // Remembered because the answers come back naming the URI. This method
+        // opened the document, so only it knows the path.
+        self.documents.insert(key.clone(), path.to_path_buf());
+        if self.sent.get(&key).is_some_and(|sent| sent == text) {
+            return Ok(());
+        }
         // The previous version's problems are not this version's: dropping them here
         // is what makes the wait in [`Session::diagnostics`] wait for a publish about
         // the text that was just sent rather than return the answer to the old one.
         self.published.remove(&key);
-        // Remembered because the answers come back naming the URI, and turning one
-        // into a path is this session's job: it is the only place the path was known.
-        self.documents.insert(key.clone(), path.to_path_buf());
         let version = self.versions.entry(key.clone()).or_insert(0);
         *version += 1;
         let version = *version;
@@ -328,6 +342,7 @@ impl Session {
                 )
                 .await?;
         }
+        self.sent.insert(key, text.to_owned());
         Ok(())
     }
 
@@ -865,5 +880,80 @@ mod tests {
         assert!(locations(&answer).is_empty());
         assert!(locations(&json!(null)).is_empty());
         assert!(locations(&json!({})).is_empty());
+    }
+
+    /// A stand-in server over two duplex pipes: it answers `initialize`, then
+    /// records each notification the client sends. Returns the methods it saw.
+    fn stand_in() -> (crate::client::Server, tokio::task::JoinHandle<Vec<String>>) {
+        let (client_side, server_in) = tokio::io::duplex(4096);
+        let (_client_read, client_writer) = tokio::io::split(client_side);
+        let (mut server_out, client_in) = tokio::io::duplex(4096);
+        let reader = tokio::io::BufReader::new(client_in);
+        let server = crate::client::Server::attach(reader, client_writer);
+        let task = tokio::spawn(async move {
+            let mut server_reader = tokio::io::BufReader::new(server_in);
+            let mut seen = Vec::new();
+            loop {
+                let Ok(Some(body)) = crate::wire::read_message(&mut server_reader).await else {
+                    break;
+                };
+                let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+                    continue;
+                };
+                if let Some(method) = message.get("method").and_then(Value::as_str) {
+                    seen.push(method.to_owned());
+                    if method == "initialize" {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        let response = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "capabilities": { "positionEncoding": "utf-8" } }
+                        });
+                        let body = serde_json::to_vec(&response).expect("json");
+                        crate::wire::write_message(&mut server_out, &body)
+                            .await
+                            .expect("the answer sends");
+                    }
+                }
+                if seen.len() >= 4 {
+                    break;
+                }
+            }
+            seen
+        });
+        (server, task)
+    }
+
+    #[tokio::test]
+    async fn unchanged_text_does_not_send_a_second_did_change() {
+        let (server, task) = stand_in();
+        let root = std::env::temp_dir();
+        let path = root.join("acpilot-session-dedupe.rs");
+        let mut session = Session::attach(server, "stand-in", &root)
+            .await
+            .expect("the handshake completes");
+        session
+            .open(&path, "rust", "fn a() {}")
+            .await
+            .expect("the first open");
+        session
+            .open(&path, "rust", "fn a() {}")
+            .await
+            .expect("the same text");
+        session
+            .open(&path, "rust", "fn a() {} \n")
+            .await
+            .expect("the changed text");
+        let seen = task.await.expect("the stand-in finishes");
+        assert_eq!(
+            seen,
+            vec![
+                "initialize",
+                "initialized",
+                "textDocument/didOpen",
+                "textDocument/didChange",
+            ],
+            "unchanged text sent a second sync"
+        );
     }
 }

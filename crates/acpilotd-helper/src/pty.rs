@@ -22,18 +22,20 @@ use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use serde_json::{Value, json};
 
 use crate::Failure;
 use crate::base64;
+use crate::coalesce::{FRAME_BYTES, FRAME_WINDOW, TailQueue};
 use crate::output::Output;
 
-/// How much one `pty.data` notification carries.
+/// How much one read pulls from the PTY before the coalescer collects it.
 ///
-/// One read is one frame on the daemon's side, for the same reason its own terminal
-/// reads in kilobytes: a pane that redraws forty times for one screenful flickers.
+/// The sender merges reads over a frame window, so this stays small enough to keep
+/// the PTY draining while the frame budget stays bounded.
 const READ: usize = 8192;
 
 /// One running program and the master side of its terminal.
@@ -164,10 +166,10 @@ impl Sessions {
                 },
             );
 
-        // The reader is the terminal's voice: every byte the program writes is one
-        // notification, and the exit is the last one. It is a thread rather than a
-        // poll because the daemon needs the bytes as they arrive, not at the next
-        // time it happens to ask.
+        // The reader is the terminal's voice. It publishes one coalesced notification
+        // per frame window, and the exit is the last one. It is a thread rather than a
+        // poll because the daemon needs the bytes as they arrive. The daemon cannot wait
+        // for the next time it happens to ask.
         let sessions = Arc::clone(self);
         std::thread::Builder::new()
             .name(format!("acpilot-helper-pty-{id}"))
@@ -291,23 +293,67 @@ impl Sessions {
 }
 
 /// Read one terminal until it ends, and tell the daemon about both.
+///
+/// A reader thread fills a bounded [`TailQueue`], and this thread publishes at most
+/// one `pty.data` frame per [`FRAME_WINDOW`]. A flood therefore costs bounded
+/// memory and a bounded notification rate.
 fn pump(sessions: Arc<Sessions>, id: u32, mut reader: Box<dyn Read + Send>) {
-    let mut buffer = [0u8; READ];
+    let queue = Arc::new(TailQueue::new());
+    let feeding = Arc::clone(&queue);
+    let reading = std::thread::Builder::new()
+        .name(format!("acpilot-helper-pty-reader-{id}"))
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let mut buffer = [0u8; READ];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => feeding.push(buffer[..read].to_vec()),
+                    // A signal interrupted the read. The terminal is still there.
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    // `EIO` on a closed PTY is EOF on unix. A read failure has nothing
+                    // else to mean here. The exit status below is the real answer.
+                    Err(_) => break,
+                }
+            }
+            feeding.close();
+        });
+    let reading = match reading {
+        Ok(handle) => Some(handle),
+        Err(_) => {
+            queue.close();
+            None
+        }
+    };
+
+    let mut next: Option<Instant> = None;
+    let mut reported_skipped = 0u64;
     loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => sessions.send(&json!({
+        let batch = queue.take_batch(next, FRAME_BYTES);
+        if !batch.bytes.is_empty() {
+            let skipped = batch.skipped.saturating_sub(reported_skipped);
+            reported_skipped = batch.skipped;
+            let mut params = json!({ "id": id, "data": base64::encode(&batch.bytes) });
+            if skipped > 0 {
+                params["skipped"] = json!(skipped);
+            }
+            sessions.send(&json!({
                 "jsonrpc": "2.0",
                 "method": "pty.data",
-                "params": { "id": id, "data": base64::encode(&buffer[..read]) },
-            })),
-            // A signal interrupted the read; the terminal is still there.
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            // `EIO` on a closed PTY is EOF on unix, and there is nothing else a read
-            // failure can mean here: the exit status below is the real answer.
-            Err(_) => break,
+                "params": params,
+            }));
+            next = Some(Instant::now() + FRAME_WINDOW);
+        } else if !batch.done {
+            next = None;
+        }
+        if batch.done {
+            break;
         }
     }
+    if let Some(reading) = reading {
+        let _ = reading.join();
+    }
+
     let code = {
         let mut terminals = sessions
             .terminals

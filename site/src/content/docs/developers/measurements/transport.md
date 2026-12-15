@@ -12,6 +12,11 @@ generated:
   at: "2026-12-09T00:00:00Z"
 ---
 
+> **Followed by** [the heartbeat note](../transport-heartbeat/) (2026-12-15).
+> The daemon now pings idle hosts in the background, so the "no background
+> heartbeat" statement below describes the call path that still applies while a
+> call is in flight. The numbers in this note were not changed.
+
 Measured 2026-12-09 on Linux under WSL2 (kernel
 6.18.58.1-microsoft-standard-WSL2, x86_64), on `Sam-Redshred`, an Intel Core
 Ultra 9 275HX with 24 CPUs, in a debug build.

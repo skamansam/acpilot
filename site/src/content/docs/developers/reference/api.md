@@ -368,7 +368,10 @@ on a host that can edit files but cannot start a process.
 reaches the host in this process. That is not the same fact as `connected: false`.
 One is no news and the other is a failure. `degraded` is the state issue #405 is
 about. The helper is alive and did not answer a one-second probe in time, because
-the host is under a build. A client must keep its buffers, terminals and session
+the host is under a build. The daemon pings every live helper every 500 ms while
+idle. A stopped helper becomes `degraded` within 1.5 s. A continued one becomes
+`connected` on its next ping. A call in flight still learns of a stall from its
+twenty-second budget. A client must keep its buffers, terminals and session
 open in that state and show it, rather than reloading a workspace that is not gone.
 `connected` is true for `connected`, `degraded` and `reconciling`, because the host
 answered at some point and the pipe did not end.

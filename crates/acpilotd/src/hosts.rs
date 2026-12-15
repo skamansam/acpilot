@@ -75,9 +75,14 @@ pub struct Hosts {
 
 impl Default for Hosts {
     fn default() -> Self {
+        let connections = Arc::new(crate::helper::Connections::new());
+        // The monitor starts with the connections it watches, so every daemon has
+        // it. A test that builds `Connections` directly opts in by calling
+        // `start_heartbeat` (issue #405).
+        connections.start_heartbeat();
         Self {
             known: Mutex::new(vec![local_summary()]),
-            connections: Arc::new(crate::helper::Connections::new()),
+            connections,
             ssh: Mutex::new(None),
             identities: RwLock::new(HashMap::new()),
         }

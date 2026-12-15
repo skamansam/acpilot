@@ -3780,7 +3780,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     answer for one connection carrying everything, and D30 still decides it. What landed instead was
     the liveness probe below, which answers the same question for the shared per-host connection
     without a protocol break.
-- [ ] **P19-2 · Four-state transport health, as data** (3d)
+- [x] **P19-2 · Four-state transport health, as data** (3d)
   - `connected`, `degraded`, `disconnected`, `reconciling`, decided by the daemon and exposed on the
     host and session rows, so every client renders one badge from one fact. 3 s without a lane-0
     pong is `degraded`; EOF, a child exit or a user abort is `disconnected`.
@@ -3799,9 +3799,22 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     is not read as the next call's. A dead pipe is `disconnected` and the next call dials again
     through `reconciling`. Tests: `helper::tests::a_stalled_helper_is_degraded_and_a_dead_one_is_disconnected`
     drives two real `sh` stand-ins, and `wire_contract.rs` pins the four wire spellings.
-  - **Open:** no background heartbeat, so a host that goes quiet while nothing calls it keeps the
-    state of its last call. The 3 s and 45 s thresholds are not measured. No client draws the state
-    (P19-7), and `reconciling` is momentary rather than a period a person can see.
+  - **Heartbeat 2026-12-15:** the daemon pings every live helper every 500 ms while
+    nothing else calls it. A ping that goes unanswered for the one-second probe ceiling marks
+    the host `degraded`, and a pong returns it to `connected`. The monitor skips a tick while a
+    call holds the connection, so it never delays a request. Test:
+    `helper::tests::a_stopped_helper_is_named_degraded_by_the_heartbeat_and_returns_on_continue`
+    stops and continues a real shell stand-in. `measurements/transport-heartbeat.md` holds the
+    numbers.
+  - **Result:** the four states are data on `HostSummary.transport`, overlaid from the live
+    connection at read time. The daemon names a stalled host two ways: the heartbeat for an idle
+    host, measured at 1.5 s to `degraded` and 0.5 s back to `connected` on `CONT`, and the
+    twenty-second call budget for a call in flight, measured at 20.000 s with 3.8 ms to recover.
+    The one-second probe guards the next call after a stall.
+  - **Open:** the 45 s `disconnected` threshold is not implemented, and a stopped helper stays
+    `degraded` until a call finds the pipe ended. The heartbeat skips while a call holds the
+    connection, so a call in flight still detects a stall at its own budget. `reconciling` is
+    momentary rather than a period a person can see.
 - [ ] **P19-3 · Edit outbox and buffer reconciliation** (4d)
   - Each open buffer carries `base_hash` and a local revision. While degraded, edits queue in a
     bounded outbox. On reconcile, an unchanged `base_hash` flushes the queue in order. A changed one

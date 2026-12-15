@@ -11,6 +11,14 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-15
+
+- **Added** the transport heartbeat (P19-2). The daemon pings every live helper
+  every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
+  one is `connected` again on its next ping.
+  `measurements/transport-heartbeat.md` holds the numbers, and `reference/api.md`
+  and the design page describe the two detection paths.
+
 ## 2026-12-14
 
 - **Recorded** the terminal route upstream added. `forge-term-pty` and

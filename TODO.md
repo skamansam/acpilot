@@ -3866,7 +3866,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
     the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather
     than replaying it silently; a permission answer is retried with the same id and applied once.
-- [ ] **P19-4 · PTY coalescing and cancellation** (2d)
+- [x] **P19-4 · PTY coalescing and cancellation** (2d)
   - Coalesce terminal output into 16–30 ms frames, or keep a fixed tail with a skipped-byte marker,
     so a verbose build costs bounded memory and a bounded frame rate. Debounce LSP document sync and
     cancel an in-flight completion or hover when the cursor moves.
@@ -3879,10 +3879,30 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     frame a caller is about to consume saves nothing. `RemotePty` reports what a pane cost and logs
     it once when the terminal ends. Tests: two in `pty_remote::tests` (the bound holds and every
     byte is queued or counted; an oversized read survives and a closed queue ends the reader).
-  - **Open:** the 16–30 ms coalescing window, and the helper's own read pace, which is still one
-    notification per 8 KiB read. A pane cannot draw the dropped count yet: `skipped_bytes` is
-    logged, not sent, because a `TerminalNotice` variant is a wire change and belongs with P19-5's
-    attach cursor.
+  - **Result 2026-12-15:** the daemon pump and the helper both use a bounded coalescing queue.
+    The daemon draws at most one frame per 20 ms and at most 64 KiB per frame. The helper publishes
+    at most one `pty.data` notification per 20 ms and adds its dropped count to the notification.
+    Each queue holds 1 MiB, drops the oldest whole chunks, and counts every dropped byte. The
+    daemon adds the remote reader's count to the pump's count. A `frame` notice now carries an
+    optional `skipped` field, so a pane can read the dropped count without a new notice variant.
+    Tests: five in `terminal_output::tests`; one in `terminals::tests` for the published skipped
+    count; two in the helper's `coalesce::tests`; `crates/acpilotd/tests/terminal_coalescing.rs`
+    drives a real 100 MB flood and asserts a readable `TAIL-READY` tail, a non-zero skipped count,
+    and fewer than 1,200 frames. `measurements/terminal-coalescing.md` records 35 frames,
+    104,364,096 skipped bytes, and 0.450 ms maximum typing-write latency in 0.624 s. The LSP
+    client sends `$/cancelRequest` when a request spends its deadline (`client::tests`), and a
+    session skips an unchanged `didChange` (`session::tests`). A new `POST /v1/files/hover` and
+    `POST /v1/files/completion` pair asks the server at the caret. A new request for the same
+    document cancels the request in flight for that document, and the daemon sends
+    `$/cancelRequest` to the server. Tests: two in `client::tests` for cancellation before and
+    during a request, two in `session::tests` for the hover and completion answers, and three in
+    `lsp::tests` for the slot table and a moved cursor cancelling an in-flight hover or
+    completion.
+  - **Open:** the TUI has no hover or completion popup yet, so it sends neither request. The LSP
+    document sync skips unchanged text, but it has no timer debounce because the daemon sends the
+    buffer with each request rather than over a push channel. The pane does not draw the skipped
+    count yet. The agent-terminal path still feeds one chunk at a time. A remote terminal holds up
+    to 2 MiB across its two queues.
 - [x] **P19-5 · Resumable terminal attach** (3d)
   - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
     answers from its screen model, so a reconnect mid-build shows the current screen and the

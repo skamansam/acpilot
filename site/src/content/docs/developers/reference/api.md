@@ -765,6 +765,20 @@ rows' lines come back from the machine that has the file. A server on a host is 
 per workspace root and language, so two workspaces on one host are two indexes. It
 is stopped by the same idle sweep as a local one.
 
+`POST /v1/files/hover` takes `PositionRequest { path, offset, text?, workspace? }`.
+`offset` counts characters in the buffer. The answer is `FileHover { server?,
+encoding?, contents? }`. An absent `server` means nothing answered. An absent
+`contents` is a server that has nothing to show.
+
+`POST /v1/files/completion` takes the same request. The answer is `FileCompletion
+{ server?, encoding?, items }`, and each row is `CompletionItem { label, detail?,
+kind?, insert_text? }`. An absent `server` means nothing answered. An empty `items`
+list is a server that has nothing to offer.
+
+A new hover or completion request for the same document cancels the request that
+is in flight for that document. The daemon sends `$/cancelRequest` to the server.
+The cancelled request answers with no `server`, and the newer request runs.
+
 `POST /v1/files/format` takes `FileFormatRequest { path, text, workspace? }` and
 asks that server to format the buffer. It answers `FileFormat { path, text,
 formatted, server?, reason? }`. `formatted` is true only when a server answered, and
@@ -1059,7 +1073,7 @@ output can contain anything a shell can print:
 | client → daemon | text | `{"type":"resize","cols":100,"rows":30}` or `{"type":"detach"}` |
 | daemon → client | text | `{"type":"attached","terminal":{…},"seq":n,"replay_bytes":n}` first |
 | daemon → client | binary | Exactly `replay_bytes` of screen, then live output |
-| daemon → client | text | `{"type":"frame","seq":n,"cols":n,"rows":n}`, before each live frame |
+| daemon → client | text | `{"type":"frame","seq":n,"cols":n,"rows":n,"skipped":n}`, before each live frame |
 | daemon → client | text | `{"type":"exit","code":0}` last, then the socket closes |
 
 `attached` is always the first frame, and its `seq` is the last sequence the replay
@@ -1068,7 +1082,10 @@ terminal's current screen drawn with the escape sequences that reproduce it. Tha
 why attaching late is the normal case rather than a race. A pane that opens on a
 command that finished two minutes ago shows what it printed. Live output follows, and
 a `frame` notice names each chunk's sequence and the grid the daemon laid it out at.
-A pane can then tell a repeated frame from a lost one.
+A pane can then tell a repeated frame from a lost one. The daemon draws at most
+one frame per 20 ms and caps the screen pump queue at 1 MiB. The `skipped` field
+in a `frame` notice names bytes the daemon dropped since the previous frame.
+Absent means zero.
 
 `WS /v1/terminals/{id}/attach?since=n` attaches from a cursor: `n` is the last
 sequence the pane drew. The daemon keeps the tail of the program's output, up to

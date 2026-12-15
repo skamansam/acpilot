@@ -120,6 +120,11 @@ pub enum TerminalControl {
 ///
 /// The sequence numbers are the reason this is not only a byte stream. A pane that
 /// reconnects names the last one it drew, and the daemon answers from there.
+/// Hide a zero byte count from the wire.
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TerminalNotice {
@@ -144,6 +149,10 @@ pub enum TerminalNotice {
         cols: u16,
         /// Rows the bytes were laid out at.
         rows: u16,
+        /// Bytes the daemon dropped before this frame because the pump fell behind.
+        /// Absent means zero.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        skipped: u64,
     },
     /// The process ended. The stream closes after this frame.
     Exit {

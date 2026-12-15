@@ -343,6 +343,78 @@ pub struct DiagnosticsNotice {
     pub problems: FileDiagnostics,
 }
 
+/// Request body for `POST /v1/files/hover` and `POST /v1/files/completion`.
+///
+/// The path names the file and the offset names the caret in that file. The offset
+/// counts characters, because a pane places a caret on a glyph. The text is the
+/// open buffer when the client has one. The answer is then about what the person
+/// sees, not about the last save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PositionRequest {
+    /// Workspace id, when the client names one. The daemon serves exactly one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// The file the caret is in, workspace-relative.
+    pub path: String,
+    /// The caret's offset in the file, counted in characters.
+    pub offset: usize,
+    /// The buffer as the editor holds it. Absent means the file on disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What the language server says about the token under the caret.
+///
+/// `server` absent means nothing answered: no server for the language, none
+/// installed, a server that would not start, or a request a newer cursor
+/// position cancelled. `contents` absent is a server saying it has nothing to
+/// show, which is an answer rather than a failure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct FileHover {
+    /// The command that answered, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The encoding the server chose, when a server answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<crate::lsp::PositionEncoding>,
+    /// The text to show, when the server has something to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents: Option<String>,
+}
+
+/// One completion row a language server offered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CompletionItem {
+    /// The text a popup lists for this row.
+    pub label: String,
+    /// Extra information for the row, when the server sends some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The protocol's completion kind number, when the server names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<u32>,
+    /// The text an editor inserts, when it differs from the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insert_text: Option<String>,
+}
+
+/// What a language server offers at the caret.
+///
+/// `server` absent means nothing answered, for the same reasons as
+/// [`FileHover::server`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct FileCompletion {
+    /// The command that answered, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The encoding the server chose, when a server answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<crate::lsp::PositionEncoding>,
+    /// The rows the server offered, in its order.
+    #[serde(default)]
+    pub items: Vec<CompletionItem>,
+}
+
 /// Request body for `PUT /v1/files`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct FileWriteRequest {

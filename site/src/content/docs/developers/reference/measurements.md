@@ -35,6 +35,7 @@ concept names its original file under `sources`.
 | [resources](../../measurements/resources/) | Every program's CPU and memory |
 | [ssh-agent](../../measurements/ssh-agent/) | Design phase's task P0-4 — ACP over an SSH channel, and a PTY beside it |
 | [stale-branch-audit](../../measurements/stale-branch-audit/) | Stale branch audit: what `main` holds |
+| [terminal-coalescing](../../measurements/terminal-coalescing/) | P19-4 — a 100 MB terminal flood, bounded frames and typing |
 | [transport](../../measurements/transport/) | P19-8 — stall detection and recovery on the call path |
 | [transport-heartbeat](../../measurements/transport-heartbeat/) | P19-2 — an idle helper that stops, and continues |
 | [tui-shell](../../measurements/tui-shell/) | The TUI shell: a design pass |

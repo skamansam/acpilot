@@ -84,6 +84,7 @@ async fn resumed_terminal(mut socket: WebSocket) {
         seq: 8,
         cols: 100,
         rows: 30,
+        skipped: 2,
     };
     let text = serde_json::to_string(&frame).expect("a notice is serialisable");
     let _ = socket.send(Message::Text(text.into())).await;
@@ -174,6 +175,7 @@ async fn a_resume_reads_the_cursor_and_the_frames_that_follow_it() {
             seq: 8,
             cols: 100,
             rows: 30,
+            skipped: 2,
         },
         "the bytes after the cursor are numbered and sized"
     );

@@ -11,11 +11,25 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-14
+
+- **Recorded** why the window cannot load the document yet. The window builds on
+  `gpui` 0.2.2, and `gpui-kit` 0.8.1 draws on the crate `gpui-pre` 0.3.10, so a
+  `ForgeView` cannot be an element in this window. ADR 0016 §5 already asked for the
+  version move first. The note is in the design page and in `TERMINAL.md`.
+
 ## 2026-12-13
 
-- **Added** the design note for the window's move onto `ForgeView`. It names the six
-  parts of the shell that still have no catalog element, and the order that keeps the
-  window working at each step.
+- **Added** the design note for the window's move onto `ForgeView`. It names the parts
+  of the shell that still have no catalog element, and the order that keeps the window
+  working at each step.
+- **Changed** the acpilot catalog for the rest of the shell. `Header`, `Footer`,
+  `About` and `Composer` declare the title strip, the footer, the build facts and the
+  commit message. `AcpilotLibrary` now draws `Profiles`, `Palette`, `Source` and
+  `Stats` instead of the placeholder.
+- **Added** the desktop document at `crates/acpilot-gui/acpilot.forge.yaml`. It names
+  the transcript and `forge.Preview#term` in stream mode, and `terminal::frame_value`
+  writes the slot that pane paints from.
 - **Changed** the acpilot catalog. `Profiles`, `Palette`, `Source` and `Stats` declare
   the props and events the desktop shell draws. `crates/acpilot-widgets/tests/forge_catalog.rs`
   pins them through Forge's own parser.

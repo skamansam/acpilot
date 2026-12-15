@@ -145,6 +145,40 @@ impl AttachRelay {
     }
 }
 
+/// The state slot a Forge `Preview` pane reads its frames from.
+///
+/// Forge addresses a pane's stream as `preview.panes.<id>.frame`, and it sanitizes
+/// the id because a binding path cannot carry a hyphen. A host that built the path
+/// itself could spell it differently from the pane, so the rule lives here once.
+#[must_use]
+pub fn frame_slot(pane: &str) -> String {
+    let safe: String = pane
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("preview.panes.{safe}.frame")
+}
+
+/// One frame as the value the pane's slot takes.
+///
+/// `data` is a string because Forge reads the slot with `as_str`. Bytes that are not
+/// UTF-8 become U+FFFD, which is the character a terminal shows for them anyway.
+#[must_use]
+pub fn frame_value(frame: &Frame) -> serde_json::Value {
+    serde_json::json!({
+        "seq": frame.seq,
+        "cols": frame.cols,
+        "rows": frame.rows,
+        "data": String::from_utf8_lossy(&frame.data),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +283,42 @@ mod tests {
         ));
         let step = relay.accept(frame(3, 120, 40));
         assert!(matches!(step, Step::Draw(Delivery { resized: None, .. })));
+    }
+
+    #[test]
+    fn the_slot_is_the_one_forge_panes_read() {
+        assert_eq!(frame_slot("term"), "preview.panes.term.frame");
+        assert_eq!(
+            frame_slot("term-1"),
+            "preview.panes.term_1.frame",
+            "a hyphen would not parse as a binding path"
+        );
+    }
+
+    #[test]
+    fn a_frame_becomes_the_value_the_pane_paints_from() {
+        let value = frame_value(&Frame {
+            seq: 7,
+            cols: 80,
+            rows: 24,
+            data: b"\x1b[2Jhi".to_vec(),
+        });
+
+        assert_eq!(value["seq"], 7);
+        assert_eq!(value["cols"], 80);
+        assert_eq!(value["rows"], 24);
+        assert_eq!(value["data"], "\u{1b}[2Jhi");
+    }
+
+    #[test]
+    fn bytes_that_are_not_text_arrive_as_the_replacement_character() {
+        let value = frame_value(&Frame {
+            seq: 1,
+            cols: 80,
+            rows: 24,
+            data: vec![0xff, b'a'],
+        });
+
+        assert_eq!(value["data"], "\u{fffd}a");
     }
 }

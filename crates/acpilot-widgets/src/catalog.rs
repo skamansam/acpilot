@@ -39,6 +39,10 @@ mod tests {
             "  Palette:",
             "  Source:",
             "  Stats:",
+            "  Header:",
+            "  Footer:",
+            "  About:",
+            "  Composer:",
         ] {
             assert!(
                 CATALOG.contains(element),

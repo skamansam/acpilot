@@ -28,6 +28,10 @@ fn forge_parses_the_catalog_this_crate_ships() {
         "Palette",
         "Source",
         "Stats",
+        "Header",
+        "Footer",
+        "About",
+        "Composer",
     ] {
         assert!(
             catalog.element(element).is_some(),
@@ -112,6 +116,50 @@ fn a_shell_pane_declares_the_props_and_events_that_draw_it() {
             ],
             events: &[],
         },
+        Pane {
+            name: "Header",
+            props: &[("title", "string")],
+            events: &[],
+        },
+        Pane {
+            name: "Footer",
+            props: &[
+                ("profile", "string"),
+                ("detail", "string"),
+                ("hints", "string"),
+            ],
+            events: &[],
+        },
+        Pane {
+            name: "About",
+            props: &[
+                ("items", "list<map>"),
+                ("title", "string"),
+                ("tagline", "string"),
+                ("close", "string"),
+            ],
+            events: &["close"],
+        },
+        Pane {
+            name: "Composer",
+            props: &[
+                ("text", "string"),
+                ("placeholder", "string"),
+                ("session", "string"),
+                ("staged", "number"),
+                ("note", "string"),
+                ("hint", "string"),
+            ],
+            events: &[
+                "draft",
+                "review",
+                "confirm",
+                "cancel",
+                "next_session",
+                "previous_session",
+                "close",
+            ],
+        },
     ];
     for pane in &panes {
         let element = catalog
@@ -169,6 +217,38 @@ fn every_list_a_pane_draws_takes_a_binding() {
             "{pane}.{list} must take `bind $path`: one state object repaints every pane"
         );
     }
+}
+
+/// A prop whose type is a closed set of words.
+fn words(catalog: &Catalog, element: &str, prop: &str) -> Vec<String> {
+    match catalog
+        .element(element)
+        .and_then(|held| held.prop(prop))
+        .map(|held| held.ty.clone())
+    {
+        Some(forge_spec::catalog::PropType::Enum(values)) => values,
+        other => panic!("{element}.{prop} is not an enum: {other:?}"),
+    }
+}
+
+/// The words a document may write are the words the shell draws.
+///
+/// A word the catalog does not list fails a document rather than drawing nothing, so
+/// the list is the contract. `confirm` is in both lists on purpose: a transport that
+/// is reconnecting and a commit that waits for a yes are different facts.
+#[test]
+fn the_word_props_name_the_words_the_shell_draws() {
+    let catalog = parsed();
+    assert_eq!(
+        words(&catalog, "Header", "transport"),
+        ["connected", "degraded", "disconnected", "reconnecting"],
+        "the four transport words the badge draws"
+    );
+    assert_eq!(
+        words(&catalog, "Composer", "state"),
+        ["edit", "drafting", "committing", "confirm"],
+        "the four composer states the title names"
+    );
 }
 
 #[test]

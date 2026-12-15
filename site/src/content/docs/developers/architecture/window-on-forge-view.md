@@ -133,7 +133,9 @@ the order of work below.
 The terminal is not a catalog gap either. The catalog declares `acpilot.Terminal`, and
 a `forge.Preview` pane in stream mode draws a terminal from state today. The emulator
 accessor that gpui-forge#194 asks for serves only an arm that owns the grid itself.
-`crates/acpilot-widgets/TERMINAL.md` records both routes.[^issue194]
+Upstream now also ships `forge-term-pty` and `forge_term::view::TermHost`, which a
+pane can use after a pin bump. `crates/acpilot-widgets/TERMINAL.md` records the three
+routes.[^issue194]
 
 ## The order of work
 

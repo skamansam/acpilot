@@ -13,6 +13,10 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-14
 
+- **Recorded** the terminal route upstream added. `forge-term-pty` and
+  `forge_term::view::TermHost` are newer than the pin, so a gui pane that wants them
+  needs a pin bump and the gpui move first. The design page and `TERMINAL.md` say so.
+
 - **Recorded** why the window cannot load the document yet. The window builds on
   `gpui` 0.2.2, and `gpui-kit` 0.8.1 draws on the crate `gpui-pre` 0.3.10, so a
   `ForgeView` cannot be an element in this window. ADR 0016 §5 already asked for the

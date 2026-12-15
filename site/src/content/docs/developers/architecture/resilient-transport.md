@@ -25,7 +25,7 @@ sources:
     title: "The plan text, phases P3, P8 and P19"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-08T13:00:00Z"
+  at: "2026-12-15T00:00:00Z"
 ---
 
 A WSL host under `cargo build` is not disconnected. It is busy. The pipe stalls,
@@ -45,8 +45,10 @@ kind. It names no route path.
 - a bounded one-megabyte queue per remote terminal, which drops the oldest chunks
   and counts them.
 
-Framing, the edit outbox, the resumed attach and the client badge are still the
-phase's work. P19 records each one.
+A background heartbeat followed on 2026-12-15. It marks an idle helper
+`degraded` within 1.5 s when the helper stops. It marks the helper `connected`
+again on its next ping after it continues. Framing still waits on D30, and P19
+records each remaining piece.
 
 ## What already works
 
@@ -96,12 +98,17 @@ protocol until it can. That is a fallback, not a silent downgrade.
 
 ## Part two: the state model
 
-Framing waits on D30, so the shipped detector does not watch a lane-0 pong. It
-marks a host `degraded` when a call spends its twenty-second budget. It probes a
-degraded host with a one-second `ping` before the next call spends the budget
-again. The numbers are in [the transport
-measurement](/acpilot/developers/measurements/transport/). The 3 s and 45 s figures below
-describe the framed transport this note proposes, not the one this build runs.
+Framing waits on D30, so the shipped detector does not watch a lane-0 pong. Two
+paths name a stalled host. The daemon pings every live helper every 500 ms while
+nothing calls it, and marks a host `degraded` when a ping spends the one-second
+probe ceiling. A pong returns the host to `connected`. A call in flight still
+spends its twenty-second budget. Only then does the host become `degraded`. The
+next call probes a degraded host with the same one-second `ping`. The numbers
+are in [the call-budget
+measurement](/acpilot/developers/measurements/transport/) and [the heartbeat
+measurement](/acpilot/developers/measurements/transport-heartbeat/). The
+shipped heartbeat names a stopped idle host within 1.5 s. The 45 s figure below
+describes the framed transport this note proposes, not the one this build runs.
 
 Four states, and only one of them is fatal:
 
@@ -127,10 +134,11 @@ The state is daemon state, exposed as data, so the TUI, the desktop app and the
 browser render the same badge from the same fact. A client that computes its own
 timeout produces a second opinion, and the two disagree exactly when it matters.
 
-The thresholds are proposals, and a measurement note should replace them with
-numbers. Three seconds without a pong is `degraded`. Forty-five seconds is
-`disconnected` for a human's session, and longer for an agent's turn, because a
-turn in flight is not a dead client.
+The shipped heartbeat uses the probe ceiling: one unanswered ping after the
+500 ms interval names a host `degraded`, measured at 1.5 s or less. That is
+inside the three seconds diagrammed above. Forty-five seconds as `disconnected`
+is still a proposal. This build does not implement it. A dead pipe or a stopped
+helper stays `degraded` until a call finds the pipe ended.
 
 ## Part three: what the client does with the gap
 

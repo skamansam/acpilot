@@ -38,8 +38,9 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use acpilot_proto::host::{HostCapabilities, HostKind, TransportState};
@@ -99,6 +100,13 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// The point is to be cheaper than the twenty seconds a call would otherwise spend
 /// learning the same thing (issue #405).
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How often the monitor pings a live helper when nothing else is calling it.
+///
+/// A host that goes quiet while idle must not keep the state of its last call.
+/// Half a second plus the one-second probe ceiling names a stall in at most
+/// 1.5 s. That is inside the three seconds the design note promises (issue #405).
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Why a call to a helper produced no answer.
 ///
@@ -793,6 +801,9 @@ pub struct Connections {
     bundle: Mutex<Option<Vec<u8>>>,
     /// How long the daemon waits for one answer, when a test needs it shorter.
     timeout: Mutex<Option<Duration>>,
+    /// Set when a caller asked the monitor to run, so a second call is not a
+    /// second thread.
+    heartbeat: AtomicBool,
 }
 
 /// One host's transport, as last observed.
@@ -808,6 +819,48 @@ impl Connections {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Start the background monitor that pings idle hosts.
+    ///
+    /// Without it, a host that goes quiet while idle keeps the state of its last
+    /// call. A stopped helper becomes degraded only when someone calls it
+    /// (issue #405). The thread holds a weak reference, so dropping the
+    /// registry ends the monitor on its next tick.
+    pub fn start_heartbeat(self: &Arc<Self>) {
+        if self.heartbeat.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(HEARTBEAT_INTERVAL);
+                let Some(connections) = weak.upgrade() else {
+                    return;
+                };
+                connections.heartbeat_tick();
+            }
+        });
+    }
+
+    /// One pass of the monitor: ping every connection once, and record what the
+    /// answer says.
+    ///
+    /// A call in flight holds `live` and is already exercising the transport,
+    /// so this pass skips while the map is busy rather than queue behind it.
+    /// The probe's one-second ceiling bounds how long a stalled host can hold
+    /// the lock.
+    fn heartbeat_tick(&self) {
+        let Ok(mut live) = self.live.try_lock() else {
+            return;
+        };
+        for id in live.keys().cloned().collect::<Vec<_>>() {
+            let Some(connection) = live.get_mut(&id) else {
+                continue;
+            };
+            let answer = connection.ping_within(PROBE_TIMEOUT).map(|()| Value::Null);
+            self.observe(&id, &answer, &mut live);
+        }
     }
 
     /// Say where a host should put the helper, without touching this process's
@@ -1304,6 +1357,82 @@ done
             Some(TransportState::Disconnected),
             "a pipe that ended is disconnected"
         );
+    }
+
+    #[test]
+    fn the_heartbeat_names_a_silent_helper_degraded_and_recovers_on_a_pong() {
+        use acpilot_proto::host::TransportState;
+        use std::time::{Duration, Instant};
+
+        // A silent helper is a helper that answers nothing while its pipe stays
+        // open. The stand-in goes quiet on `ping` while the marker file exists,
+        // which is a state POSIX `sh` can produce on every host this suite runs.
+        // The Unix signal spelling of the same state is in `tests/helper_heartbeat.rs`.
+        let can_run = std::process::Command::new("sh")
+            .args(["-c", "command -v sed >/dev/null"])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !can_run {
+            return;
+        }
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let script = directory.path().join("beating.sh");
+        let mute = directory.path().join("mute");
+        // The marker path goes to `$1` rather than through `format!`, so the shell's
+        // own braces stay as written.
+        std::fs::write(
+            &script,
+            r#"mute="$1"
+while IFS= read -r line; do
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%\}*}
+  case "$line" in
+    *'"method":"hello"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping"]}}\n' "$id" ;;
+    *'"method":"ping"'*)
+      if [ -f "$mute" ]; then continue; fi
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"pong":true}}\n' "$id" ;;
+    *)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
+  esac
+done
+"#,
+        )
+        .expect("the beating helper");
+        let args = vec![script.display().to_string(), mute.display().to_string()];
+
+        let connections = Arc::new(Connections::new());
+        connections.start_heartbeat();
+        connections
+            .probe_with("beat", "sh", &args)
+            .expect("the stand-in shakes hands");
+        assert_eq!(
+            connections.transport("beat"),
+            Some(TransportState::Connected),
+            "a handshake is a fact about the transport"
+        );
+
+        std::fs::write(&mute, b"").expect("the mute marker");
+        let started = Instant::now();
+        while connections.transport("beat") != Some(TransportState::Degraded) {
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "the heartbeat did not name a silent helper within 3 s"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        std::fs::remove_file(&mute).expect("the marker goes");
+        let started = Instant::now();
+        while connections.transport("beat") != Some(TransportState::Connected) {
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "the heartbeat did not see the helper answer a ping within 3 s"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

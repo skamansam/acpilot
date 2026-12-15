@@ -12,6 +12,7 @@
 //! `site/src/content/docs/developers/measurements/transport.md`. They are a fact
 //! about the machine that ran it, which is why the note records the machine too.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use acpilot_proto::host::TransportState;
@@ -116,6 +117,70 @@ fn measure_stall_detection_and_recovery() {
         Some(TransportState::Connected)
     );
 
+    // P19-2: the background heartbeat names an idle host that stopped, and names
+    // it connected again when the helper continues, with no call to prompt either.
+    let beat_dir = tempfile::tempdir().expect("temp dir");
+    let beat_script = beat_dir.path().join("beat.sh");
+    let pid_file = beat_dir.path().join("helper.pid");
+    std::fs::write(
+        &beat_script,
+        r#"echo $$ > "$1"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"hello"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocol":1,"methods":["hello","ping"]}}\n' "$id" ;;
+    *'"method":"ping"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"pong":true}}\n' "$id" ;;
+    *)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
+  esac
+done
+"#,
+    )
+    .expect("the heartbeat stand-in");
+    let beat_args = vec![
+        beat_script.display().to_string(),
+        pid_file.display().to_string(),
+    ];
+    let watched = Arc::new(Connections::new());
+    watched.start_heartbeat();
+    watched
+        .probe_with("beat", "sh", &beat_args)
+        .expect("the heartbeat stand-in shakes hands");
+    let pid = std::fs::read_to_string(&pid_file)
+        .expect("the stand-in wrote its pid")
+        .trim()
+        .to_owned();
+    let signal = |name: &str| {
+        let status = std::process::Command::new("sh")
+            .args(["-c", &format!("kill -{name} {pid}")])
+            .status()
+            .expect("kill runs");
+        assert!(status.success(), "kill -{name} {pid} failed");
+    };
+
+    signal("STOP");
+    let started = Instant::now();
+    while watched.transport("beat") != Some(TransportState::Degraded) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the heartbeat never named the stopped helper"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let heartbeat_detection = started.elapsed();
+    signal("CONT");
+    let started = Instant::now();
+    while watched.transport("beat") != Some(TransportState::Connected) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the heartbeat never saw the helper continue"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let heartbeat_recovery = started.elapsed();
+
     println!("handshake: {handshake:?}");
     println!("round trip (median of 10): {round_trip:?}");
     println!("stall detected after: {detection:?}");
@@ -124,6 +189,8 @@ fn measure_stall_detection_and_recovery() {
         "stall cost over a round trip: {:?}",
         detection.saturating_sub(round_trip)
     );
+    println!("heartbeat detected a stopped helper after: {heartbeat_detection:?}");
+    println!("heartbeat saw a continued helper answer after: {heartbeat_recovery:?}");
 
     // The point of the numbers. The test asserts them, so a regression fails rather
     // than prints. Detection is the call budget, and recovery is one probe plus one
@@ -135,5 +202,13 @@ fn measure_stall_detection_and_recovery() {
     assert!(
         recovery < Duration::from_secs(5),
         "recovery is a probe, not a second budget: {recovery:?}"
+    );
+    assert!(
+        heartbeat_detection < Duration::from_secs(3),
+        "the heartbeat missed the three-second threshold: {heartbeat_detection:?}"
+    );
+    assert!(
+        heartbeat_recovery < Duration::from_secs(3),
+        "the heartbeat took three seconds to see the helper back: {heartbeat_recovery:?}"
     );
 }

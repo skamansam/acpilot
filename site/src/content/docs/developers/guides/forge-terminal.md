@@ -24,7 +24,7 @@ carries the signatures.
 
 **Status:** this guide describes the route after the pin moves. The workspace pin
 `6e73c7a` carries `TermView`, not `TermHost` or `forge-term-pty`. See [the window
-design note](../window-on-forge-view/) for the pin and gpui move.[^window]
+design note](../architecture/window-on-forge-view/) for the pin and gpui move.[^window]
 
 Both crates stay Apache-2.0 and free of `unsafe`, so they fit this workspace's
 rules.[^upstream]

@@ -585,6 +585,55 @@ impl Client {
         self.send(request, "/v1/files/diagnostics").await
     }
 
+    /// `POST /v1/files/hover`.
+    ///
+    /// What the daemon's language server says about the token at `offset`, which
+    /// counts characters in the buffer. The text travels because an edited buffer
+    /// is not the file on disk. A newer request for the same file cancels this one
+    /// on the server, because the cursor moved on.
+    pub async fn hover(
+        &self,
+        path: &str,
+        offset: usize,
+        text: &str,
+    ) -> Result<acpilot_proto::file::FileHover, ClientError> {
+        let body = acpilot_proto::file::PositionRequest {
+            workspace: None,
+            path: path.to_owned(),
+            offset,
+            text: Some(text.to_owned()),
+        };
+        let request = self
+            .http
+            .post(self.request_url("/v1/files/hover"))
+            .json(&body);
+        self.send(request, "/v1/files/hover").await
+    }
+
+    /// `POST /v1/files/completion`.
+    ///
+    /// What the daemon's language server offers at `offset`, which counts
+    /// characters in the buffer. A newer request for the same file cancels this
+    /// one on the server, because the cursor moved on.
+    pub async fn completion(
+        &self,
+        path: &str,
+        offset: usize,
+        text: &str,
+    ) -> Result<acpilot_proto::file::FileCompletion, ClientError> {
+        let body = acpilot_proto::file::PositionRequest {
+            workspace: None,
+            path: path.to_owned(),
+            offset,
+            text: Some(text.to_owned()),
+        };
+        let request = self
+            .http
+            .post(self.request_url("/v1/files/completion"))
+            .json(&body);
+        self.send(request, "/v1/files/completion").await
+    }
+
     /// `POST /v1/files/format`.
     ///
     /// The formatter is the daemon's language server, not this client's child: a
@@ -777,7 +826,7 @@ impl Client {
 
     /// `POST /v1/git/commit`.
     ///
-    /// Commits the index with a message the person confirmed. It does not stage
+    /// Commits the index with a message the person approved. It does not stage
     /// anything first: the index is what the person prepared through [`Self::stage`].
     pub async fn commit(
         &self,
@@ -1231,7 +1280,7 @@ fn status_code(status: StatusCode) -> &'static str {
 pub enum ModelRunStream {
     /// The run exists; the frames after this one carry its id.
     Started {
-        /// Run identifier, which the record is fetched by.
+        /// Run identifier, which names the record.
         run_id: String,
     },
     /// Answer text, as the provider produced it. A provider that ignores

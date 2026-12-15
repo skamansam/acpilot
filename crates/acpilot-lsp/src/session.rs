@@ -28,7 +28,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::client::{ClientError, Server};
+use crate::client::{CancelToken, ClientError, Server};
 use crate::position::PositionEncoding;
 
 /// How long `initialize` may take. A server that has not answered in twenty seconds
@@ -136,6 +136,23 @@ pub struct FormatEdit {
     pub end: crate::position::Position,
     /// What replaces that range.
     pub text: String,
+}
+
+/// One completion item a server offered.
+///
+/// The label is what a popup lists. The detail is the second line when the server
+/// has one, and `insert_text` is what an acceptance writes when it differs from
+/// the label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// The text the popup shows for this row.
+    pub label: String,
+    /// Extra information for the row, when the server sends some.
+    pub detail: Option<String>,
+    /// The protocol's completion kind number, when the server names one.
+    pub kind: Option<u32>,
+    /// The text an editor inserts, when it differs from the label.
+    pub insert_text: Option<String>,
 }
 
 /// What a server published about a document this session opened.
@@ -375,6 +392,69 @@ impl Session {
         Ok(locations(&answer))
     }
 
+    /// What the server says about the token at `position`, when it has an answer.
+    ///
+    /// A server that answers `null` has nothing to show. `cancel` stops the wait
+    /// when the cursor moves and sends `$/cancelRequest` to the server.
+    ///
+    /// # Errors
+    ///
+    /// A path that is not on this filesystem, a server that refused the request,
+    /// a transport failure, or a cancellation through `cancel`.
+    pub async fn hover(
+        &mut self,
+        path: &Path,
+        position: crate::position::Position,
+        cancel: &CancelToken,
+    ) -> Result<Option<String>, SessionError> {
+        let uri = file_uri(path)?;
+        let answer = self
+            .server
+            .request_cancellable(
+                "textDocument/hover",
+                json!({
+                    "textDocument": { "uri": uri.as_str() },
+                    "position": { "line": position.line, "character": position.character },
+                }),
+                REQUEST,
+                cancel,
+            )
+            .await?;
+        Ok(hover_contents(Some(&answer)))
+    }
+
+    /// What the server offers for a completion at `position`.
+    ///
+    /// A server that answers `null` or an incomplete list has no items here. The
+    /// caller asks again when it wants a refreshed list. `cancel` stops the wait
+    /// when the cursor moves and sends `$/cancelRequest` to the server.
+    ///
+    /// # Errors
+    ///
+    /// A path that is not on this filesystem, a server that refused the request,
+    /// a transport failure, or a cancellation through `cancel`.
+    pub async fn completion(
+        &mut self,
+        path: &Path,
+        position: crate::position::Position,
+        cancel: &CancelToken,
+    ) -> Result<Vec<CompletionItem>, SessionError> {
+        let uri = file_uri(path)?;
+        let answer = self
+            .server
+            .request_cancellable(
+                "textDocument/completion",
+                json!({
+                    "textDocument": { "uri": uri.as_str() },
+                    "position": { "line": position.line, "character": position.character },
+                }),
+                REQUEST,
+                cancel,
+            )
+            .await?;
+        Ok(completion_items(Some(&answer)))
+    }
+
     /// Ask the server to format `path`, which it must already know through
     /// [`Session::open`].
     ///
@@ -580,6 +660,84 @@ fn spelled(value: &Value) -> Option<String> {
     }
 }
 
+/// The text in a `textDocument/hover` answer.
+///
+/// The protocol allows a string, a markup object and an array of marked strings.
+/// A language-tagged marked string keeps its value, because the caller decides how
+/// to draw code. A null answer or an empty result means the server has nothing.
+#[must_use]
+pub fn hover_contents(answer: Option<&Value>) -> Option<String> {
+    let contents = answer?.get("contents")?;
+    let text = match contents {
+        Value::Array(items) => {
+            let parts: Vec<String> = items
+                .iter()
+                .filter_map(marked_string)
+                .filter(|part| !part.is_empty())
+                .collect();
+            parts.join("\n\n")
+        }
+        other => marked_string(other)?,
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+/// One marked string: a plain string or an object with a `value`.
+fn marked_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Object(map) => map.get("value").and_then(Value::as_str).map(str::to_owned),
+        _ => None,
+    }
+}
+
+/// The items in a `textDocument/completion` answer.
+///
+/// The protocol allows an array or a completion list with an `items` array. An
+/// item without a label cannot be drawn, so the parser drops it rather than
+/// giving it an empty row a popup cannot use.
+#[must_use]
+pub fn completion_items(answer: Option<&Value>) -> Vec<CompletionItem> {
+    let Some(answer) = answer else {
+        return Vec::new();
+    };
+    let items = match answer {
+        Value::Array(items) => items.as_slice(),
+        Value::Object(map) => map
+            .get("items")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+        _ => return Vec::new(),
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let label = item.get("label")?.as_str()?.to_owned();
+            let insert_text = item
+                .get("insertText")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    item.get("textEdit")
+                        .and_then(|edit| edit.get("newText"))
+                        .and_then(Value::as_str)
+                })
+                .map(str::to_owned);
+            Some(CompletionItem {
+                label,
+                detail: item
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                kind: item
+                    .get("kind")
+                    .and_then(Value::as_u64)
+                    .and_then(|kind| u32::try_from(kind).ok()),
+                insert_text,
+            })
+        })
+        .collect()
+}
+
 /// The edits in a `textDocument/formatting` answer.
 ///
 /// `null` and an empty array both mean "nothing to change"; anything inside an
@@ -669,6 +827,53 @@ pub fn locations(answer: &Value) -> Vec<Location> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_contents_reads_every_documented_shape() {
+        let markup = json!({ "contents": { "kind": "markdown", "value": "fn a()" } });
+        assert_eq!(hover_contents(Some(&markup)).as_deref(), Some("fn a()"));
+        let plain = json!({ "contents": "fn a()" });
+        assert_eq!(hover_contents(Some(&plain)).as_deref(), Some("fn a()"));
+        let marked = json!({
+            "contents": [
+                { "language": "rust", "value": "fn a()" },
+                "returns a"
+            ]
+        });
+        assert_eq!(
+            hover_contents(Some(&marked)).as_deref(),
+            Some("fn a()\n\nreturns a")
+        );
+        assert!(hover_contents(Some(&json!(null))).is_none());
+        assert!(hover_contents(Some(&json!({ "contents": null }))).is_none());
+        assert!(hover_contents(Some(&json!({ "contents": "" }))).is_none());
+        assert!(hover_contents(None).is_none());
+    }
+
+    #[test]
+    fn completion_items_read_a_list_or_an_array() {
+        let list = json!({
+            "isIncomplete": false,
+            "items": [
+                { "label": "first", "kind": 3, "detail": "fn", "insertText": "first()" },
+                { "label": "second", "textEdit": { "newText": "second()" } },
+                { "detail": "no label" }
+            ]
+        });
+        let items = completion_items(Some(&list));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].label, "first");
+        assert_eq!(items[0].kind, Some(3));
+        assert_eq!(items[0].detail.as_deref(), Some("fn"));
+        assert_eq!(items[0].insert_text.as_deref(), Some("first()"));
+        assert_eq!(items[1].insert_text.as_deref(), Some("second()"));
+
+        let array = json!([{ "label": "only" }]);
+        assert_eq!(completion_items(Some(&array))[0].label, "only");
+        assert!(completion_items(None).is_empty());
+        assert!(completion_items(Some(&json!(null))).is_empty());
+        assert!(completion_items(Some(&json!({ "items": 7 }))).is_empty());
+    }
 
     #[test]
     fn formatting_edits_carry_their_range_and_replacement() {

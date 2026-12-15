@@ -15,6 +15,6 @@ pub mod position;
 pub mod session;
 pub mod wire;
 
-pub use client::{ClientError, Server};
+pub use client::{CancelToken, ClientError, Server};
 pub use position::{LineIndex, Position, PositionEncoding};
-pub use session::{Location, Session, SessionError};
+pub use session::{CompletionItem, Location, Session, SessionError};

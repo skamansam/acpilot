@@ -65,10 +65,11 @@ The agent-terminal path (`pump_agent`) feeds chunks from the agent runtime and d
 not use this coalescing queue. That runtime already bounds its own ring and
 broadcast channel.
 
-No completion or hover request exists in this build, so no request is cancelled when
-a cursor moves. The LSP client sends `$/cancelRequest` when a request spends its
-deadline, and a session skips an unchanged `didChange`. A timed debounce needs a
-document-sync push channel the daemon does not have.
+The LSP client sends `$/cancelRequest` when a request spends its deadline or a
+cursor move supersedes it. `POST /v1/files/hover` and `POST /v1/files/completion`
+cancel the request in flight for that document when a newer request arrives. A
+session skips an unchanged `didChange`. A timed debounce needs a document-sync push
+channel the daemon does not have.
 
 No run exercised ConPTY, SSH, or a remote helper. A remote terminal keeps a 1 MiB
 queue in the remote reader and another 1 MiB queue in the pump, so its memory bound

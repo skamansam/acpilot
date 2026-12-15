@@ -33,10 +33,11 @@ use acpilot_git::{ChangeKind, Repo, StatusEntry};
 use acpilot_lsp::position::{LineIndex, Position};
 use acpilot_proto::ErrorBody;
 use acpilot_proto::file::{
-    Diagnostic, DiagnosticSeverity, DiagnosticsRequest, FileChange, FileContent, FileDiagnostics,
-    FileEntry, FileFormat, FileFormatRequest, FileRenameRequest, FileWriteRequest, GrepMatch,
-    LineChange, LineMark, OutboxConflict, OutboxEditRequest, OutboxEntry, OutboxFlush,
-    OutboxFlushRequest, OutboxQuery, OutboxState, OutboxSummary, Reference, ReferencesRequest,
+    CompletionItem, Diagnostic, DiagnosticSeverity, DiagnosticsRequest, FileChange, FileCompletion,
+    FileContent, FileDiagnostics, FileEntry, FileFormat, FileFormatRequest, FileHover,
+    FileRenameRequest, FileWriteRequest, GrepMatch, LineChange, LineMark, OutboxConflict,
+    OutboxEditRequest, OutboxEntry, OutboxFlush, OutboxFlushRequest, OutboxQuery, OutboxState,
+    OutboxSummary, PositionRequest, Reference, ReferencesRequest,
 };
 use axum::Json;
 use axum::Router;
@@ -582,10 +583,7 @@ async fn diagnostics(
     );
     let problems = FileDiagnostics {
         server: Some(answer.program.to_owned()),
-        encoding: Some(match answer.encoding {
-            acpilot_lsp::PositionEncoding::Utf8 => acpilot_proto::lsp::PositionEncoding::Utf8,
-            acpilot_lsp::PositionEncoding::Utf16 => acpilot_proto::lsp::PositionEncoding::Utf16,
-        }),
+        encoding: Some(wire_encoding(answer.encoding)),
         items: answer.items.iter().map(problem_row).collect(),
     };
     // Remembered so a client that connects after this answer is still told about the
@@ -598,6 +596,200 @@ async fn diagnostics(
         problems: problems.clone(),
     });
     Ok(Json(problems))
+}
+
+/// The encoding a server chose, in the wire spelling.
+fn wire_encoding(encoding: acpilot_lsp::PositionEncoding) -> acpilot_proto::lsp::PositionEncoding {
+    match encoding {
+        acpilot_lsp::PositionEncoding::Utf8 => acpilot_proto::lsp::PositionEncoding::Utf8,
+        acpilot_lsp::PositionEncoding::Utf16 => acpilot_proto::lsp::PositionEncoding::Utf16,
+    }
+}
+
+/// The file path and text a language question is about.
+///
+/// A request that carries text is about that buffer. A request without text reads
+/// the file from disk, locally or through the host's helper. `None` means nothing
+/// can be asked: a missing file, a directory, or bytes that are not UTF-8.
+async fn document_text(
+    state: &AppState,
+    source: &Source,
+    root: &Path,
+    relative: &Path,
+    requested: &str,
+    text: Option<String>,
+) -> Result<Option<(PathBuf, String)>, ApiError> {
+    match text {
+        Some(text) => {
+            let resolved = match source {
+                Source::Local(_) => resolve_existing(root, relative, requested)
+                    .unwrap_or_else(|_| root.join(relative)),
+                Source::Remote { .. } => root.join(relative),
+            };
+            Ok(Some((resolved, text)))
+        }
+        None => match source {
+            Source::Local(_) => {
+                let resolved = resolve_existing(root, relative, requested)?;
+                let metadata =
+                    std::fs::metadata(&resolved).map_err(|source| io_error(&resolved, source))?;
+                if metadata.is_dir() || metadata.len() > MAX_FILE_BYTES {
+                    return Ok(None);
+                }
+                let bytes =
+                    std::fs::read(&resolved).map_err(|source| io_error(&resolved, source))?;
+                let Ok(text) = String::from_utf8(bytes) else {
+                    return Ok(None);
+                };
+                Ok(Some((resolved, text)))
+            }
+            Source::Remote { host, root: at } => {
+                let Some(text) = remote_text(state, host, at, relative).await? else {
+                    return Ok(None);
+                };
+                Ok(Some((root.join(relative), text)))
+            }
+        },
+    }
+}
+
+/// A hover answer when the daemon asked no server.
+fn nothing_hover() -> FileHover {
+    FileHover {
+        server: None,
+        encoding: None,
+        contents: None,
+    }
+}
+
+/// A completion answer when the daemon asked no server.
+fn nothing_completion() -> FileCompletion {
+    FileCompletion {
+        server: None,
+        encoding: None,
+        items: Vec::new(),
+    }
+}
+
+/// `POST /v1/files/hover`.
+///
+/// The text is the buffer when the editor has one, so the answer is about the
+/// caret the person sees. A newer request for the same file cancels a hover that
+/// is still in flight, because the cursor moved on.
+async fn hover(
+    State(state): State<AppState>,
+    body: Result<Json<PositionRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<FileHover>, ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not a hover request: {rejection}"
+        )))
+    })?;
+    let relative = relative_path(&request.path)?;
+    let source = source(&state, request.workspace.as_deref())?;
+    let (root, place) = place_of(&state, &source);
+    let Some(language) = crate::lsp::language_of(&request.path) else {
+        return Ok(Json(nothing_hover()));
+    };
+    let Some((resolved, text)) = document_text(
+        &state,
+        &source,
+        &root,
+        &relative,
+        &request.path,
+        request.text,
+    )
+    .await?
+    else {
+        return Ok(Json(nothing_hover()));
+    };
+    state.refresh_language_servers().await;
+    let connections = std::sync::Arc::clone(state.hosts().connections());
+    let Some(answer) = state
+        .language_servers()
+        .hover(
+            language,
+            &place,
+            &connections,
+            &resolved,
+            &text,
+            request.offset,
+        )
+        .await
+    else {
+        return Ok(Json(nothing_hover()));
+    };
+    tracing::debug!(server = %answer.program, "hover from a language server");
+    Ok(Json(FileHover {
+        server: Some(answer.program),
+        encoding: Some(wire_encoding(answer.encoding)),
+        contents: answer.contents,
+    }))
+}
+
+/// `POST /v1/files/completion`.
+///
+/// The text and the caret travel together for the same reason a hover carries
+/// them. A newer request for the same file cancels a completion that is still in
+/// flight, because the cursor moved on.
+async fn completion(
+    State(state): State<AppState>,
+    body: Result<Json<PositionRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<FileCompletion>, ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not a completion request: {rejection}"
+        )))
+    })?;
+    let relative = relative_path(&request.path)?;
+    let source = source(&state, request.workspace.as_deref())?;
+    let (root, place) = place_of(&state, &source);
+    let Some(language) = crate::lsp::language_of(&request.path) else {
+        return Ok(Json(nothing_completion()));
+    };
+    let Some((resolved, text)) = document_text(
+        &state,
+        &source,
+        &root,
+        &relative,
+        &request.path,
+        request.text,
+    )
+    .await?
+    else {
+        return Ok(Json(nothing_completion()));
+    };
+    state.refresh_language_servers().await;
+    let connections = std::sync::Arc::clone(state.hosts().connections());
+    let Some(answer) = state
+        .language_servers()
+        .completion(
+            language,
+            &place,
+            &connections,
+            &resolved,
+            &text,
+            request.offset,
+        )
+        .await
+    else {
+        return Ok(Json(nothing_completion()));
+    };
+    tracing::debug!(server = %answer.program, "completion from a language server");
+    Ok(Json(FileCompletion {
+        server: Some(answer.program),
+        encoding: Some(wire_encoding(answer.encoding)),
+        items: answer
+            .items
+            .into_iter()
+            .map(|item| CompletionItem {
+                label: item.label,
+                detail: item.detail,
+                kind: item.kind,
+                insert_text: item.insert_text,
+            })
+            .collect(),
+    }))
 }
 
 /// `POST /v1/files/format`.
@@ -1454,7 +1646,7 @@ fn write_local(root: PathBuf, request: FileWriteRequest) -> Result<Json<FileCont
 struct DeleteQuery {
     /// Workspace id, when the client names one.
     workspace: Option<String>,
-    /// Workspace-relative path of the file to remove.
+    /// Workspace-relative path of the file to delete.
     path: Option<String>,
 }
 
@@ -1975,7 +2167,7 @@ async fn delete_remote(
         )))
         .with_detail("transport", detail)
     })?;
-    // The host answered that it reached the path and did not remove it, which is a
+    // The host answered that it reached the path and did not delete it. That is a
     // directory: refusing silently here would delete a tree the caller did not name.
     if removed.get("removed").and_then(serde_json::Value::as_bool) != Some(true) {
         return Err(ApiError::new(AcpilotError::conflict(format!(
@@ -2645,6 +2837,8 @@ pub fn routes() -> Router<AppState> {
             get(references).post(references_in_buffer),
         )
         .route("/v1/files/diagnostics", post(diagnostics))
+        .route("/v1/files/hover", post(hover))
+        .route("/v1/files/completion", post(completion))
         .route("/v1/files/format", post(format))
         .route("/v1/files/outbox", get(queued).post(queue).delete(discard))
         .route("/v1/files/outbox/flush", post(flush))
@@ -2775,6 +2969,36 @@ fn references_doc() {}
     )
 )]
 fn diagnostics_doc() {}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/files/hover",
+    tag = "files",
+    summary = "What the language server says about the token under the caret",
+    request_body = PositionRequest,
+    responses(
+        (status = 200, description = "The hover text, and the server that answered; `server` absent means nothing was asked or a newer cursor position cancelled it", body = FileHover),
+        (status = 400, description = "A body that is not a hover request, or a path that escapes", body = ErrorBody),
+        (status = 409, description = "This daemon has no workspace", body = ErrorBody)
+    )
+)]
+fn hover_doc() {}
+
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/files/completion",
+    tag = "files",
+    summary = "What the language server offers for a completion at the caret",
+    request_body = PositionRequest,
+    responses(
+        (status = 200, description = "The completion rows, and the server that answered; `server` absent means nothing was asked or a newer cursor position cancelled it", body = FileCompletion),
+        (status = 400, description = "A body that is not a completion request, or a path that escapes", body = ErrorBody),
+        (status = 409, description = "This daemon has no workspace", body = ErrorBody)
+    )
+)]
+fn completion_doc() {}
 
 #[allow(dead_code)]
 #[utoipa::path(
@@ -3595,6 +3819,16 @@ pub fn operations() -> Vec<(&'static str, HttpMethod, Operation)> {
             "/v1/files/diagnostics",
             HttpMethod::Post,
             <__path_diagnostics_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/hover",
+            HttpMethod::Post,
+            <__path_hover_doc as Path>::operation(),
+        ),
+        (
+            "/v1/files/completion",
+            HttpMethod::Post,
+            <__path_completion_doc as Path>::operation(),
         ),
         (
             "/v1/files/format",

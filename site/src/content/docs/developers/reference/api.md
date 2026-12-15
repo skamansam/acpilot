@@ -765,6 +765,20 @@ rows' lines come back from the machine that has the file. A server on a host is 
 per workspace root and language, so two workspaces on one host are two indexes. It
 is stopped by the same idle sweep as a local one.
 
+`POST /v1/files/hover` takes `PositionRequest { path, offset, text?, workspace? }`.
+`offset` counts characters in the buffer. The answer is `FileHover { server?,
+encoding?, contents? }`. An absent `server` means nothing answered. An absent
+`contents` is a server that has nothing to show.
+
+`POST /v1/files/completion` takes the same request. The answer is `FileCompletion
+{ server?, encoding?, items }`, and each row is `CompletionItem { label, detail?,
+kind?, insert_text? }`. An absent `server` means nothing answered. An empty `items`
+list is a server that has nothing to offer.
+
+A new hover or completion request for the same document cancels the request that
+is in flight for that document. The daemon sends `$/cancelRequest` to the server.
+The cancelled request answers with no `server`, and the newer request runs.
+
 `POST /v1/files/format` takes `FileFormatRequest { path, text, workspace? }` and
 asks that server to format the buffer. It answers `FileFormat { path, text,
 formatted, server?, reason? }`. `formatted` is true only when a server answered, and

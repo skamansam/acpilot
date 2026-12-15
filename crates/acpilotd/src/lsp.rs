@@ -34,8 +34,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use acpilot_lsp::client::{CancelToken, ClientError};
 use acpilot_lsp::position::PositionEncoding;
-use acpilot_lsp::session::{Location, Session};
+use acpilot_lsp::session::{CompletionItem, Location, Session, SessionError};
 use tokio::sync::Mutex;
 
 use crate::helper::{Connections, Transport};
@@ -277,6 +278,28 @@ pub struct Problems {
     pub items: Vec<acpilot_lsp::session::Problem>,
 }
 
+/// What a server said about the token under the caret.
+#[derive(Debug)]
+pub struct HoverAnswer {
+    /// The command that answered, for a log line.
+    pub program: String,
+    /// The encoding the server chose.
+    pub encoding: PositionEncoding,
+    /// The text to show, when the server has something.
+    pub contents: Option<String>,
+}
+
+/// What a server offered for a completion at the caret.
+#[derive(Debug)]
+pub struct CompletionAnswer {
+    /// The command that answered, for a log line.
+    pub program: String,
+    /// The encoding the server chose.
+    pub encoding: PositionEncoding,
+    /// The rows the server offered, in its order.
+    pub items: Vec<CompletionItem>,
+}
+
 /// What a server published about a document without being asked.
 ///
 /// A path rather than a URI, because a workspace root is a path and the comparison
@@ -343,9 +366,47 @@ impl Place {
     }
 }
 
+/// The in-flight hover and completion request per document.
+///
+/// A cursor move sends a new position request for the same document. The new
+/// request cancels the old one before it waits for the session lock, so the server
+/// can stop the work nobody is waiting for.
+#[derive(Default)]
+struct PositionRequests {
+    next: u64,
+    in_flight: HashMap<String, (u64, CancelToken)>,
+}
+
+impl PositionRequests {
+    fn begin(&mut self, document: &str) -> (u64, CancelToken) {
+        self.next += 1;
+        let id = self.next;
+        let token = CancelToken::new();
+        if let Some((_, previous)) = self
+            .in_flight
+            .insert(document.to_owned(), (id, token.clone()))
+        {
+            previous.cancel();
+        }
+        (id, token)
+    }
+
+    fn finish(&mut self, document: &str, id: u64) {
+        if self
+            .in_flight
+            .get(document)
+            .is_some_and(|(current, _)| *current == id)
+        {
+            self.in_flight.remove(document);
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Servers {
     sessions: Mutex<HashMap<String, Option<Running>>>,
+    /// The in-flight position request for each document.
+    position_requests: Mutex<PositionRequests>,
     /// Rows the profile's activated extensions contribute, by language.
     ///
     /// Kept apart from [`SERVERS`] rather than merged into it: the build's rows are
@@ -517,6 +578,122 @@ impl Servers {
                 }
             }
         }
+    }
+
+    /// What the server for `language` says about the token under the caret.
+    ///
+    /// `None` means no server answered, a server failed the question, or a newer
+    /// cursor position cancelled this request. A hover with no contents is `Some`
+    /// with `contents` absent, because that is an answer rather than a failure.
+    pub async fn hover(
+        &self,
+        language: &str,
+        place: &Place,
+        connections: &Arc<Connections>,
+        path: &Path,
+        text: &str,
+        offset: usize,
+    ) -> Option<HoverAnswer> {
+        let entry = self.entry(language).await?;
+        let language = entry.language.as_str();
+        let program = entry.program.clone();
+        let key = place.key(language);
+        let document = format!("{key}\u{0}{}", path.display());
+        let (slot, cancel) = self.position_requests.lock().await.begin(&document);
+        let mut sessions = self.sessions.lock().await;
+        let pins = self.pins.lock().await.clone();
+        let Some(running) = running(&mut sessions, &entry, place, connections, &pins).await else {
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        };
+        running.last_used = Instant::now();
+        running.requests += 1;
+        let encoding = running.session.encoding();
+        let index = acpilot_lsp::LineIndex::new(text);
+        let Some(position) = index.position(text, byte_offset(text, offset), encoding) else {
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        };
+        if let Err(error) = running.session.open(path, language, text).await {
+            tracing::debug!(server = program, %error, "language server lost the document");
+            sessions.insert(key.clone(), None);
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        }
+        let answer = match running.session.hover(path, position, &cancel).await {
+            Ok(contents) => Some(HoverAnswer {
+                program: program.clone(),
+                encoding,
+                contents,
+            }),
+            Err(SessionError::Client(ClientError::Cancelled(_))) => None,
+            Err(error) => {
+                tracing::debug!(server = program, %error, "hover failed");
+                sessions.insert(key.clone(), None);
+                None
+            }
+        };
+        drop(sessions);
+        self.position_requests.lock().await.finish(&document, slot);
+        answer
+    }
+
+    /// What the server for `language` offers for a completion at the caret.
+    ///
+    /// `None` means no server answered, a server failed the question, or a newer
+    /// cursor position cancelled this request. A completion with no items is
+    /// `Some` with an empty list, because that is an answer rather than a failure.
+    pub async fn completion(
+        &self,
+        language: &str,
+        place: &Place,
+        connections: &Arc<Connections>,
+        path: &Path,
+        text: &str,
+        offset: usize,
+    ) -> Option<CompletionAnswer> {
+        let entry = self.entry(language).await?;
+        let language = entry.language.as_str();
+        let program = entry.program.clone();
+        let key = place.key(language);
+        let document = format!("{key}\u{0}{}", path.display());
+        let (slot, cancel) = self.position_requests.lock().await.begin(&document);
+        let mut sessions = self.sessions.lock().await;
+        let pins = self.pins.lock().await.clone();
+        let Some(running) = running(&mut sessions, &entry, place, connections, &pins).await else {
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        };
+        running.last_used = Instant::now();
+        running.requests += 1;
+        let encoding = running.session.encoding();
+        let index = acpilot_lsp::LineIndex::new(text);
+        let Some(position) = index.position(text, byte_offset(text, offset), encoding) else {
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        };
+        if let Err(error) = running.session.open(path, language, text).await {
+            tracing::debug!(server = program, %error, "language server lost the document");
+            sessions.insert(key.clone(), None);
+            self.position_requests.lock().await.finish(&document, slot);
+            return None;
+        }
+        let answer = match running.session.completion(path, position, &cancel).await {
+            Ok(items) => Some(CompletionAnswer {
+                program: program.clone(),
+                encoding,
+                items,
+            }),
+            Err(SessionError::Client(ClientError::Cancelled(_))) => None,
+            Err(error) => {
+                tracing::debug!(server = program, %error, "completion failed");
+                sessions.insert(key.clone(), None);
+                None
+            }
+        };
+        drop(sessions);
+        self.position_requests.lock().await.finish(&document, slot);
+        answer
     }
 
     /// What the server for `language` says is wrong with `path`.
@@ -1148,4 +1325,224 @@ mod tests {
     // "A program that is on PATH is installed" is asserted in `crate::platform`,
     // per platform: the name a program has on `PATH` is the platform's fact, and the
     // workspace's boundary test says a `cfg` naming one may not stand here.
+
+    #[tokio::test]
+    async fn a_new_position_cancels_the_previous_request() {
+        let mut requests = PositionRequests::default();
+        let (first_id, first) = requests.begin("doc");
+        let (second_id, second) = requests.begin("doc");
+        assert!(
+            first.is_cancelled(),
+            "a cursor move cancels the old request"
+        );
+        assert!(!second.is_cancelled());
+        requests.finish("doc", first_id);
+        assert!(
+            !second.is_cancelled(),
+            "a late finish must not remove the newer request"
+        );
+        requests.finish("doc", second_id);
+        assert!(requests.in_flight.is_empty());
+        assert_ne!(first_id, second_id);
+    }
+
+    /// A stand-in language server over two duplex pipes. It answers `initialize`,
+    /// leaves the first `method` request unanswered, and answers the second.
+    fn position_stand_in(
+        method: &'static str,
+    ) -> (
+        acpilot_lsp::Server,
+        tokio::task::JoinHandle<Vec<serde_json::Value>>,
+    ) {
+        let (client_side, server_in) = tokio::io::duplex(16 * 1024);
+        let (_client_read, client_writer) = tokio::io::split(client_side);
+        let (mut server_out, client_in) = tokio::io::duplex(16 * 1024);
+        let reader = tokio::io::BufReader::new(client_in);
+        let server = acpilot_lsp::Server::attach(reader, client_writer);
+        let task = tokio::spawn(async move {
+            let mut reader = tokio::io::BufReader::new(server_in);
+            let mut seen = Vec::new();
+            let mut asked = 0;
+            while let Ok(Some(body)) = acpilot_lsp::wire::read_message(&mut reader).await {
+                let Ok(message) = serde_json::from_slice::<serde_json::Value>(&body) else {
+                    continue;
+                };
+                seen.push(message.clone());
+                let Some(current) = message.get("method").and_then(serde_json::Value::as_str)
+                else {
+                    continue;
+                };
+                if current == "initialize" {
+                    let answer = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": message.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                        "result": { "capabilities": { "positionEncoding": "utf-8" } }
+                    });
+                    let body = serde_json::to_vec(&answer).expect("json");
+                    let _ = acpilot_lsp::wire::write_message(&mut server_out, &body).await;
+                } else if current == method {
+                    asked += 1;
+                    if asked == 2 {
+                        let result = if method == "textDocument/hover" {
+                            serde_json::json!({ "contents": { "kind": "markdown", "value": "fn moved()" } })
+                        } else {
+                            serde_json::json!({
+                                "isIncomplete": false,
+                                "items": [{ "label": "moved", "kind": 3 }]
+                            })
+                        };
+                        let answer = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": message.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                            "result": result
+                        });
+                        let body = serde_json::to_vec(&answer).expect("json");
+                        let _ = acpilot_lsp::wire::write_message(&mut server_out, &body).await;
+                        break;
+                    }
+                }
+            }
+            seen
+        });
+        (server, task)
+    }
+
+    struct Fixture {
+        servers: Servers,
+        _directory: tempfile::TempDir,
+        path: PathBuf,
+        connections: Arc<Connections>,
+        place: Place,
+        seen: tokio::task::JoinHandle<Vec<serde_json::Value>>,
+    }
+
+    async fn fixture(method: &'static str) -> Fixture {
+        let servers = Servers::new();
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path().to_path_buf();
+        let path = root.join("src/lib.rs");
+        servers
+            .register(
+                vec![Entry {
+                    language: "rust".to_owned(),
+                    program: "stand-in".to_owned(),
+                    args: Vec::new(),
+                    extension: Some("test".to_owned()),
+                    untrusted: false,
+                }],
+                HashMap::new(),
+            )
+            .await;
+        let (server, seen) = position_stand_in(method);
+        let session = Session::attach(server, "stand-in", &root)
+            .await
+            .expect("the handshake completes");
+        servers.sessions.lock().await.insert(
+            "rust".to_owned(),
+            Some(Running {
+                session,
+                program: "stand-in".to_owned(),
+                _remote: None,
+                last_used: Instant::now(),
+                round_trip: None,
+                requests: 0,
+            }),
+        );
+        Fixture {
+            servers,
+            _directory: directory,
+            path,
+            connections: Arc::new(Connections::new()),
+            place: Place {
+                root,
+                at: Where::Local,
+            },
+            seen,
+        }
+    }
+
+    /// Check that a moved cursor cancels the first request and the cancel names it.
+    fn assert_moved_cursor_cancels(method: &str, seen: Vec<serde_json::Value>) {
+        let first_id = seen
+            .iter()
+            .find(|message| message["method"] == method)
+            .and_then(|message| message.get("id"))
+            .cloned();
+        let cancel_id = seen
+            .iter()
+            .find(|message| message["method"] == "$/cancelRequest")
+            .and_then(|message| message.get("params"))
+            .and_then(|params| params.get("id"))
+            .cloned();
+        assert_eq!(
+            cancel_id, first_id,
+            "the server is told which request the moved cursor cancelled"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_moved_cursor_cancels_an_in_flight_hover() {
+        let fixture = fixture("textDocument/hover").await;
+        let text = "fn moved() {}\n";
+        let (first, second) = tokio::join!(
+            fixture.servers.hover(
+                "rust",
+                &fixture.place,
+                &fixture.connections,
+                &fixture.path,
+                text,
+                0
+            ),
+            fixture.servers.hover(
+                "rust",
+                &fixture.place,
+                &fixture.connections,
+                &fixture.path,
+                text,
+                4
+            ),
+        );
+        assert!(first.is_none(), "a cancelled hover has no answer");
+        let second = second.expect("the newer hover answers");
+        assert_eq!(second.program, "stand-in");
+        assert_eq!(second.contents.as_deref(), Some("fn moved()"));
+        assert_moved_cursor_cancels(
+            "textDocument/hover",
+            fixture.seen.await.expect("the stand-in finishes"),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_moved_cursor_cancels_an_in_flight_completion() {
+        let fixture = fixture("textDocument/completion").await;
+        let text = "fn moved() {}\n";
+        let (first, second) = tokio::join!(
+            fixture.servers.completion(
+                "rust",
+                &fixture.place,
+                &fixture.connections,
+                &fixture.path,
+                text,
+                0
+            ),
+            fixture.servers.completion(
+                "rust",
+                &fixture.place,
+                &fixture.connections,
+                &fixture.path,
+                text,
+                4
+            ),
+        );
+        assert!(first.is_none(), "a cancelled completion has no answer");
+        let second = second.expect("the newer completion answers");
+        assert_eq!(second.program, "stand-in");
+        assert_eq!(second.items.len(), 1);
+        assert_eq!(second.items[0].label, "moved");
+        assert_eq!(second.items[0].kind, Some(3));
+        assert_moved_cursor_cancels(
+            "textDocument/completion",
+            fixture.seen.await.expect("the stand-in finishes"),
+        );
+    }
 }

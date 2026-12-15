@@ -263,6 +263,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/files/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the language server offers for a completion at the caret */
+        post: operations["completion_doc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files/diagnostics": {
         parameters: {
             query?: never;
@@ -308,6 +325,23 @@ export interface paths {
         get: operations["grep_doc"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/hover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the language server says about the token under the caret */
+        post: operations["hover_doc"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1390,6 +1424,20 @@ export interface components {
          * @enum {string}
          */
         CommitPromptSource: "default" | "profile";
+        /** @description One completion row a language server offered. */
+        CompletionItem: {
+            /** @description Extra information for the row, when the server sends some. */
+            detail?: string | null;
+            /** @description The text an editor inserts, when it differs from the label. */
+            insert_text?: string | null;
+            /**
+             * Format: int32
+             * @description The protocol's completion kind number, when the server names one.
+             */
+            kind?: number | null;
+            /** @description The text a popup lists for this row. */
+            label: string;
+        };
         /** @description The budget for one run, in tokens except where stated. */
         ContextBudget: {
             /**
@@ -1834,6 +1882,19 @@ export interface components {
          * @enum {string}
          */
         FileChange: "modified" | "added" | "untracked" | "deleted" | "conflicted";
+        /**
+         * @description What a language server offers at the caret.
+         *
+         *     `server` absent means nothing answered, for the same reasons as
+         *     [`FileHover::server`].
+         */
+        FileCompletion: {
+            encoding?: components["schemas"]["PositionEncoding"] | null;
+            /** @description The rows the server offered, in its order. */
+            items?: components["schemas"]["CompletionItem"][];
+            /** @description The command that answered, when one did. */
+            server?: string | null;
+        };
         /** @description File contents plus the token needed to write them back. */
         FileContent: {
             /** @description Opaque validator; send it back as `if_match` to write. */
@@ -1927,6 +1988,21 @@ export interface components {
             text: string;
             /** @description Workspace id, when the client names one. The daemon serves exactly one. */
             workspace?: string | null;
+        };
+        /**
+         * @description What the language server says about the token under the caret.
+         *
+         *     `server` absent means nothing answered: no server for the language, none
+         *     installed, a server that would not start, or a request a newer cursor
+         *     position cancelled. `contents` absent is a server saying it has nothing to
+         *     show, which is an answer rather than a failure.
+         */
+        FileHover: {
+            /** @description The text to show, when the server has something to show. */
+            contents?: string | null;
+            encoding?: components["schemas"]["PositionEncoding"] | null;
+            /** @description The command that answered, when one did. */
+            server?: string | null;
         };
         /**
          * @description Request body for `POST /v1/files/rename`.
@@ -2573,6 +2649,24 @@ export interface components {
          * @enum {string}
          */
         PositionEncoding: "utf8" | "utf16";
+        /**
+         * @description Request body for `POST /v1/files/hover` and `POST /v1/files/completion`.
+         *
+         *     The path names the file and the offset names the caret in that file. The offset
+         *     counts characters, because a pane places a caret on a glyph. The text is the
+         *     open buffer when the client has one. The answer is then about what the person
+         *     sees, not about the last save.
+         */
+        PositionRequest: {
+            /** @description The caret's offset in the file, counted in characters. */
+            offset: number;
+            /** @description The file the caret is in, workspace-relative. */
+            path: string;
+            /** @description The buffer as the editor holds it. Absent means the file on disk. */
+            text?: string | null;
+            /** @description Workspace id, when the client names one. The daemon serves exactly one. */
+            workspace?: string | null;
+        };
         /**
          * @description Editor and UI preferences, per profile.
          *
@@ -4173,6 +4267,48 @@ export interface operations {
             };
         };
     };
+    completion_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionRequest"];
+            };
+        };
+        responses: {
+            /** @description The completion rows, and the server that answered; `server` absent means nothing was asked or a newer cursor position cancelled it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileCompletion"];
+                };
+            };
+            /** @description A body that is not a completion request, or a path that escapes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description This daemon has no workspace */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     diagnostics_doc: {
         parameters: {
             query?: never;
@@ -4281,6 +4417,48 @@ export interface operations {
                 };
             };
             /** @description This daemon has no workspace to walk */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hover_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionRequest"];
+            };
+        };
+        responses: {
+            /** @description The hover text, and the server that answered; `server` absent means nothing was asked or a newer cursor position cancelled it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileHover"];
+                };
+            };
+            /** @description A body that is not a hover request, or a path that escapes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description This daemon has no workspace */
             409: {
                 headers: {
                     [name: string]: unknown;

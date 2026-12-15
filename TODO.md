@@ -3891,12 +3891,18 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     and fewer than 1,200 frames. `measurements/terminal-coalescing.md` records 35 frames,
     104,364,096 skipped bytes, and 0.450 ms maximum typing-write latency in 0.624 s. The LSP
     client sends `$/cancelRequest` when a request spends its deadline (`client::tests`), and a
-    session skips an unchanged `didChange` (`session::tests`).
-  - **Open:** no completion or hover route exists yet, so no request can be cancelled when the
-    cursor moves. The LSP document sync skips unchanged text, but it has no timer debounce because
-    the daemon sends the buffer with each request rather than over a push channel. The pane does
-    not draw the skipped count yet. The agent-terminal path still feeds one chunk at a time. A
-    remote terminal holds up to 2 MiB across its two queues.
+    session skips an unchanged `didChange` (`session::tests`). A new `POST /v1/files/hover` and
+    `POST /v1/files/completion` pair asks the server at the caret. A new request for the same
+    document cancels the request in flight for that document, and the daemon sends
+    `$/cancelRequest` to the server. Tests: two in `client::tests` for cancellation before and
+    during a request, two in `session::tests` for the hover and completion answers, and three in
+    `lsp::tests` for the slot table and a moved cursor cancelling an in-flight hover or
+    completion.
+  - **Open:** the TUI has no hover or completion popup yet, so it sends neither request. The LSP
+    document sync skips unchanged text, but it has no timer debounce because the daemon sends the
+    buffer with each request rather than over a push channel. The pane does not draw the skipped
+    count yet. The agent-terminal path still feeds one chunk at a time. A remote terminal holds up
+    to 2 MiB across its two queues.
 - [x] **P19-5 · Resumable terminal attach** (3d)
   - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
     answers from its screen model, so a reconnect mid-build shows the current screen and the

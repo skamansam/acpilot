@@ -33,6 +33,10 @@ says what it costs. A proposal becomes binding when an ADR accepts it.
 - [The window on ForgeView](architecture/window-on-forge-view/) - the root swap, the four pane elements the catalog gained, and the parts that still have none.
 - [Resilient transport](architecture/resilient-transport/) - lanes, a four-state health model, and a loaded WSL host that is not a dead one.
 
+## Guides
+
+- [Using Forge's terminal component in acpilot](guides/forge-terminal/) - what `forge-term` and `forge-term-pty` replace in each crate, and what stays acpilot's.
+
 ## Releases
 
 - [The release pipeline](releases/pipeline/) - labels to version, and the job that gates each step.

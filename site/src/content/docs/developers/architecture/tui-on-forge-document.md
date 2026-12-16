@@ -32,6 +32,9 @@ sources:
   - id: showcase
     resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-showcase/src/lib.rs"
     title: "the showcase capture and its forge feature"
+  - id: measurement
+    resource: "https://github.com/skamansam/acpilot/blob/main/site/src/content/docs/developers/measurements/tui-shell.md"
+    title: "measurements/tui-shell.md: the TUI shell and its frame budget"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
   at: "2026-12-16T00:00:00Z"
@@ -103,7 +106,7 @@ feature. The workspace gate still compiles no Forge runtime.
 `crates/acpilot-tui/examples/frame.rs` takes `--forge` with the `forge` feature.[^frame]
 It draws the demo world through `ForgeHost`, measures each frame, and holds the
 result to the same 16.7 ms budget. CI's `frame-budget` job runs both paths at
-200×60.
+200×60. `measurements/tui-shell.md` records the measured Forge numbers.[^measurement]
 
 `acpilot-showcase` has a `forge` feature. With it, the capture paints each of
 the seven scenes through `ForgeHost`.[^showcase] Its drift test compares that
@@ -116,5 +119,7 @@ test.
 The migration is not complete. The pane frame still draws all panes inside one
 element. The tab strip and the per-pane elements stay inside that drawing. The
 pinned Forge runtime does not resolve a `$state` binding in a style number, so
-dynamic pane widths stay in Rust for now. The Forge path becomes the default
-after the document owns those elements.
+dynamic pane widths stay in Rust for now. Upstream `main` at `439f2017` has the
+same `style_num` rule, so a pin bump alone does not unlock the move. The gap
+belongs on gpui-forge issue #156. The Forge path becomes the default after the
+document owns those elements.

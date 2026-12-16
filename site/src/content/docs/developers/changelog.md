@@ -23,6 +23,10 @@ concepts changed together, and which document a copy came from.
   frame example takes `--forge`, and CI's frame-budget job runs both shells.
   `acpilot-showcase` has a `forge` feature whose drift test captures all seven
   screens through `ForgeHost`. `cargo xtask forge-check` runs the showcase test.
+- **Changed** `measurements/tui-shell.md` to record the Forge frame budget:
+  mean 0.483 ms, p95 0.695 ms and worst 1.016 ms at 200×60. The architecture note
+  also records that upstream main has the same literal `style_num` rule, so the
+  pane and tab move waits on gpui-forge issue #156.
 
 ## 2026-12-15
 

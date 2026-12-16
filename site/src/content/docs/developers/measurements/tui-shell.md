@@ -7,9 +7,12 @@ sources:
   - id: history
     resource: "https://github.com/skamansam/acpilot/blob/main/docs/notes/tui-shell.md"
     title: "The historical copy in docs/"
+  - id: frame
+    resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-tui/examples/frame.rs"
+    title: "crates/acpilot-tui/examples/frame.rs: the frame budget example"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-05T11:00:00Z"
+  at: "2026-12-16T00:00:00Z"
 ---
 **Status:** designed, drawn and wired where the table below says so. `acpilot tui
 --demo` is the screen this note describes. Everything in it that has a backend
@@ -311,6 +314,23 @@ regression. A sustained doubling is another matter, and that is what the mean
 and the p95 see. It is exactly the bug the budget exists to name. `frame-budget`
 in `.github/workflows/ci.yml` runs it in release and is one of `required`'s
 jobs.
+
+The Forge document path takes `--forge` with the `forge` feature.[^frame]
+
+```bash
+cargo run --release -p acpilot-tui --features forge --example frame -- 200 60 300 --budget 16.7 --forge
+```
+
+On 2026-12-16, one release run measured **mean 0.483 ms, p95 0.695 ms, worst
+1.016 ms** across 300 frames of the demo world at 200×60. The worst frame is 6%
+of the 16.7 ms budget, and the run passed the budget gate. CI's `frame-budget`
+job runs this command beside the hand-drawn run and holds both paths to the same
+budget. The Forge path shares the drawing code for every pane, so the difference
+is the document's composition cost. This is one release run, not a range across
+runs.
+
+[^frame]: `crates/acpilot-tui/examples/frame.rs` documents the `--forge` flag and
+the budget gate.
 
 The gutter's markers are git's answer, not the buffer's. `acpilot-git` parses
 the same patch the permission card shows. So the `~` beside a line and the hunk

@@ -385,6 +385,9 @@ jobs:
       - name: Draw 200x60 frames and hold them to 16.7 ms
         run: cargo run --release --quiet -p acpilot-tui --example frame -- 200 60 300 --budget 16.7
 
+      - name: Draw the Forge-document shell at 200x60 and hold it to 16.7 ms
+        run: cargo run --release --quiet -p acpilot-tui --features forge --example frame -- 200 60 300 --budget 16.7 --forge
+
   # XT-4's gate. The budgets are the medians `cargo xtask resources` measured. The
   # job repeats the measurement three times and fails when one lands past its budget
   # plus a margin. Release, because a debug build is a different program, and no

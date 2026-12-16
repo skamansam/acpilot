@@ -2,6 +2,10 @@
 //!
 //! `cargo run --release -p acpilot-tui --example frame -- 200 60 500`
 //!
+//! Add `--forge` with `--features forge` to measure the Forge document path:
+//!
+//! `cargo run --release -p acpilot-tui --features forge --example frame -- 200 60 500 --forge`
+//!
 //! The design pass's world at the size P6-12 sets a budget for: the tree, the
 //! editor with its own buffer and parse, the session list, the transcript, the
 //! composer and both footer rows. It draws into a `TestBackend` rather than a
@@ -23,11 +27,13 @@
 use std::time::{Duration, Instant};
 
 use acpilot_tui::app::App;
+#[cfg(feature = "forge")]
+use acpilot_tui::forge::ForgeHost;
 use acpilot_tui::ui;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
-/// How many frames are drawn before the clock starts.
+/// The timed loop draws this many frames first.
 const WARM_UP: usize = 10;
 
 /// One frame at 60 fps, in milliseconds.
@@ -39,20 +45,27 @@ fn main() {
         rows,
         frames,
         budget,
+        forge,
     } = Arguments::parse();
 
-    let demo = acpilot_demo::demo();
-    let mut app = App::demo(&demo);
+    if forge && !cfg!(feature = "forge") {
+        eprintln!(
+            "--forge needs the forge feature: cargo run -p acpilot-tui --features forge --example frame -- --forge"
+        );
+        std::process::exit(2);
+    }
+
+    let mut painter = Painter::new(forge);
     let mut terminal = Terminal::new(TestBackend::new(cols, rows)).expect("a test terminal");
 
     for _ in 0..WARM_UP {
-        draw(&mut terminal, &mut app);
+        painter.draw(&mut terminal);
     }
 
     let mut times: Vec<Duration> = Vec::with_capacity(frames);
     for _ in 0..frames {
         let start = Instant::now();
-        draw(&mut terminal, &mut app);
+        painter.draw(&mut terminal);
         times.push(start.elapsed());
     }
     times.sort_unstable();
@@ -64,7 +77,10 @@ fn main() {
     let mean = milliseconds(mean);
     let p95 = milliseconds(p95);
     let worst = milliseconds(worst);
-    println!("{cols}x{rows} · {frames} frames · demo world");
+    println!(
+        "{cols}x{rows} · {frames} frames · demo world · {}",
+        painter.label()
+    );
     println!("  mean   {mean:>7.3} ms");
     println!("  p95    {p95:>7.3} ms");
     println!("  worst  {worst:>7.3} ms");
@@ -96,16 +112,19 @@ struct Arguments {
     frames: usize,
     /// The budget to hold the run to, in milliseconds, when one was given.
     budget: Option<f64>,
+    /// Draw through the Forge document instead of the hand-drawn shell.
+    forge: bool,
 }
 
 impl Arguments {
-    /// Three optional sizes and an optional `--budget <ms>`, in any order.
+    /// Three optional sizes, `--budget <ms>` and `--forge`, in any order.
     ///
-    /// Anything that is neither is ignored, so the bare `cargo run ... -- 200 60`
+    /// The parser ignores any other argument, so the bare `cargo run ... -- 200 60`
     /// stays the whole of what most runs need.
     fn parse() -> Self {
         let mut sizes: Vec<u16> = Vec::new();
         let mut budget = None;
+        let mut forge = false;
         let mut arguments = std::env::args().skip(1);
         while let Some(argument) = arguments.next() {
             if let Some(value) = argument.strip_prefix("--budget=") {
@@ -114,6 +133,10 @@ impl Arguments {
             }
             if argument == "--budget" {
                 budget = arguments.next().and_then(|value| value.parse().ok());
+                continue;
+            }
+            if argument == "--forge" {
+                forge = true;
                 continue;
             }
             if let Ok(value) = argument.parse::<u16>() {
@@ -127,18 +150,66 @@ impl Arguments {
                 .get(2)
                 .map_or(200, |frames| usize::from((*frames).max(10))),
             budget,
+            forge,
         }
     }
 }
 
-/// Draw one frame and hand the viewports back, as the event loop does.
-fn draw(terminal: &mut Terminal<TestBackend>, app: &mut App) {
-    let mut viewports = None;
-    terminal
-        .draw(|frame| viewports = Some(ui::draw(frame, app)))
-        .expect("a frame");
-    if let Some(viewports) = viewports {
-        app.set_viewports(viewports);
+/// The shell that paints each frame: the hand-drawn default or the Forge host.
+enum Painter {
+    HandDrawn(Box<App>),
+    #[cfg(feature = "forge")]
+    Forge(Box<ForgeHost>),
+}
+
+impl Painter {
+    fn new(forge: bool) -> Self {
+        let demo = acpilot_demo::demo();
+        let app = App::demo(&demo);
+        if forge {
+            #[cfg(feature = "forge")]
+            {
+                return Self::Forge(Box::new(ForgeHost::new(app)));
+            }
+            #[cfg(not(feature = "forge"))]
+            {
+                unreachable!("main refuses --forge without the forge feature");
+            }
+        }
+        Self::HandDrawn(Box::new(app))
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Self::HandDrawn(_) => "hand-drawn shell",
+            #[cfg(feature = "forge")]
+            Self::Forge(_) => "forge document",
+        }
+    }
+
+    /// Draw one frame and hand the viewports back, as the event loop does.
+    fn draw(&mut self, terminal: &mut Terminal<TestBackend>) {
+        match self {
+            Self::HandDrawn(app) => {
+                let mut viewports = None;
+                terminal
+                    .draw(|frame| viewports = Some(ui::draw(frame, app)))
+                    .expect("a frame");
+                if let Some(viewports) = viewports {
+                    app.set_viewports(viewports);
+                }
+            }
+            #[cfg(feature = "forge")]
+            Self::Forge(host) => {
+                let mut viewports = None;
+                terminal
+                    .draw(|frame| viewports = Some(host.draw(frame)))
+                    .expect("a frame");
+                if let Some(viewports) = viewports {
+                    host.app_mut().set_viewports(viewports);
+                }
+            }
+        }
     }
 }
 

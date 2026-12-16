@@ -708,7 +708,13 @@ fn check_forge() -> bool {
 
     let mut tui_tests = Command::new(env!("CARGO"));
     tui_tests.args(["test", "-p", "acpilot-tui", "--features", "forge"]);
-    run_step("test (forge tui)", tui_tests)
+    if !run_step("test (forge tui)", tui_tests) {
+        return false;
+    }
+
+    let mut showcase = Command::new(env!("CARGO"));
+    showcase.args(["test", "-p", "acpilot-showcase", "--features", "forge"]);
+    run_step("test (forge showcase)", showcase)
 }
 
 /// The clippy run for the `forge` feature, in the shape of `GUI_CLIPPY`.

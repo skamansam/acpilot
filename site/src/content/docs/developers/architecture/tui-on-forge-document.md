@@ -26,6 +26,12 @@ sources:
   - id: cargo
     resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-tui/Cargo.toml"
     title: "acpilot-tui's forge feature and its ratatui-base dependency"
+  - id: frame
+    resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-tui/examples/frame.rs"
+    title: "the frame budget example and its --forge path"
+  - id: showcase
+    resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-showcase/src/lib.rs"
+    title: "the showcase capture and its forge feature"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
   at: "2026-12-16T00:00:00Z"
@@ -92,10 +98,23 @@ palette open and with the key-hints overlay open.
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
 feature. The workspace gate still compiles no Forge runtime.
 
+## Frame budget and showcase
+
+`crates/acpilot-tui/examples/frame.rs` takes `--forge` with the `forge` feature.[^frame]
+It draws the demo world through `ForgeHost`, measures each frame, and holds the
+result to the same 16.7 ms budget. CI's `frame-budget` job runs both paths at
+200×60.
+
+`acpilot-showcase` has a `forge` feature. With it, the capture paints each of
+the seven scenes through `ForgeHost`.[^showcase] Its drift test compares that
+output with the committed `site/src/data/screens.json`. The captured JSON
+matches the hand-drawn capture. `cargo xtask forge-check` runs the showcase
+test.
+
 ## What remains open
 
 The migration is not complete. The pane frame still draws all panes inside one
 element. The tab strip and the per-pane elements stay inside that drawing. The
-frame budget example and the site showcase still cover the hand-drawn path only.
-The Forge path becomes the default after the parity evidence covers those
-surfaces.
+pinned Forge runtime does not resolve a `$state` binding in a style number, so
+dynamic pane widths stay in Rust for now. The Forge path becomes the default
+after the document owns those elements.

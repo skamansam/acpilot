@@ -19,6 +19,10 @@ concepts changed together, and which document a copy came from.
   the Forge frame to the hand-drawn frame. The workspace aligns tree-sitter and
   tree-sitter-highlight at 0.26 so `ratatui-code-editor` can link. The new
   concept `architecture/tui-on-forge-document.md` records the shape.
+- **Changed** the frame budget and the showcase to cover the Forge path. The
+  frame example takes `--forge`, and CI's frame-budget job runs both shells.
+  `acpilot-showcase` has a `forge` feature whose drift test captures all seven
+  screens through `ForgeHost`. `cargo xtask forge-check` runs the showcase test.
 
 ## 2026-12-15
 

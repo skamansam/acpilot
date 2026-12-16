@@ -13,6 +13,11 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-15
 
+- **Added** ADR 0018: Forge's ratatui base hosts the TUI. gpui-forge 1.1.2 at
+  the pinned rev closes the seven gaps ADR 0016 listed. The TUI moves to a
+  Forge document on the `base: ratatui` renderer (P17-5, issue #449). The ADR
+  supersedes ADR 0016's TUI-stays-hand-drawn constraint.
+
 - **Added** the transport heartbeat (P19-2). The daemon pings every live helper
   every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
   one is `connected` again on its next ping.

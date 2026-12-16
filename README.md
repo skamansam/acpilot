@@ -456,7 +456,7 @@ domain logic. It deserialises into `acpilot-proto` types and calls the API.
 | --- | --- | --- |
 | Widgets / layout / diffing | **`ratatui` 0.30** (+ `crossterm` backend) | `cursive` (retained, callback-based — real widgets, harder to compose with async), `iocraft` (declarative, young), `tuirealm` |
 | Text buffer | **`ropey`** (1.6.x, 2.0 is in beta, pin stable behind `acpilot-text`) | `xi-rope`, plain `Vec<String>` (no) |
-| Syntax highlighting | **`tree-sitter` 0.27** + `tree-sitter-highlight` | `syntect` + `two-face` (regex-based, no incremental parse, but zero grammar build cost) |
+| Syntax highlighting | **`tree-sitter` 0.26** + `tree-sitter-highlight` | `syntect` + `two-face` (regex-based, no incremental parse, but zero grammar build cost) |
 | Terminal panes | **`vt100` 0.18**, drawn as styled lines over the daemon's attach socket | `tui-term` (a widget that owns the frame, so a pane has to send keystrokes and resizes back), render raw escape codes (no) |
 | Transcript rendering | `pulldown-cmark` (markdown → styled lines, our own small renderer) | `tui-markdown` (quick start, less control) |
 | Clipboard | `arboard` 3.7 | OSC 52 only (works over SSH) |
@@ -594,7 +594,7 @@ Three non-obvious calls:
 | Need | Choice | Notes |
 | --- | --- | --- |
 | Rope / buffer | `ropey` | Fallback: `xi-rope` if ropey stalls or the 2.0 beta slips. |
-| Incremental parse | `tree-sitter` 0.27 + grammar crates | Ship ~15 grammars in v1 (rust, ts, tsx, js, py, go, json, toml, md, yaml, sh, c, cpp, java, html, css). |
+| Incremental parse | `tree-sitter` 0.26 + grammar crates | Ship ~15 grammars in v1 (rust, ts, tsx, js, py, go, json, toml, md, yaml, sh, c, cpp, java, html, css). |
 | LSP | see §5.7 | Wire types, client loop and transport are decided there. `acpilot-text` supplies the position mapping and buffer versions. |
 | Diff | `imara-diff` 0.2 (fast) / `similar` 3 (ergonomic) | Needed for agent edit previews and permission review. |
 | Search | `ignore` + `grep-searcher`/`grep-regex` | The ripgrep crates. Do not write a grep. |

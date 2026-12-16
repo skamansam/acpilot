@@ -1,0 +1,115 @@
+# The TUI shell as a Forge document on the ratatui base (P17-5, ADR 0018).
+#
+# `App` stays the state machine and owns focus, modes, selection, copy mode,
+# the keymap and the requests. The host writes the shell's renderable overlay
+# flags into Forge state each frame. This document composes the shell: the menu
+# bar, the pane frame, the status line, the stats bar, and the overlays in draw
+# order. Each `acpilot.*` element draws through `ForgeLibrary::render`, and the
+# Rust panes keep the drawing that the hand-drawn shell also uses.
+#
+# Overlays sit last. The pinned ratatui base has no stacking container, so an
+# overlay element takes zero rows and draws over the body of the frame. The order
+# below is the order a person sees when several are open. The order is the menu
+# list, the panel cards and the pickers. Then come the palette, the source and
+# review cards, the permission card, the review and the composer. The lab, the
+# first-run note and the toast come last.
+$schema: https://gpui-forge.rudeboy.dev/schema/1.0/ratatui.json
+forge: "1.0"
+base: ratatui
+use:
+  acpilot: acpilot-tui
+
+meta:
+  title: Acpilot TUI shell
+
+root:
+  VStack:
+  children:
+    - acpilot.Menubar:
+      style:
+        height: 1
+    # PaneFrame takes the remaining rows. A child with no size constraint gets
+    # `Constraint::Fill(1)` from the ratatui renderer.
+    - acpilot.PaneFrame:
+    - acpilot.Status:
+      style:
+        height: 1
+    - acpilot.Stats:
+      style:
+        height: 1
+    - acpilot.MenuList:
+      if: $overlay.menu_list
+      style:
+        height: 0
+    - acpilot.About:
+      if: $overlay.about
+      style:
+        height: 0
+    - acpilot.AgentPin:
+      if: $overlay.agent_pin
+      style:
+        height: 0
+    - acpilot.AgentPicker:
+      if: $overlay.agent_picker
+      style:
+        height: 0
+    - acpilot.SkillPicker:
+      if: $overlay.skill_picker
+      style:
+        height: 0
+    - acpilot.LspPin:
+      if: $overlay.lsp_pin
+      style:
+        height: 0
+    - acpilot.TerminalPicker:
+      if: $overlay.terminal_picker
+      style:
+        height: 0
+    - acpilot.KeyHints:
+      if: $overlay.key_hints
+      style:
+        height: 0
+    - acpilot.Palette:
+      if: $overlay.palette
+      style:
+        height: 0
+    - acpilot.Snippets:
+      if: $overlay.snippets
+      style:
+        height: 0
+    - acpilot.Grep:
+      if: $overlay.grep
+      style:
+        height: 0
+    - acpilot.SourceControl:
+      if: $overlay.source_control
+      style:
+        height: 0
+    - acpilot.Held:
+      if: $overlay.held
+      style:
+        height: 0
+    - acpilot.Permission:
+      if: $overlay.permission
+      style:
+        height: 0
+    - acpilot.Review:
+      if: $overlay.review
+      style:
+        height: 0
+    - acpilot.CommitComposer:
+      if: $overlay.commit_composer
+      style:
+        height: 0
+    - acpilot.Lab:
+      if: $overlay.lab
+      style:
+        height: 0
+    - acpilot.FirstRun:
+      if: $overlay.first_run
+      style:
+        height: 0
+    - acpilot.Toast:
+      if: $overlay.toast
+      style:
+        height: 0

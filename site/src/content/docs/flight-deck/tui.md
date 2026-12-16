@@ -12,6 +12,10 @@ The terminal UI is the primary interface, not the fallback. It runs over an SSH
 session, inside tmux, on a machine with no GPU. It is also the reason the daemon
 exists: close the laptop, reconnect, and the turn is still running.
 
+A Forge document on the ratatui base describes the shell. A build with the
+`forge` feature renders from that document. The hand-drawn shell stays the default
+fallback until the document matches every pane and overlay (ADR 0018).
+
 [The showcase](/acpilot/showcase/) replays its screens in a browser. The frames
 are painted by this crate, in any theme, including one solved from a pair of
 colours you pick.

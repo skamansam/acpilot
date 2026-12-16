@@ -144,6 +144,160 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 
     viewports
 }
+
+/// The shell's four fixed rows: the menu bar, the body, the status line and the
+/// stats bar.
+///
+/// The Forge document draws these four regions. An overlay element needs the body
+/// rect to cover, because the pinned ratatui base has no stacking container.
+#[cfg(feature = "forge")]
+fn shell_rows(area: Rect) -> [Rect; 4] {
+    Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(6),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
+
+/// One shell element from `acpilot.tui.forge.yaml`, drawn by the element the
+/// document names (P17-5, ADR 0018).
+///
+/// The document owns the composition and the overlay order. This function keeps
+/// the drawing in the module that draws every pane. A Forge element and the
+/// hand-drawn fallback therefore share one implementation.
+#[cfg(feature = "forge")]
+pub(crate) fn draw_forge_element(
+    frame: &mut Frame,
+    app: &mut App,
+    element: &str,
+    area: Rect,
+    viewports: &std::cell::Cell<Viewports>,
+) {
+    let body = shell_rows(frame.area())[1];
+    match element {
+        "Menubar" => draw_menubar(frame, app, area),
+        "PaneFrame" => {
+            let mut next = draw_body(frame, app, area);
+            next.menu.row = shell_rows(frame.area())[0].y;
+            viewports.set(next);
+        }
+        "Status" => draw_status(frame, app, area),
+        "Stats" => draw_stats(frame, app, area),
+        "MenuList" => {
+            let bar = shell_rows(frame.area())[0];
+            let list = app
+                .menu
+                .filter(|state| state.items)
+                .and_then(|state| draw_menu_list(frame, state, bar, body, &app.theme));
+            let mut next = viewports.get();
+            next.menu = MenuAreas { row: bar.y, list };
+            viewports.set(next);
+        }
+        "About" => {
+            if app.about {
+                draw_about(frame, app, body);
+            }
+        }
+        "AgentPin" => {
+            if app.agent_pin.is_some() {
+                draw_agent_pin(frame, app, body);
+            }
+        }
+        "AgentPicker" => {
+            if app.agent_picker {
+                draw_agent_picker(frame, app, body);
+            }
+        }
+        "SkillPicker" => {
+            if app.skill_picker.is_some() {
+                draw_skill_picker(frame, app, body);
+            }
+        }
+        "LspPin" => {
+            if app.lsp_pin.is_some() {
+                draw_lsp_pin(frame, app, body);
+            }
+        }
+        "TerminalPicker" => {
+            if app.terminal_picker {
+                draw_terminal_picker(frame, app, body);
+            }
+        }
+        "KeyHints" => {
+            if app.which_key {
+                draw_key_list(frame, app, body);
+            }
+        }
+        "Palette" => {
+            if app.palette.is_some() {
+                draw_palette(frame, app, body);
+            }
+        }
+        "Snippets" => {
+            if app.snippet_picker.is_some() {
+                draw_snippets(frame, app, body);
+            }
+        }
+        "Grep" => {
+            if app.grep.is_some() {
+                draw_grep(frame, app, body);
+            }
+        }
+        "SourceControl" => {
+            if app.source.is_some() {
+                draw_source_control(frame, app, body);
+            }
+        }
+        "Held" => {
+            if app.held.is_some() {
+                draw_held(frame, app, body);
+            }
+        }
+        "Permission" => {
+            if app.permission_card
+                && let Some(request) = app.permissions.get(app.permission_at)
+            {
+                draw_permission(
+                    frame,
+                    request,
+                    app.permission_at + 1,
+                    app.permissions.len(),
+                    app.diff.as_ref(),
+                    body,
+                    &app.theme,
+                );
+            }
+        }
+        "Review" => {
+            if app.review.is_some() {
+                draw_review(frame, app, body);
+            }
+        }
+        "CommitComposer" => {
+            if app.commit.is_some() {
+                draw_commit_composer(frame, app, body);
+            }
+        }
+        "Lab" => {
+            if let Some(lab) = &app.lab {
+                crate::lab::draw(frame, lab, &app.theme, body);
+            }
+        }
+        "FirstRun" => {
+            if app.first_run {
+                draw_first_run(frame, &app.theme, body);
+            }
+        }
+        "Toast" => {
+            if let Some(toast) = &app.toast {
+                draw_toast(frame, toast, body, &app.theme);
+            }
+        }
+        _ => {}
+    }
+}
 /// The panels, or the terminal in place of the editor.
 ///
 /// Three panels is the product's mental model — the workspace, the text, the agent —

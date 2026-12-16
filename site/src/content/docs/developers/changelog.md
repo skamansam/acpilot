@@ -11,6 +11,15 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-16
+
+- **Added** the TUI Forge host behind `acpilot-tui`'s `forge` feature (P17-5, ADR
+  0018). `acpilot.tui.forge.yaml` composes the shell and overlay order on the
+  ratatui base. `ForgeHost` and `TuiLibrary` render it, and the parity tests hold
+  the Forge frame to the hand-drawn frame. The workspace aligns tree-sitter and
+  tree-sitter-highlight at 0.26 so `ratatui-code-editor` can link. The new
+  concept `architecture/tui-on-forge-document.md` records the shape.
+
 ## 2026-12-15
 
 - **Added** ADR 0018: Forge's ratatui base hosts the TUI. gpui-forge 1.1.2 at

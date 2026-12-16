@@ -1,0 +1,198 @@
+//! The TUI's Forge host: the shell as a `base: ratatui` Forge document (P17-5,
+//! ADR 0018).
+//!
+//! `App` stays the state machine. The host writes the shell's renderable overlay
+//! flags into Forge state each frame, then renders `acpilot.tui.forge.yaml`
+//! through `ForgeView`. Each `acpilot.*` element draws through
+//! `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the Forge path
+//! and the hand-drawn path share one drawing for each region.
+//!
+//! The feature is off by default. `base-ratatui` links `gpui-forge-runtime` on
+//! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
+//! `base-gpui-kit` in one build, which is why the workspace declares it under a
+//! second dependency key.
+
+use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+use gpui_forge_runtime_ratatui::check;
+use gpui_forge_runtime_ratatui::forge_spec::Node;
+use gpui_forge_runtime_ratatui::forge_spec::catalog::{self, Catalog};
+use gpui_forge_runtime_ratatui::render::{ForgeLibrary, ForgeView};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use serde_json::{Value, json};
+
+use crate::app::{App, Dividers, MenuAreas, Viewports};
+use crate::ui;
+
+/// The Forge document the TUI shell renders from.
+pub const DOCUMENT: &str = include_str!("../acpilot.tui.forge.yaml");
+
+/// The catalog that declares the `acpilot.*` elements the document names.
+pub const CATALOG: &str = include_str!("../catalogs/acpilot-tui.catalog.yaml");
+
+/// The `use:` alias the document gives this library: `use: acpilot: acpilot-tui`.
+pub const ALIAS: &str = "acpilot";
+
+/// The parsed catalog, built once per process.
+fn library_catalog() -> &'static Catalog {
+    static PARSED: OnceLock<Catalog> = OnceLock::new();
+    PARSED.get_or_init(|| match catalog::from_yaml(CATALOG) {
+        Ok(parsed) => parsed,
+        Err(diagnostics) => panic!("the acpilot-tui catalog does not parse: {diagnostics:?}"),
+    })
+}
+
+/// The catalogs the document validates against: the ratatui base, the Forge
+/// intrinsics, and this crate's element catalog.
+pub fn document_catalogs() -> Vec<Catalog> {
+    let mut catalogs = check::catalogs();
+    catalogs.push(library_catalog().clone());
+    catalogs
+}
+
+/// The library that draws the `acpilot.*` elements of the TUI document.
+pub struct TuiLibrary {
+    app: Rc<RefCell<App>>,
+    viewports: Rc<Cell<Viewports>>,
+}
+
+impl ForgeLibrary for TuiLibrary {
+    fn alias(&self) -> &'static str {
+        ALIAS
+    }
+
+    fn catalog(&self) -> Option<&Catalog> {
+        Some(library_catalog())
+    }
+
+    fn render(&self, node: &Node, area: Rect, _view: &mut ForgeView, frame: &mut Frame) -> bool {
+        let mut app = self.app.borrow_mut();
+        ui::draw_forge_element(frame, &mut app, &node.element.name, area, &self.viewports);
+        true
+    }
+}
+
+/// The TUI shell on the Forge ratatui base.
+pub struct ForgeHost {
+    app: Rc<RefCell<App>>,
+    viewports: Rc<Cell<Viewports>>,
+    view: ForgeView,
+}
+
+impl ForgeHost {
+    /// Build a host that owns `app`.
+    pub fn new(app: App) -> Self {
+        Self::with_shared(Rc::new(RefCell::new(app)))
+    }
+
+    /// Build a host over an app the event loop also holds.
+    pub fn with_shared(app: Rc<RefCell<App>>) -> Self {
+        let viewports = Rc::new(Cell::new(empty_viewports()));
+        let mut view = ForgeView::new(check::catalogs());
+        view.register_library(TuiLibrary {
+            app: app.clone(),
+            viewports: viewports.clone(),
+        });
+        let (document, diagnostics) = check::check(
+            DOCUMENT,
+            gpui_forge_runtime_ratatui::base::BASE_ID,
+            &view.catalogs,
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "the TUI Forge document has diagnostics: {diagnostics:?}"
+        );
+        let document = document
+            .unwrap_or_else(|| panic!("the TUI Forge document does not parse: {diagnostics:?}"));
+        view.set_document(document);
+        let mut host = Self {
+            app,
+            viewports,
+            view,
+        };
+        host.sync_state();
+        host
+    }
+
+    /// The app the host draws, for events and updates.
+    pub fn app(&self) -> Ref<'_, App> {
+        self.app.borrow()
+    }
+
+    /// The app the host draws, mutably, for events and updates.
+    pub fn app_mut(&self) -> RefMut<'_, App> {
+        self.app.borrow_mut()
+    }
+
+    /// Project the state the document reads from `App`.
+    pub fn sync_state(&mut self) {
+        let state = projection(&self.app.borrow());
+        self.view.set_state(state);
+    }
+
+    /// Draw one frame through the Forge document.
+    pub fn draw(&mut self, frame: &mut Frame) -> Viewports {
+        self.sync_state();
+        self.view.render(frame);
+        self.viewports.get()
+    }
+
+    /// The render-time problems the view recorded, drained.
+    pub fn take_errors(&mut self) -> Vec<String> {
+        self.view.take_errors()
+    }
+}
+
+/// The shell's visible overlays, as the document's `if:` conditions read them.
+///
+/// The document owns the overlay order. This projection only says which
+/// overlays are open. `agent_picker` is false while a pin is up, because the
+/// hand-drawn shell draws the pin instead of the picker.
+fn projection(app: &App) -> Value {
+    json!({
+        "overlay": {
+            "menu_list": app.menu.is_some_and(|state| state.items),
+            "about": app.about,
+            "agent_pin": app.agent_pin.is_some(),
+            "agent_picker": app.agent_pin.is_none() && app.agent_picker,
+            "skill_picker": app.skill_picker.is_some(),
+            "lsp_pin": app.lsp_pin.is_some(),
+            "terminal_picker": app.terminal_picker,
+            "key_hints": app.which_key,
+            "palette": app.palette.is_some(),
+            "snippets": app.snippet_picker.is_some(),
+            "grep": app.grep.is_some(),
+            "source_control": app.source.is_some(),
+            "held": app.held.is_some(),
+            "permission": app.permission_card
+                && app.permissions.get(app.permission_at).is_some(),
+            "review": app.review.is_some(),
+            "commit_composer": app.commit.is_some(),
+            "lab": app.lab.is_some(),
+            "first_run": app.first_run,
+            "toast": app.toast.is_some(),
+        }
+    })
+}
+
+/// The viewports before the first frame draws.
+fn empty_viewports() -> Viewports {
+    Viewports {
+        terminal: acpilot_proto::terminal::TerminalSize { cols: 1, rows: 1 },
+        transcript: None,
+        dividers: Dividers {
+            tree: None,
+            sidebar: None,
+            left: 0,
+            right: 0,
+        },
+        menu: MenuAreas::default(),
+        editor: None,
+        files: None,
+        sessions: None,
+        terminal_area: None,
+    }
+}

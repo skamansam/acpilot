@@ -6,6 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# The Forge ratatui host (P17-5, ADR 0018). Off by default: the workspace gate
+# compiles no Forge runtime. A build with this feature renders the shell from
+# `acpilot.tui.forge.yaml` on Forge's `base-ratatui` feature.
+forge = ["dep:gpui-forge-runtime-ratatui"]
+
 [dependencies]
 # The product's version, so About names the build the tarball names.
 acpilot-core = { workspace = true }
@@ -35,6 +42,9 @@ acpilot-text = { workspace = true }
 crossterm = { workspace = true }
 futures = { workspace = true }
 ratatui = { workspace = true }
+# The Forge ratatui base, behind `forge`. No GPUI stack: `base-ratatui` is the
+# terminal base, and it pins ratatui 0.30 to match this crate.
+gpui-forge-runtime-ratatui = { workspace = true, optional = true }
 # The screen a pane draws. The daemon sends bytes, not cells: a client that
 # rendered raw escape sequences would print `ESC[1;31m` instead of red text.
 vt100 = { workspace = true }

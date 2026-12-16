@@ -219,13 +219,14 @@ jobs:
       - name: Check (gui feature, with the window harness)
         run: cargo xtask gui-check
 
-  # The `forge` feature is the only code here that compiles a graphics stack for a
-  # library rather than for an app. It is off by default, so the workspace gate never
-  # builds it. ADR 0017 keeps it behind the feature until a host draws it, and this
-  # job is what stops it from rotting unwatched. `cargo xtask forge-check` is the
-  # whole job, so a local run and this one cannot drift apart.
+  # The `forge` features are the only code here that compiles a Forge runtime
+  # (a graphics stack for acpilot-widgets, ratatui 0.30 for acpilot-tui). They are
+  # off by default, so the workspace gate never builds either. ADR 0017 and ADR 0018
+  # keep them behind the features, and this job is what stops them from rotting
+  # unwatched. `cargo xtask forge-check` is the whole job, so a local run and this
+  # one cannot drift apart.
   forge:
-    name: forge library (forge feature)
+    name: forge features (widgets + TUI)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

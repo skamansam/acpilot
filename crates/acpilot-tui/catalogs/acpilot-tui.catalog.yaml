@@ -17,8 +17,36 @@ elements:
     summary: "The menu bar strip: the product name and one title per menu."
     children: none
 
-  PaneFrame:
-    summary: "The pane frame: the file tree, the editor or terminal, and the agent column."
+  Files:
+    summary: "The file tree pane: workspace rows and the file finder."
+    children: none
+
+  Outline:
+    summary: "The outline pane: the open buffer's definitions."
+    children: none
+
+  References:
+    summary: "The references pane: code uses of the name under the caret."
+    children: none
+
+  ProjectMap:
+    summary: "The project map pane: the areas the agent named."
+    children: none
+
+  Agents:
+    summary: "The agent pane: sessions over the transcript over the composer."
+    children: none
+
+  TabStrip:
+    summary: "The editor tab strip, or the prompt that replaces it."
+    children: none
+
+  Editor:
+    summary: "The editor buffer pane, or the empty editor before a buffer opens."
+    children: none
+
+  Terminal:
+    summary: "The terminal pane: the live grid, copy mode and its border."
     children: none
 
   Status:

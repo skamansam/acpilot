@@ -161,6 +161,29 @@ fn shell_rows(area: Rect) -> [Rect; 4] {
     .areas(area)
 }
 
+/// The viewports that do not depend on a pane element: the body edges, the
+/// dividers, the menu row and the terminal's grid size.
+#[cfg(feature = "forge")]
+pub(crate) fn base_viewports(app: &App, area: Rect) -> Viewports {
+    let rows = shell_rows(area);
+    let body = rows[1];
+    let plan = body_plan(app, body);
+    let (left, centre, right) = split_body(body, &plan);
+    Viewports {
+        terminal: inner_size(centre),
+        transcript: None,
+        dividers: body_dividers(app, body, left, right),
+        menu: MenuAreas {
+            row: rows[0].y,
+            list: None,
+        },
+        editor: None,
+        files: None,
+        sessions: None,
+        terminal_area: None,
+    }
+}
+
 /// One shell element from `acpilot.tui.forge.yaml`, drawn by the element the
 /// document names (P17-5, ADR 0018).
 ///
@@ -178,11 +201,6 @@ pub(crate) fn draw_forge_element(
     let body = shell_rows(frame.area())[1];
     match element {
         "Menubar" => draw_menubar(frame, app, area),
-        "PaneFrame" => {
-            let mut next = draw_body(frame, app, area);
-            next.menu.row = shell_rows(frame.area())[0].y;
-            viewports.set(next);
-        }
         "Status" => draw_status(frame, app, area),
         "Stats" => draw_stats(frame, app, area),
         "MenuList" => {
@@ -295,6 +313,48 @@ pub(crate) fn draw_forge_element(
                 draw_toast(frame, toast, body, &app.theme);
             }
         }
+        "Files" => {
+            let pane = draw_files(frame, app, area);
+            let mut next = viewports.get();
+            next.files = Some(pane);
+            viewports.set(next);
+        }
+        "Outline" => {
+            draw_outline(frame, app, area);
+        }
+        "References" => {
+            draw_references(frame, app, area);
+        }
+        "ProjectMap" => {
+            draw_map(frame, app, area);
+        }
+        "Agents" => {
+            let (size, sessions) = draw_agents(frame, app, area);
+            let mut next = viewports.get();
+            next.transcript = Some(size);
+            next.sessions = Some(sessions);
+            viewports.set(next);
+        }
+        "TabStrip" => draw_tab_strip(frame, app, area),
+        "Editor" => {
+            let editor = if app.editor.is_some() {
+                draw_editor_body(frame, app, area)
+            } else {
+                draw_editor_empty(frame, app, area)
+            };
+            let mut next = viewports.get();
+            next.editor = editor;
+            viewports.set(next);
+        }
+        "Terminal" => {
+            if let Some(pane) = &app.terminal {
+                let terminal_area = draw_terminal(frame, pane, area, &app.theme);
+                let mut next = viewports.get();
+                next.terminal_area = Some(terminal_area);
+                next.transcript = None;
+                viewports.set(next);
+            }
+        }
         _ => {}
     }
 }
@@ -313,7 +373,34 @@ pub(crate) fn draw_forge_element(
 /// Returns the size a program in the pane should be told, and the transcript's own
 /// when it is the pane on screen: the cells inside each, because that is what the
 /// next attach uses and what a copy cursor walks.
-fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+/// Where the body's columns and active panes go, shared by the hand-drawn and
+/// Forge paths so the two cannot drift apart.
+#[derive(Debug, Clone)]
+pub(crate) struct BodyPlan {
+    pub(crate) left_width: u16,
+    pub(crate) right_width: u16,
+    pub(crate) left_panels: Vec<Panel>,
+    pub(crate) right_panels: Vec<Panel>,
+}
+
+impl BodyPlan {
+    #[cfg(feature = "forge")]
+    pub(crate) fn left(&self, panel: Panel) -> bool {
+        self.left_panels.contains(&panel)
+    }
+
+    #[cfg(feature = "forge")]
+    pub(crate) fn right(&self, panel: Panel) -> bool {
+        self.right_panels.contains(&panel)
+    }
+}
+
+/// The body's column widths and the panes on each side.
+///
+/// The width is a function of the window's width and the active panes. The
+/// Forge document reads the width from state, and the hand-drawn path uses the
+/// same plan, so both shells clamp a column the same way.
+pub(crate) fn body_plan(app: &App, area: Rect) -> BodyPlan {
     let wide = area.width >= 100;
     // Each side's column is as wide as the widest panel on it, both widths clamped to
     // what the editor beside them can spare. A layout that obeyed the number instead
@@ -349,38 +436,120 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
         width
     };
-    let (left, rest) = if column(Side::Left) > 0 {
+    let left_width = column(Side::Left);
+    // A terminal is a keyboard. A shell at forty columns is a shell nobody can
+    // use. It takes the editor's place and the column beside it. The right column
+    // is not split off while one is up. The session panes stay behind it until it
+    // closes.
+    let right_width = if app.terminal.is_none() {
+        column(Side::Right)
+    } else {
+        0
+    };
+    let left_panels = if left_width > 0 {
+        active_panels(app, Side::Left, wide)
+    } else {
+        Vec::new()
+    };
+    let right_panels = if right_width > 0 {
+        active_panels(app, Side::Right, wide)
+    } else {
+        Vec::new()
+    };
+    BodyPlan {
+        left_width,
+        right_width,
+        left_panels,
+        right_panels,
+    }
+}
+
+/// The panes actually on a side, in stack order, after the narrow and hidden
+/// filters.
+fn active_panels(app: &App, side: Side, wide: bool) -> Vec<Panel> {
+    app.panels
+        .stack(side)
+        .into_iter()
+        .filter(|panel| wide || *panel != Panel::FileManager)
+        .filter(|panel| app.show_outline || *panel != Panel::Outline)
+        .filter(|panel| app.show_references || *panel != Panel::References)
+        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
+        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
+        .collect()
+}
+
+/// Splits the body into the left column, the centre, and the right column.
+fn split_body(area: Rect, plan: &BodyPlan) -> (Option<Rect>, Rect, Option<Rect>) {
+    let (left, rest) = if plan.left_width > 0 {
         let [left, rest] =
-            Layout::horizontal([Constraint::Length(column(Side::Left)), Constraint::Min(40)])
+            Layout::horizontal([Constraint::Length(plan.left_width), Constraint::Min(40)])
                 .areas(area);
         (Some(left), rest)
     } else {
         (None, area)
     };
-    // A terminal is a keyboard, and a shell at forty columns is a shell nobody can
-    // use: it takes the editor's place and the column beside it, so the right column
-    // is not split off while one is up. The session panes are behind it until it
-    // closes, which is the trade the pane has always made.
-    let (centre, right) = if app.terminal.is_none() && column(Side::Right) > 0 {
+    let (centre, right) = if plan.right_width > 0 {
         let [centre, right] =
-            Layout::horizontal([Constraint::Min(20), Constraint::Length(column(Side::Right))])
+            Layout::horizontal([Constraint::Min(20), Constraint::Length(plan.right_width)])
                 .areas(rest);
         (centre, Some(right))
     } else {
         (rest, None)
     };
+    (left, centre, right)
+}
+
+/// Where the dividers and the body edges sit.
+fn body_dividers(app: &App, area: Rect, left: Option<Rect>, right: Option<Rect>) -> Dividers {
+    Dividers {
+        // A person can grab a column only where the shell has always put it. A panel
+        // that moved to the far side resizes with the arrow keys instead. A divider
+        // whose meaning depended on the day would be one nobody could learn.
+        tree: left
+            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
+            .map(|left| left.x + left.width.saturating_sub(1)),
+        // While a terminal is up, it covers the assistant. There is no divider to
+        // grab there either.
+        sidebar: right
+            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
+            .map(|right| right.x),
+        left: area.x,
+        right: area.right(),
+    }
+}
+
+/// One column's panes, each with the cells it may fill.
+fn panel_slots(column: Rect, panels: &[Panel]) -> Vec<(Rect, Panel)> {
+    if panels.is_empty() {
+        return Vec::new();
+    }
+    // Each pane on a side takes an equal share. A pane on screen gets a third of
+    // the column rather than nothing.
+    let count = u32::try_from(panels.len()).unwrap_or(1);
+    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
+        Constraint::Ratio(1, count),
+        panels.len(),
+    ))
+    .split(column)
+    .to_vec();
+    slots.into_iter().zip(panels.iter().copied()).collect()
+}
+
+fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+    let plan = body_plan(app, area);
+    let (left, centre, right) = split_body(area, &plan);
 
     let mut files_area = None;
     let mut sessions_area = None;
     let mut transcript = None;
-    for (column, side) in [(left, Side::Left), (right, Side::Right)] {
+    for (column, panels) in [(left, &plan.left_panels), (right, &plan.right_panels)] {
         // Nothing on the right while a terminal is up: `right` is already `None` for
         // the default arrangement, and an assistant moved to the left is drawn beside
         // the shell rather than hidden under it.
         let Some(column) = column else {
             continue;
         };
-        for (slot, panel) in panels_on(app, column, side, wide) {
+        for (slot, panel) in panel_slots(column, panels) {
             match panel {
                 Panel::FileManager => files_area = Some(draw_files(frame, app, slot)),
                 Panel::Outline => {
@@ -401,21 +570,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
     }
 
-    let dividers = Dividers {
-        // A column is grabbable only where the shell has always put it. A panel that
-        // moved to the far side is resized with the arrow keys instead, because a
-        // divider whose meaning depended on the day would be one nobody could learn.
-        tree: left
-            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
-            .map(|left| left.x + left.width.saturating_sub(1)),
-        // The assistant is behind the terminal when one is attached, so there is no
-        // divider to grab there either.
-        sidebar: right
-            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
-            .map(|right| right.x),
-        left: area.x,
-        right: area.right(),
-    };
+    let dividers = body_dividers(app, area, left, right);
 
     let mut editor_area = None;
     let mut terminal_area = None;
@@ -753,21 +908,37 @@ fn pane_area(inner: Rect) -> PaneArea {
 /// furniture — the numbers, the git markers, the current line, where the caret
 /// is — and nothing that the desktop app would have to decide again.
 fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorArea> {
+    if app.editor.is_none() {
+        return draw_editor_empty(frame, app, area);
+    }
     let [strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+    draw_tab_strip(frame, app, strip);
+    draw_editor_body(frame, app, body)
+}
+
+/// The editor pane before a buffer opens.
+fn draw_editor_empty(frame: &mut Frame, app: &App, area: Rect) -> Option<EditorArea> {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::Editor;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Editor ")
+        .border_style(border_style(focused, &theme));
+    frame.render_widget(
+        Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
+            .style(Style::default().fg(theme.text_muted()))
+            .block(block),
+        area,
+    );
+    None
+}
+
+/// The editor's tab strip, or the prompt that replaces it.
+fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
     let theme = app.theme.clone();
     let focused = app.focus == Focus::Editor;
     let Some(editor) = app.editor.as_mut() else {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Editor ")
-            .border_style(border_style(focused, &theme));
-        frame.render_widget(
-            Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
-                .style(Style::default().fg(theme.text_muted()))
-                .block(block),
-            area,
-        );
-        return None;
+        return;
     };
 
     // A prompt replaces the tab strip rather than covering the buffer: the query
@@ -830,6 +1001,13 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
             frame.render_widget(Paragraph::new(tab), strip);
         }
     }
+}
+
+/// The editor buffer under its tab strip.
+fn draw_editor_body(frame: &mut Frame, app: &mut App, body: Rect) -> Option<EditorArea> {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::Editor;
+    let editor = app.editor.as_mut()?;
 
     let title = if editor.find().is_empty() {
         String::new()
@@ -853,9 +1031,9 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
     let inner = block.inner(body);
     frame.render_widget(block, body);
 
-    // The pane learns its size here and answers with the cells it built for it:
-    // this is the one place a viewport is measured, so a resize cannot leave the
-    // gutter and the text disagreeing about where the text begins.
+    // The pane learns its size here and answers with the cells it built for it.
+    // The pane measures its viewport in this one place. A resize cannot leave the gutter
+    // and the text disagreeing about where the text's first column sits.
     editor.resize(usize::from(inner.height), usize::from(inner.width));
     let gutter = editor.gutter();
     let current = editor.current_line();
@@ -931,8 +1109,8 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         frame.set_cursor_position((x.max(inner.x), y.min(inner.bottom().saturating_sub(1))));
     }
 
-    // The pane is the only thing that knows where its text begins, so it says,
-    // rather than the mouse repeating the border and the gutter arithmetic.
+    // The pane is the only thing that knows where its text's first column sits,
+    // so it says. The mouse does not repeat the border and the gutter arithmetic.
     Some(EditorArea {
         pane: PaneArea {
             x: inner.x,
@@ -942,40 +1120,6 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         },
         gutter: u16::try_from(gutter).unwrap_or(u16::MAX),
     })
-}
-
-/// The panels drawn in one column, each with the cells it may fill.
-///
-/// A column with one panel gives it everything. A column with two halves it: the
-/// workspace above the agent, because a person opens a file to show it to the agent,
-/// and the two have different jobs — a tree is scanned a row at a time, a transcript
-/// is read in paragraphs, and neither wants the other's room.
-fn panels_on(app: &App, column: Rect, side: Side, wide: bool) -> Vec<(Rect, Panel)> {
-    // A narrow window is the file manager's exception, not the assistant's: the tree
-    // folds away and the agent keeps its column.
-    let stack: Vec<Panel> = app
-        .panels
-        .stack(side)
-        .into_iter()
-        .filter(|panel| wide || *panel != Panel::FileManager)
-        .filter(|panel| app.show_outline || *panel != Panel::Outline)
-        .filter(|panel| app.show_references || *panel != Panel::References)
-        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
-        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
-        .collect();
-    if stack.is_empty() {
-        return Vec::new();
-    }
-    // Equal shares however many panels are on the side: a column is a place, and a
-    // pane that is on screen gets a third of it rather than nothing.
-    let count = u32::try_from(stack.len()).unwrap_or(1);
-    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
-        Constraint::Ratio(1, count),
-        stack.len(),
-    ))
-    .split(column)
-    .to_vec();
-    slots.into_iter().zip(stack).collect()
 }
 
 /// The outline panel: one row per definition in the open buffer.

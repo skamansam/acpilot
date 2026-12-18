@@ -1,7 +1,7 @@
 ---
 type: "Design Note"
 title: "The TUI on a Forge document"
-description: "How the terminal UI renders its shell from a Forge document on the ratatui base, behind the forge feature."
+description: "How the terminal UI renders its shell from a Forge document on the ratatui base."
 tags: [architecture, forge, tui]
 status: draft
 sources:
@@ -37,21 +37,28 @@ sources:
     title: "measurements/tui-shell.md: the TUI shell and its frame budget"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-16T00:00:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 
 ADR 0018 puts the TUI shell on Forge's ratatui base.[^adr0018] The host lives
 behind `acpilot-tui`'s `forge` feature.[^cargo] The default build keeps the
-hand-drawn shell. ADR 0018 §3 holds that fallback until the document draws the
-same screen.
+hand-drawn shell. The document now owns the pane columns and the tab strip, and
+the parity tests match at every element.
 
 ## What the document owns
 
 `crates/acpilot-tui/acpilot.tui.forge.yaml` names the shell regions.[^document]
-It gives their order: the menu bar, the pane frame, the status line and the
-stats bar. It then lists the overlays in draw order. Each overlay sits behind an
-`if:` condition. The order is the menu list, the panel cards and the pickers.
-Then come the palette, the source and review cards, the permission card and the
+It gives their order: the menu bar, the body columns, the status line and the
+stats bar. The body is two `HStack` rows of pane elements. The left and right
+columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
+`acpilot.ProjectMap` and `acpilot.Agents`. The centre names `acpilot.TabStrip`,
+`acpilot.Editor` and `acpilot.Terminal`. The document reads the column widths
+from the `$layout` state bindings. gpui-forge 1.1.9 resolves a binding in a
+style number, so the widths stay in the document.
+
+It then lists the overlays in draw order. Each overlay sits behind an `if:`
+condition. The order is the menu list, the panel cards and the pickers. Then
+come the palette, the source and review cards, the permission card and the
 review. The composer, the lab, the first-run note and the toast follow.
 
 The catalog declares each `acpilot.*` element the document names.[^catalog] The
@@ -60,8 +67,10 @@ document imports the library as `acpilot: acpilot-tui`.
 ## What the host does
 
 `ForgeHost` owns the `App`, the `ForgeView` and the viewports of the last
-frame.[^host] Each frame writes the open-overlay flags into Forge state. The
-`if:` conditions in the document read those flags.
+frame.[^host] Each frame writes the pane plan and the open-overlay flags into
+Forge state. `ui::body_plan` chooses the column widths and the active panes. Both
+the hand-drawn shell and the projection use it, so the two cannot drift apart.
+The `if:` and `width:` bindings in the document read that state.
 
 `TuiLibrary` implements `ForgeLibrary` for the `acpilot` alias. Its `render`
 method dispatches each element name into `ui::draw_forge_element`.[^ui] The
@@ -96,10 +105,12 @@ ratatui base and the `acpilot-tui` catalog.[^tests] It also validates the
 element order and the overlay conditions. It renders the seeded world through `ForgeHost` and
 through `ui::draw` into `TestBackend` buffers. The test asserts the two buffers
 match cell for cell, styles included. It repeats the comparison with the command
-palette open and with the key-hints overlay open.
+palette open and with the key-hints overlay open. It also compares several
+window sizes, moved panels, resized columns and an empty editor.
 
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
-feature. The workspace gate still compiles no Forge runtime.
+feature. The default workspace gate compiles no Forge runtime. CI's `forge` job
+still runs the explicit feature path.
 
 ## Frame budget and showcase
 
@@ -114,12 +125,13 @@ output with the committed `site/src/data/screens.json`. The captured JSON
 matches the hand-drawn capture. `cargo xtask forge-check` runs the showcase
 test.
 
-## What remains open
+## The default switch
 
-The migration is not complete. The pane frame still draws all panes inside one
-element. The tab strip and the per-pane elements stay inside that drawing. The
-pinned Forge runtime does not resolve a `$state` binding in a style number, so
-dynamic pane widths stay in Rust for now. Upstream `main` at `439f2017` has the
-same `style_num` rule, so a pin bump alone does not unlock the move. The gap
-belongs on gpui-forge issue #156. The Forge path becomes the default after the
-document owns those elements.
+The Forge path is not the default yet. gpui-forge 1.1.9 adds widget crates to
+its ratatui base. `tui-globe` carries GPL-3.0-or-later, and `ratatui-markdown`
+carries the non-SPDX SySL licence. `cargo deny` rejects both in the default
+dependency graph. The default switch waits for a licence decision or an
+upstream change.
+
+The hand-drawn `ui::draw` path stays for parity tests and the showcase. Both
+paths call the same pane functions, so a drawing change lands in one place.

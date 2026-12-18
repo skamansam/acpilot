@@ -1,11 +1,16 @@
 # The TUI shell as a Forge document on the ratatui base (P17-5, ADR 0018).
 #
 # `App` stays the state machine and owns focus, modes, selection, copy mode,
-# the keymap and the requests. The host writes the shell's renderable overlay
-# flags into Forge state each frame. This document composes the shell: the menu
-# bar, the pane frame, the status line, the stats bar, and the overlays in draw
-# order. Each `acpilot.*` element draws through `ForgeLibrary::render`, and the
-# Rust panes keep the drawing that the hand-drawn shell also uses.
+# the keymap and the requests. The host writes the shell's renderable pane
+# layout and overlay flags into Forge state each frame. This document composes
+# the shell. It names the menu bar, the pane columns, the tab strip and editor,
+# the status line and the stats bar. It also names the overlays in draw order. Each
+# `acpilot.*` element draws through `ForgeLibrary::render`, and the Rust panes
+# keep the drawing that the hand-drawn shell also uses.
+#
+# Pane widths are Forge style bindings from state. The pinned runtime (1.1.9)
+# resolves a binding in a style number, so the document keeps the dynamic
+# column widths that the body plan computes.
 #
 # Overlays sit last. The pinned ratatui base has no stacking container, so an
 # overlay element takes zero rows and draws over the body of the frame. The order
@@ -28,9 +33,87 @@ root:
     - acpilot.Menubar:
       style:
         height: 1
-    # PaneFrame takes the remaining rows. A child with no size constraint gets
-    # `Constraint::Fill(1)` from the ratatui renderer.
-    - acpilot.PaneFrame:
+    # The body: the left column, the centre, and the right column. The outer
+    # split gives the rest at least forty columns when the left column is up.
+    - HStack:
+      style:
+        min-height: 6
+      children:
+        - VStack:
+          if: $layout.left
+          style:
+            width: $layout.left_width
+          children:
+            - acpilot.Files:
+              if: $layout.left_files
+              style:
+                grow: 1
+            - acpilot.Outline:
+              if: $layout.left_outline
+              style:
+                grow: 1
+            - acpilot.References:
+              if: $layout.left_references
+              style:
+                grow: 1
+            - acpilot.ProjectMap:
+              if: $layout.left_project_map
+              style:
+                grow: 1
+            - acpilot.Agents:
+              if: $layout.left_assistant
+              style:
+                grow: 1
+        - HStack:
+          style:
+            min-width: 40
+          children:
+            - VStack:
+              style:
+                min-width: 20
+              children:
+                - if: $layout.terminal
+                  children:
+                    - acpilot.Terminal:
+                  else:
+                    - if: $layout.editor
+                      children:
+                        - acpilot.TabStrip:
+                          style:
+                            height: 1
+                        - acpilot.Editor:
+                          style:
+                            min-height: 1
+                      else:
+                        - acpilot.Editor:
+                          style:
+                            min-height: 1
+            # A terminal leaves no right column to draw beside it.
+            - VStack:
+              if: $layout.right
+              style:
+                width: $layout.right_width
+              children:
+                - acpilot.Files:
+                  if: $layout.right_files
+                  style:
+                    grow: 1
+                - acpilot.Outline:
+                  if: $layout.right_outline
+                  style:
+                    grow: 1
+                - acpilot.References:
+                  if: $layout.right_references
+                  style:
+                    grow: 1
+                - acpilot.ProjectMap:
+                  if: $layout.right_project_map
+                  style:
+                    grow: 1
+                - acpilot.Agents:
+                  if: $layout.right_assistant
+                  style:
+                    grow: 1
     - acpilot.Status:
       style:
         height: 1

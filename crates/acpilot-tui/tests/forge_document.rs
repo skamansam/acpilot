@@ -16,10 +16,10 @@ use gpui_forge_runtime_ratatui::forge_spec::{Document, Node};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
-/// The element names the document's root places, in draw order.
+/// The names the document's root places, in draw order.
 const ELEMENTS: [&str; 23] = [
     "Menubar",
-    "PaneFrame",
+    "HStack",
     "Status",
     "Stats",
     "MenuList",
@@ -99,6 +99,13 @@ fn the_document_names_the_shell_regions_and_the_overlay_order() {
         .collect();
     assert_eq!(names, ELEMENTS);
     for node in placed {
+        if node.element.name == "HStack" {
+            assert!(
+                node.element.namespace.is_none(),
+                "the body HStack is a Forge layout primitive"
+            );
+            continue;
+        }
         assert_eq!(
             node.element.namespace.as_deref(),
             Some(forge::ALIAS),
@@ -113,6 +120,45 @@ fn the_document_names_the_shell_regions_and_the_overlay_order() {
     }
 }
 
+fn element_names(node: &Node) -> Vec<&str> {
+    let mut names = Vec::new();
+    if node.element.namespace.as_deref() == Some(forge::ALIAS) {
+        names.push(node.element.name.as_str());
+    }
+    for child in children(node) {
+        names.extend(element_names(child));
+    }
+    if let Some(control) = &node.control {
+        for child in control.otherwise() {
+            names.extend(element_names(child));
+        }
+    }
+    names
+}
+
+#[test]
+fn the_document_places_the_pane_and_tab_elements() {
+    let document = document();
+    let names = element_names(&document.root);
+    for name in [
+        "Files",
+        "Outline",
+        "References",
+        "ProjectMap",
+        "Agents",
+        "TabStrip",
+        "Editor",
+        "Terminal",
+    ] {
+        assert!(names.contains(&name), "the document places `{name}`");
+    }
+    assert!(
+        forge::DOCUMENT.contains("width: $layout.left_width")
+            && forge::DOCUMENT.contains("width: $layout.right_width"),
+        "the document reads the dynamic column widths from state"
+    );
+}
+
 fn text_of(buffer: &ratatui::buffer::Buffer) -> String {
     let mut text = String::new();
     for y in 0..buffer.area.height {
@@ -124,8 +170,8 @@ fn text_of(buffer: &ratatui::buffer::Buffer) -> String {
     text
 }
 
-fn hand_drawn(app: &mut App) -> ratatui::buffer::Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a test terminal");
+fn hand_drawn_at(app: &mut App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
     let viewports = std::cell::Cell::new(None);
     terminal
         .draw(|frame| viewports.set(Some(ui::draw(frame, app))))
@@ -134,8 +180,8 @@ fn hand_drawn(app: &mut App) -> ratatui::buffer::Buffer {
     terminal.backend().buffer().clone()
 }
 
-fn forge_rendered(host: &mut ForgeHost) -> ratatui::buffer::Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a test terminal");
+fn forge_rendered_at(host: &mut ForgeHost, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
     let viewports = std::cell::Cell::new(None);
     terminal
         .draw(|frame| viewports.set(Some(host.draw(frame))))
@@ -148,8 +194,8 @@ fn forge_rendered(host: &mut ForgeHost) -> ratatui::buffer::Buffer {
 fn assert_parity() -> (ForgeHost, App) {
     let mut hand = demo_app();
     let mut host = ForgeHost::new(demo_app());
-    let expected = hand_drawn(&mut hand);
-    let actual = forge_rendered(&mut host);
+    let expected = hand_drawn_at(&mut hand, 120, 34);
+    let actual = forge_rendered_at(&mut host, 120, 34);
     assert_eq!(
         text_of(&actual),
         text_of(&expected),
@@ -171,6 +217,58 @@ fn the_forge_shell_matches_the_hand_drawn_shell() {
     let _ = assert_parity();
 }
 
+fn assert_parity_with(width: u16, height: u16, setup: impl Fn(&mut App)) {
+    let mut hand = demo_app();
+    let mut host = ForgeHost::new(demo_app());
+    setup(&mut hand);
+    {
+        let mut app = host.app_mut();
+        setup(&mut app);
+    }
+    let expected = hand_drawn_at(&mut hand, width, height);
+    let actual = forge_rendered_at(&mut host, width, height);
+    assert_eq!(
+        text_of(&actual),
+        text_of(&expected),
+        "the Forge shell must match the hand-drawn shell at {width}x{height}"
+    );
+    assert_eq!(
+        actual, expected,
+        "the Forge shell must match the hand-drawn shell cell for cell at {width}x{height}"
+    );
+    assert!(
+        host.take_errors().is_empty(),
+        "the Forge view reported errors"
+    );
+}
+
+#[test]
+fn the_forge_shell_matches_at_other_sizes_and_panel_arrangements() {
+    use acpilot_tui::app::{Panel, Side};
+
+    for (width, height) in [(80, 24), (100, 30), (140, 45)] {
+        assert_parity_with(width, height, |_| {});
+    }
+    assert_parity_with(120, 34, |app| {
+        app.files_width = 40;
+        app.sidebar_width = 60;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.show_outline = true;
+        app.show_references = true;
+        app.show_map = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.panels.move_to(Panel::FileManager, Side::Right);
+        app.panels.move_to(Panel::Assistant, Side::Left);
+        app.show_outline = true;
+        app.panels.move_to(Panel::Outline, Side::Right);
+    });
+    assert_parity_with(120, 34, |app| {
+        app.editor = None;
+    });
+}
+
 #[test]
 fn the_forge_shell_matches_after_keys_that_open_overlays() {
     let _ = assert_parity();
@@ -179,8 +277,8 @@ fn the_forge_shell_matches_after_keys_that_open_overlays() {
         let mut host = ForgeHost::new(demo_app());
         let _ = hand.handle_key(done);
         let _ = host.app_mut().handle_key(done);
-        let expected = hand_drawn(&mut hand);
-        let actual = forge_rendered(&mut host);
+        let expected = hand_drawn_at(&mut hand, 120, 34);
+        let actual = forge_rendered_at(&mut host, 120, 34);
         let text = text_of(&actual);
         assert_eq!(
             actual, expected,

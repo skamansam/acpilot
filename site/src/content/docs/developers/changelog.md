@@ -5,11 +5,25 @@ description: "What changed in this bundle, newest date first, and which document
 tags: [history, changelog]
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-05T13:20:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
+
+## 2026-12-18
+
+- **Changed** the Forge pin to gpui-forge 1.1.9 at `266892f`. That release
+  resolves a state binding in a style number. The TUI document now reads the
+  dynamic column widths from `$layout` state.
+- **Changed** the TUI document to own its panes and tab strip. The body names
+  `Files`, `Outline`, `References`, `ProjectMap`, `Agents`, `TabStrip`, `Editor`
+  and `Terminal` elements. The old `PaneFrame` element is gone.
+- **Changed** `measurements/tui-shell.md` to record the 1.1.9 Forge frame budget.
+  Mean was 0.544 ms, p95 0.738 ms and worst 0.961 ms at 200×60.
+- **Noted** that the default switch waits on Forge 1.1.9 widget licences.
+  `cargo deny` rejects `tui-globe` GPL-3.0-or-later and `ratatui-markdown` SySL
+  in the default graph.
 
 ## 2026-12-16
 

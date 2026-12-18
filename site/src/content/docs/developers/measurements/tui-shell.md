@@ -12,7 +12,7 @@ sources:
     title: "crates/acpilot-tui/examples/frame.rs: the frame budget example"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-16T00:00:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 **Status:** designed, drawn and wired where the table below says so. `acpilot tui
 --demo` is the screen this note describes. Everything in it that has a backend
@@ -321,13 +321,15 @@ The Forge document path takes `--forge` with the `forge` feature.[^frame]
 cargo run --release -p acpilot-tui --features forge --example frame -- 200 60 300 --budget 16.7 --forge
 ```
 
-On 2026-12-16, one release run measured **mean 0.483 ms, p95 0.695 ms, worst
-1.016 ms** across 300 frames of the demo world at 200×60. The worst frame is 6%
-of the 16.7 ms budget, and the run passed the budget gate. CI's `frame-budget`
-job runs this command beside the hand-drawn run and holds both paths to the same
-budget. The Forge path shares the drawing code for every pane, so the difference
-is the document's composition cost. This is one release run, not a range across
-runs.
+On 2026-12-18, one release run at gpui-forge 1.1.9 measured 300 frames of the
+demo world at 200×60. Mean was **0.544 ms**, p95 was **0.738 ms** and worst was
+**0.961 ms**. The worst frame is 6% of the 16.7 ms budget, and the run passed the
+budget gate. CI's
+`frame-budget` job runs this command beside the hand-drawn run and holds both
+paths to the same budget. Both paths share the drawing code for every pane. The
+document now owns the pane columns and the tab strip, so the difference is the
+document's layout and composition cost. This is one release run, not a range
+across runs.
 
 [^frame]: `crates/acpilot-tui/examples/frame.rs` documents the `--forge` flag and
 the budget gate.

@@ -1,11 +1,12 @@
 //! The TUI's Forge host: the shell as a `base: ratatui` Forge document (P17-5,
 //! ADR 0018).
 //!
-//! `App` stays the state machine. The host writes the shell's renderable overlay
-//! flags into Forge state each frame, then renders `acpilot.tui.forge.yaml`
-//! through `ForgeView`. Each `acpilot.*` element draws through
-//! `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the Forge path
-//! and the hand-drawn path share one drawing for each region.
+//! `App` stays the state machine. The host writes the shell's renderable pane
+//! layout and overlay flags into Forge state each frame, then renders
+//! `acpilot.tui.forge.yaml` through `ForgeView`. The document owns the pane
+//! columns, the tab strip and the overlay order. Each `acpilot.*` element draws
+//! through `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the
+//! Forge path and the hand-drawn path share one drawing for each region.
 //!
 //! The feature is off by default. `base-ratatui` links `gpui-forge-runtime` on
 //! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
@@ -24,7 +25,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
-use crate::app::{App, Dividers, MenuAreas, Viewports};
+use crate::app::{App, Dividers, MenuAreas, Panel, Viewports};
 use crate::ui;
 
 /// The Forge document the TUI shell renders from.
@@ -80,6 +81,7 @@ pub struct ForgeHost {
     app: Rc<RefCell<App>>,
     viewports: Rc<Cell<Viewports>>,
     view: ForgeView,
+    area: Rect,
 }
 
 impl ForgeHost {
@@ -108,13 +110,12 @@ impl ForgeHost {
         let document = document
             .unwrap_or_else(|| panic!("the TUI Forge document does not parse: {diagnostics:?}"));
         view.set_document(document);
-        let mut host = Self {
+        Self {
             app,
             viewports,
             view,
-        };
-        host.sync_state();
-        host
+            area: Rect::new(0, 0, 80, 24),
+        }
     }
 
     /// The app the host draws, for events and updates.
@@ -129,13 +130,17 @@ impl ForgeHost {
 
     /// Project the state the document reads from `App`.
     pub fn sync_state(&mut self) {
-        let state = projection(&self.app.borrow());
+        let state = projection(&self.app.borrow(), self.area);
         self.view.set_state(state);
     }
 
     /// Draw one frame through the Forge document.
     pub fn draw(&mut self, frame: &mut Frame) -> Viewports {
+        let area = frame.area();
+        self.area = area;
         self.sync_state();
+        self.viewports
+            .set(ui::base_viewports(&self.app.borrow(), area));
         self.view.render(frame);
         self.viewports.get()
     }
@@ -146,13 +151,34 @@ impl ForgeHost {
     }
 }
 
-/// The shell's visible overlays, as the document's `if:` conditions read them.
+/// The shell's visible panes and overlays, as the document's bindings and `if:`
+/// conditions read them.
 ///
-/// The document owns the overlay order. This projection only says which
-/// overlays are open. `agent_picker` is false while a pin is up, because the
-/// hand-drawn shell draws the pin instead of the picker.
-fn projection(app: &App) -> Value {
+/// The document owns the pane order, the widths and the overlay order. This
+/// projection says which panes are on each side and how wide a column is.
+/// `agent_picker` is false while a pin is up, because the hand-drawn shell draws
+/// the pin instead of the picker.
+fn projection(app: &App, area: Rect) -> Value {
+    let plan = ui::body_plan(app, area);
     json!({
+        "layout": {
+            "left": plan.left_width > 0,
+            "left_width": plan.left_width,
+            "right": plan.right_width > 0,
+            "right_width": plan.right_width,
+            "terminal": app.terminal.is_some(),
+            "editor": app.editor.is_some(),
+            "left_files": plan.left(Panel::FileManager),
+            "left_outline": plan.left(Panel::Outline),
+            "left_references": plan.left(Panel::References),
+            "left_project_map": plan.left(Panel::ProjectMap),
+            "left_assistant": plan.left(Panel::Assistant),
+            "right_files": plan.right(Panel::FileManager),
+            "right_outline": plan.right(Panel::Outline),
+            "right_references": plan.right(Panel::References),
+            "right_project_map": plan.right(Panel::ProjectMap),
+            "right_assistant": plan.right(Panel::Assistant),
+        },
         "overlay": {
             "menu_list": app.menu.is_some_and(|state| state.items),
             "about": app.about,

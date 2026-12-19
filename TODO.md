@@ -20,8 +20,8 @@ interfaces, zero rewrites.**
   crate at 1.1.2 and records the renderer. ADR 0018 records that Forge's ratatui
   base now hosts the TUI, so the TUI migrates to a Forge document. The remaining
   items are issues #435 to #437 and the TUI migration in issue #449. The Forge
-  ratatui host and document now sit behind `acpilot-tui`'s `forge` feature, and
-  the hand-drawn shell stays the default fallback. A new phase
+  ratatui host and document now draw the default TUI shell. The hand-drawn shell
+  stays as the `--no-default-features` fallback. A new phase
   takes the next free number, which is why the two design notes below landed as
   `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.

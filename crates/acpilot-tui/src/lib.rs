@@ -737,8 +737,8 @@ fn event_loop(
     // The size the program was last told about. A resize is news once, not every
     // frame: a terminal that reflowed 8 times a second would flicker.
     let mut told: Option<TerminalSize> = None;
-    // With the `forge` feature the shell renders from `acpilot.tui.forge.yaml`.
-    // Without it the hand-drawn shell stays the fallback (ADR 0018 §3).
+    // The shell renders from `acpilot.tui.forge.yaml` by default. With
+    // `--no-default-features` the hand-drawn shell stays the fallback (ADR 0018 §3).
     #[cfg(feature = "forge")]
     let mut host = crate::forge::ForgeHost::with_shared(app.clone());
 

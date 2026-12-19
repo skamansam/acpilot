@@ -31,7 +31,7 @@ says what it costs. A proposal becomes binding when an ADR accepts it.
 - [Project identity](architecture/project-identity/) - an agent and a login that belong to a project, with no secret in the repository.
 - [The agent hangar](architecture/agent-hangar/) - a shareable agent bundle, and a session owner that decides whose credential answers.
 - [The window on ForgeView](architecture/window-on-forge-view/) - the root swap, the four pane elements the catalog gained, and the parts that still have none.
-- [The TUI on a Forge document](architecture/tui-on-forge-document/) - the ratatui-base shell, its host and library, and the parity tests behind the `forge` feature.
+- [The TUI on a Forge document](architecture/tui-on-forge-document/) - the default ratatui-base shell, its host and library, and the parity tests.
 - [Resilient transport](architecture/resilient-transport/) - lanes, a four-state health model, and a loaded WSL host that is not a dead one.
 
 ## Releases

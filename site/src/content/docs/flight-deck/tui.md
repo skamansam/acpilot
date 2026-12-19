@@ -13,9 +13,8 @@ session, inside tmux, on a machine with no GPU. It is also the reason the daemon
 exists: close the laptop, reconnect, and the turn is still running.
 
 A Forge document on the ratatui base describes the shell, including the pane
-columns and the tab strip. A build with the `forge` feature renders from that
-document. The hand-drawn shell stays the default while Forge's new widget
-dependencies need a licence decision (ADR 0018).
+columns and the tab strip. The default build renders from that document. A build
+with `--no-default-features` keeps the hand-drawn fallback (ADR 0018).
 
 [The showcase](/acpilot/showcase/) replays its screens in a browser. The frames
 are painted by this crate, in any theme, including one solved from a pair of

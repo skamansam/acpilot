@@ -7,10 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = []
-# The Forge ratatui host (P17-5, ADR 0018). Off by default: the workspace gate
-# compiles no Forge runtime. A build with this feature renders the shell from
-# `acpilot.tui.forge.yaml` on Forge's `base-ratatui` feature.
+default = ["forge"]
+# The Forge ratatui host (P17-5, ADR 0018). This is the default TUI shell. A
+# build with this feature renders the shell from `acpilot.tui.forge.yaml` on
+# Forge's `base-ratatui` feature. `--no-default-features` keeps the hand-drawn
+# fallback.
 forge = ["dep:gpui-forge-runtime-ratatui"]
 
 [dependencies]

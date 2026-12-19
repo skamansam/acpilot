@@ -315,10 +315,10 @@ and the p95 see. It is exactly the bug the budget exists to name. `frame-budget`
 in `.github/workflows/ci.yml` runs it in release and is one of `required`'s
 jobs.
 
-The Forge document path takes `--forge` with the `forge` feature.[^frame]
+The Forge document path takes `--forge`.[^frame]
 
 ```bash
-cargo run --release -p acpilot-tui --features forge --example frame -- 200 60 300 --budget 16.7 --forge
+cargo run --release -p acpilot-tui --example frame -- 200 60 300 --budget 16.7 --forge
 ```
 
 On 2026-12-18, one release run at gpui-forge 1.1.9 measured 300 frames of the

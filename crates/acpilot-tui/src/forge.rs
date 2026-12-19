@@ -8,10 +8,10 @@
 //! through `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the
 //! Forge path and the hand-drawn path share one drawing for each region.
 //!
-//! The feature is off by default. `base-ratatui` links `gpui-forge-runtime` on
+//! The feature is on by default. `base-ratatui` links `gpui-forge-runtime` on
 //! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
 //! `base-gpui-kit` in one build, which is why the workspace declares it under a
-//! second dependency key.
+//! second dependency key. `--no-default-features` keeps the hand-drawn fallback.
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::rc::Rc;

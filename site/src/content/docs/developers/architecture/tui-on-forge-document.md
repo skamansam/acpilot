@@ -40,10 +40,11 @@ generated:
   at: "2026-12-18T00:00:00Z"
 ---
 
-ADR 0018 puts the TUI shell on Forge's ratatui base.[^adr0018] The host lives
-behind `acpilot-tui`'s `forge` feature.[^cargo] The default build keeps the
-hand-drawn shell. The document now owns the pane columns and the tab strip, and
-the parity tests match at every element.
+ADR 0018 puts the TUI shell on Forge's ratatui base.[^adr0018] The host is
+`acpilot-tui`'s default shell. The `forge` feature is on by default, and
+`--no-default-features` keeps the hand-drawn fallback.[^cargo] ADR 0018 §3 holds
+that fallback until the document draws the same screen. The parity tests now
+match at every element, so the document is the default.
 
 ## What the document owns
 
@@ -76,8 +77,8 @@ The `if:` and `width:` bindings in the document read that state.
 method dispatches each element name into `ui::draw_forge_element`.[^ui] The
 dispatch calls the drawing functions the hand-drawn shell uses. The two paths
 therefore share one implementation for every pane. The entry point in
-`acpilot-tui` picks `ForgeHost` when `forge` is on. It picks `ui::draw` when
-`forge` is off.
+`acpilot-tui` picks `ForgeHost` by default. With `--no-default-features` it picks
+`ui::draw`.
 
 The event loop holds the `App` in an `Rc<RefCell<App>>`, so the host and the loop
 can share it without borrowing the app across a draw.
@@ -109,8 +110,8 @@ palette open and with the key-hints overlay open. It also compares several
 window sizes, moved panels, resized columns and an empty editor.
 
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
-feature. The default workspace gate compiles no Forge runtime. CI's `forge` job
-still runs the explicit feature path.
+feature. The default TUI build now includes the ratatui base. That base adds no
+GPUI stack. CI's `forge` job still runs the explicit feature path.
 
 ## Frame budget and showcase
 
@@ -125,13 +126,8 @@ output with the committed `site/src/data/screens.json`. The captured JSON
 matches the hand-drawn capture. `cargo xtask forge-check` runs the showcase
 test.
 
-## The default switch
+## The hand-drawn fallback
 
-The Forge path is not the default yet. gpui-forge 1.1.9 adds widget crates to
-its ratatui base. `tui-globe` carries GPL-3.0-or-later, and `ratatui-markdown`
-carries the non-SPDX SySL licence. `cargo deny` rejects both in the default
-dependency graph. The default switch waits for a licence decision or an
-upstream change.
-
-The hand-drawn `ui::draw` path stays for parity tests and the showcase. Both
-paths call the same pane functions, so a drawing change lands in one place.
+The hand-drawn `ui::draw` path stays for parity tests, the showcase and a build
+with `--no-default-features`. It no longer draws the default shell. Both paths
+call the same pane functions, so a drawing change lands in one place.

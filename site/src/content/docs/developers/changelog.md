@@ -19,11 +19,15 @@ concepts changed together, and which document a copy came from.
 - **Changed** the TUI document to own its panes and tab strip. The body names
   `Files`, `Outline`, `References`, `ProjectMap`, `Agents`, `TabStrip`, `Editor`
   and `Terminal` elements. The old `PaneFrame` element is gone.
+- **Changed** the TUI default to the Forge document. The `forge` feature is on by
+  default, and `--no-default-features` keeps the hand-drawn fallback. The TUI
+  page and architecture note describe the change.
 - **Changed** `measurements/tui-shell.md` to record the 1.1.9 Forge frame budget.
   Mean was 0.544 ms, p95 0.738 ms and worst 0.961 ms at 200×60.
-- **Noted** that the default switch waits on Forge 1.1.9 widget licences.
-  `cargo deny` rejects `tui-globe` GPL-3.0-or-later and `ratatui-markdown` SySL
-  in the default graph.
+- **Changed** `deny.toml` for Forge's ratatui widgets. The file adds per-crate
+  licence exceptions for `tui-globe` and `libfuzzer-sys`, clarifies
+  `ratatui-markdown` under Apache-2.0, and ignores the unmaintained `paste`
+  advisory. README §14 carries the SySL notice.
 
 ## 2026-12-16
 

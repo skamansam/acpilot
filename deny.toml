@@ -21,6 +21,11 @@ ignore = [
   # of anything a user supplies. Revisit when `trash` moves off chrono — the same
   # shape as the zbus entries above: an advisory about provenance, no safe upgrade.
   { id = "RUSTSEC-2026-0543", reason = "trash 5 formats its deletion timestamps with chrono; revisit when trash drops it" },
+  # RUSTSEC-2024-0436 (2024-12-18) says `paste` has no maintainer. It arrives
+  # through `image` 0.25's EXR decoder (`exr` → `pulp`), which gpui-forge's
+  # `base-ratatui` feature enables. No safe upgrade exists. Revisit when
+  # `image` drops `rav1e` and `exr`.
+  { id = "RUSTSEC-2024-0436", reason = "image 0.25 EXR and rav1e paths pull paste; revisit when image drops it" },
 ]
 
 [licenses]
@@ -44,10 +49,32 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+# gpui-forge's `base-ratatui` feature compiles the full widget set. It pulls
+# `tui-globe` (GPL-3.0-or-later) and `libfuzzer-sys` (NCSA) through `image`.
+# The TUI document does not use a Globe element. Revisit when Forge can select
+# a smaller widget set.
+[[licenses.exceptions]]
+crate = "tui-globe"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
+# `ratatui-markdown` declares `LicenseRef-sysl-1.0`. SySL 1.0 grants the same
+# rights as Apache-2.0 and permits Apache-2.0 distribution when the reader
+# keeps the notice in README §14. The hash pins the LICENSE text cargo-deny
+# reads.
+[[licenses.clarify]]
+crate = "ratatui-markdown"
+expression = "Apache-2.0"
+license-files = [{ path = "LICENSE", hash = 0xefacdff5 }]
+
 # The allow-list is intentionally broader than today's graph: adding a dependency
 # should not fail on a licence we already decided is fine. Unused entries are not
 # worth a warning on every run.
-unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "warn"

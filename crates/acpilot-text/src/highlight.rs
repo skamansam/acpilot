@@ -590,7 +590,7 @@ impl Highlights {
         // tree-sitter's own highlighter does.
         let mut pending: Option<(tree_sitter::Node, Option<SyntaxToken>)> = None;
         while let Some((matched, index)) = captures.next() {
-            let Some(capture) = matched.captures().get(*index) else {
+            let Some(capture) = matched.captures.get(*index) else {
                 continue;
             };
             let token = names
@@ -818,7 +818,7 @@ mod tests {
 
         let mut highlighter = Highlighter::new();
         let events = highlighter
-            .highlight(&config, source.as_bytes(), None, None, |_| None)
+            .highlight(&config, source.as_bytes(), None, |_| None)
             .expect("highlighting starts");
         let buffer = Buffer::from_text(source);
         let rope = buffer.rope();

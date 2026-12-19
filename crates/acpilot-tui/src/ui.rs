@@ -16,11 +16,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::app::{
-    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, MenuState, PaneArea,
-    PaneMode, Panel, Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
+    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea, PaneMode, Panel,
+    Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
 };
 use crate::keymap::Context;
 
@@ -56,13 +56,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     // A bar of chrome, the panes, then two footer rows: the status line says where
     // the keyboard is and what happened, and the stats bar says what the turn costs.
     // They are separate because they answer different questions at different rates.
-    let [bar, body, status, stats] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(6),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [bar, body, status, stats] = shell_rows(area);
 
     draw_menubar(frame, app, bar);
     let mut viewports = draw_body(frame, app, body);
@@ -73,10 +67,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     // is an interruption, the review covers the card it answers, and the toast is
     // a note about the last key. The menu's list is drawn first because a bar with
     // a list open is still the lowest thing over the panes.
-    let list = app
-        .menu
-        .filter(|state| state.items)
-        .and_then(|state| draw_menu_list(frame, state, bar, body, &app.theme));
+    let list = draw_menu_list(frame, app, area);
     viewports.menu = MenuAreas { row: bar.y, list };
     if app.about {
         draw_about(frame, app, body);
@@ -144,6 +135,214 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 
     viewports
 }
+
+/// The shell's four fixed rows: the menu bar, the body, the status line and the
+/// stats bar.
+///
+/// Both shells use this split. The Forge document draws the same four rows, and
+/// the hand-drawn path keeps its overlays over the body rect.
+fn shell_rows(area: Rect) -> [Rect; 4] {
+    Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(6),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
+
+/// The viewports that do not depend on a pane element: the body edges, the
+/// dividers, the menu row and the terminal's grid size.
+#[cfg(feature = "forge")]
+pub(crate) fn base_viewports(app: &App, area: Rect) -> Viewports {
+    let rows = shell_rows(area);
+    let body = rows[1];
+    let plan = body_plan(app, body);
+    let (left, centre, right) = split_body(body, &plan);
+    let list = menu_card(app, area).map(|card| MenuList {
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
+    });
+    Viewports {
+        terminal: inner_size(centre),
+        transcript: None,
+        dividers: body_dividers(app, body, left, right),
+        menu: MenuAreas {
+            row: rows[0].y,
+            list,
+        },
+        editor: None,
+        files: None,
+        sessions: None,
+        terminal_area: None,
+    }
+}
+
+/// One shell element from `acpilot.tui.forge.yaml`, drawn by the element the
+/// document names (P17-5, ADR 0018).
+///
+/// The document owns the composition and the overlay order. This function keeps
+/// the drawing in the module that draws every pane. A Forge element and the
+/// hand-drawn fallback therefore share one implementation.
+#[cfg(feature = "forge")]
+pub(crate) fn draw_forge_element(
+    frame: &mut Frame,
+    app: &mut App,
+    element: &str,
+    area: Rect,
+    viewports: &std::cell::Cell<Viewports>,
+) {
+    let body = shell_rows(frame.area())[1];
+    match element {
+        "Status" => draw_status(frame, app, area),
+        "Stats" => draw_stats(frame, app, area),
+        "About" => {
+            if app.about {
+                draw_about(frame, app, body);
+            }
+        }
+        "AgentPin" => {
+            if app.agent_pin.is_some() {
+                draw_agent_pin(frame, app, body);
+            }
+        }
+        "AgentPicker" => {
+            if app.agent_picker {
+                draw_agent_picker(frame, app, body);
+            }
+        }
+        "SkillPicker" => {
+            if app.skill_picker.is_some() {
+                draw_skill_picker(frame, app, body);
+            }
+        }
+        "LspPin" => {
+            if app.lsp_pin.is_some() {
+                draw_lsp_pin(frame, app, body);
+            }
+        }
+        "TerminalPicker" => {
+            if app.terminal_picker {
+                draw_terminal_picker(frame, app, body);
+            }
+        }
+        "KeyHints" => {
+            if app.which_key {
+                draw_key_list(frame, app, body);
+            }
+        }
+        "Palette" => {
+            if app.palette.is_some() {
+                draw_palette(frame, app, body);
+            }
+        }
+        "Snippets" => {
+            if app.snippet_picker.is_some() {
+                draw_snippets(frame, app, body);
+            }
+        }
+        "Grep" => {
+            if app.grep.is_some() {
+                draw_grep(frame, app, body);
+            }
+        }
+        "SourceControl" => {
+            if app.source.is_some() {
+                draw_source_control(frame, app, body);
+            }
+        }
+        "Held" => {
+            if app.held.is_some() {
+                draw_held(frame, app, body);
+            }
+        }
+        "Permission" => {
+            if app.permission_card
+                && let Some(request) = app.permissions.get(app.permission_at)
+            {
+                draw_permission(
+                    frame,
+                    request,
+                    app.permission_at + 1,
+                    app.permissions.len(),
+                    app.diff.as_ref(),
+                    body,
+                    &app.theme,
+                );
+            }
+        }
+        "Review" => {
+            if app.review.is_some() {
+                draw_review(frame, app, body);
+            }
+        }
+        "CommitComposer" => {
+            if app.commit.is_some() {
+                draw_commit_composer(frame, app, body);
+            }
+        }
+        "Lab" => {
+            if let Some(lab) = &app.lab {
+                crate::lab::draw(frame, lab, &app.theme, body);
+            }
+        }
+        "FirstRun" => {
+            if app.first_run {
+                draw_first_run(frame, &app.theme, body);
+            }
+        }
+        "Toast" => {
+            if let Some(toast) = &app.toast {
+                draw_toast(frame, toast, body, &app.theme);
+            }
+        }
+        "Files" => {
+            let pane = draw_files(frame, app, area);
+            let mut next = viewports.get();
+            next.files = Some(pane);
+            viewports.set(next);
+        }
+        "Outline" => {
+            draw_outline(frame, app, area);
+        }
+        "References" => {
+            draw_references(frame, app, area);
+        }
+        "ProjectMap" => {
+            draw_map(frame, app, area);
+        }
+        "Agents" => {
+            let (size, sessions) = draw_agents(frame, app, area);
+            let mut next = viewports.get();
+            next.transcript = Some(size);
+            next.sessions = Some(sessions);
+            viewports.set(next);
+        }
+        "TabStrip" => draw_tab_strip(frame, app, area),
+        "Editor" => {
+            let editor = if app.editor.is_some() {
+                draw_editor_body(frame, app, area)
+            } else {
+                draw_editor_empty(frame, app, area)
+            };
+            let mut next = viewports.get();
+            next.editor = editor;
+            viewports.set(next);
+        }
+        "Terminal" => {
+            if let Some(pane) = &app.terminal {
+                let terminal_area = draw_terminal(frame, pane, area, &app.theme);
+                let mut next = viewports.get();
+                next.terminal_area = Some(terminal_area);
+                next.transcript = None;
+                viewports.set(next);
+            }
+        }
+        _ => {}
+    }
+}
 /// The panels, or the terminal in place of the editor.
 ///
 /// Three panels is the product's mental model — the workspace, the text, the agent —
@@ -159,7 +358,34 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 /// Returns the size a program in the pane should be told, and the transcript's own
 /// when it is the pane on screen: the cells inside each, because that is what the
 /// next attach uses and what a copy cursor walks.
-fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+/// Where the body's columns and active panes go, shared by the hand-drawn and
+/// Forge paths so the two cannot drift apart.
+#[derive(Debug, Clone)]
+pub(crate) struct BodyPlan {
+    pub(crate) left_width: u16,
+    pub(crate) right_width: u16,
+    pub(crate) left_panels: Vec<Panel>,
+    pub(crate) right_panels: Vec<Panel>,
+}
+
+impl BodyPlan {
+    #[cfg(feature = "forge")]
+    pub(crate) fn left(&self, panel: Panel) -> bool {
+        self.left_panels.contains(&panel)
+    }
+
+    #[cfg(feature = "forge")]
+    pub(crate) fn right(&self, panel: Panel) -> bool {
+        self.right_panels.contains(&panel)
+    }
+}
+
+/// The body's column widths and the panes on each side.
+///
+/// The width is a function of the window's width and the active panes. The
+/// Forge document reads the width from state, and the hand-drawn path uses the
+/// same plan, so both shells clamp a column the same way.
+pub(crate) fn body_plan(app: &App, area: Rect) -> BodyPlan {
     let wide = area.width >= 100;
     // Each side's column is as wide as the widest panel on it, both widths clamped to
     // what the editor beside them can spare. A layout that obeyed the number instead
@@ -195,38 +421,120 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
         width
     };
-    let (left, rest) = if column(Side::Left) > 0 {
+    let left_width = column(Side::Left);
+    // A terminal is a keyboard. A shell at forty columns is a shell nobody can
+    // use. It takes the editor's place and the column beside it. The right column
+    // is not split off while one is up. The session panes stay behind it until it
+    // closes.
+    let right_width = if app.terminal.is_none() {
+        column(Side::Right)
+    } else {
+        0
+    };
+    let left_panels = if left_width > 0 {
+        active_panels(app, Side::Left, wide)
+    } else {
+        Vec::new()
+    };
+    let right_panels = if right_width > 0 {
+        active_panels(app, Side::Right, wide)
+    } else {
+        Vec::new()
+    };
+    BodyPlan {
+        left_width,
+        right_width,
+        left_panels,
+        right_panels,
+    }
+}
+
+/// The panes actually on a side, in stack order, after the narrow and hidden
+/// filters.
+fn active_panels(app: &App, side: Side, wide: bool) -> Vec<Panel> {
+    app.panels
+        .stack(side)
+        .into_iter()
+        .filter(|panel| wide || *panel != Panel::FileManager)
+        .filter(|panel| app.show_outline || *panel != Panel::Outline)
+        .filter(|panel| app.show_references || *panel != Panel::References)
+        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
+        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
+        .collect()
+}
+
+/// Splits the body into the left column, the centre, and the right column.
+fn split_body(area: Rect, plan: &BodyPlan) -> (Option<Rect>, Rect, Option<Rect>) {
+    let (left, rest) = if plan.left_width > 0 {
         let [left, rest] =
-            Layout::horizontal([Constraint::Length(column(Side::Left)), Constraint::Min(40)])
+            Layout::horizontal([Constraint::Length(plan.left_width), Constraint::Min(40)])
                 .areas(area);
         (Some(left), rest)
     } else {
         (None, area)
     };
-    // A terminal is a keyboard, and a shell at forty columns is a shell nobody can
-    // use: it takes the editor's place and the column beside it, so the right column
-    // is not split off while one is up. The session panes are behind it until it
-    // closes, which is the trade the pane has always made.
-    let (centre, right) = if app.terminal.is_none() && column(Side::Right) > 0 {
+    let (centre, right) = if plan.right_width > 0 {
         let [centre, right] =
-            Layout::horizontal([Constraint::Min(20), Constraint::Length(column(Side::Right))])
+            Layout::horizontal([Constraint::Min(20), Constraint::Length(plan.right_width)])
                 .areas(rest);
         (centre, Some(right))
     } else {
         (rest, None)
     };
+    (left, centre, right)
+}
+
+/// Where the dividers and the body edges sit.
+fn body_dividers(app: &App, area: Rect, left: Option<Rect>, right: Option<Rect>) -> Dividers {
+    Dividers {
+        // A person can grab a column only where the shell has always put it. A panel
+        // that moved to the far side resizes with the arrow keys instead. A divider
+        // whose meaning depended on the day would be one nobody could learn.
+        tree: left
+            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
+            .map(|left| left.x + left.width.saturating_sub(1)),
+        // While a terminal is up, it covers the assistant. There is no divider to
+        // grab there either.
+        sidebar: right
+            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
+            .map(|right| right.x),
+        left: area.x,
+        right: area.right(),
+    }
+}
+
+/// One column's panes, each with the cells it may fill.
+fn panel_slots(column: Rect, panels: &[Panel]) -> Vec<(Rect, Panel)> {
+    if panels.is_empty() {
+        return Vec::new();
+    }
+    // Each pane on a side takes an equal share. A pane on screen gets a third of
+    // the column rather than nothing.
+    let count = u32::try_from(panels.len()).unwrap_or(1);
+    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
+        Constraint::Ratio(1, count),
+        panels.len(),
+    ))
+    .split(column)
+    .to_vec();
+    slots.into_iter().zip(panels.iter().copied()).collect()
+}
+
+fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+    let plan = body_plan(app, area);
+    let (left, centre, right) = split_body(area, &plan);
 
     let mut files_area = None;
     let mut sessions_area = None;
     let mut transcript = None;
-    for (column, side) in [(left, Side::Left), (right, Side::Right)] {
+    for (column, panels) in [(left, &plan.left_panels), (right, &plan.right_panels)] {
         // Nothing on the right while a terminal is up: `right` is already `None` for
         // the default arrangement, and an assistant moved to the left is drawn beside
         // the shell rather than hidden under it.
         let Some(column) = column else {
             continue;
         };
-        for (slot, panel) in panels_on(app, column, side, wide) {
+        for (slot, panel) in panel_slots(column, panels) {
             match panel {
                 Panel::FileManager => files_area = Some(draw_files(frame, app, slot)),
                 Panel::Outline => {
@@ -247,21 +555,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
     }
 
-    let dividers = Dividers {
-        // A column is grabbable only where the shell has always put it. A panel that
-        // moved to the far side is resized with the arrow keys instead, because a
-        // divider whose meaning depended on the day would be one nobody could learn.
-        tree: left
-            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
-            .map(|left| left.x + left.width.saturating_sub(1)),
-        // The assistant is behind the terminal when one is attached, so there is no
-        // divider to grab there either.
-        sidebar: right
-            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
-            .map(|right| right.x),
-        left: area.x,
-        right: area.right(),
-    };
+    let dividers = body_dividers(app, area, left, right);
 
     let mut editor_area = None;
     let mut terminal_area = None;
@@ -289,27 +583,62 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
     }
 }
 
-/// The menu bar: the product's name, then one title per menu.
+/// One run of the menu bar text and the style it draws with.
 ///
-/// It is chrome, not a modal: the bar is always drawn, so the menus are discoverable
-/// without a key list, and `F9` is only how the keyboard gets into it.
-fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
-    let dim = Style::default().fg(app.theme.text_muted());
-    let mut spans = vec![Span::styled(
-        " Acpilot ",
-        Style::default()
-            .fg(app.theme.accent())
-            .add_modifier(Modifier::BOLD),
-    )];
+/// Both shells read these runs: the hand-drawn path turns them into ratatui
+/// spans, and the Forge projection hands them to native `Text` elements.
+pub(crate) struct MenuBarSpan {
+    /// The cells the run covers.
+    pub text: String,
+    /// Foreground colour, or `Reset` for the terminal default.
+    pub fg: Color,
+    /// Background colour, or `Reset` for the terminal default.
+    pub bg: Color,
+    /// Whether the run is bold.
+    pub bold: bool,
+    /// Whether to underline the run.
+    pub underline: bool,
+}
+
+impl MenuBarSpan {
+    /// The run as a ratatui style.
+    fn style(&self) -> Style {
+        let mut style = Style::default();
+        if self.fg != Color::Reset {
+            style = style.fg(self.fg);
+        }
+        if self.bg != Color::Reset {
+            style = style.bg(self.bg);
+        }
+        if self.bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if self.underline {
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
+        style
+    }
+}
+
+/// The menu bar's runs: the product name, the menu titles and the profile.
+///
+/// This is the one definition of the bar's text and style. The hand-drawn shell
+/// and the Forge projection both call it, so the two cannot drift apart.
+pub(crate) fn menubar_spans(app: &App) -> Vec<MenuBarSpan> {
+    let dim = app.theme.text_muted();
+    let mut spans = vec![MenuBarSpan {
+        text: " Acpilot ".to_owned(),
+        fg: app.theme.accent(),
+        bg: Color::Reset,
+        bold: true,
+        underline: false,
+    }];
     for (index, menu) in MENUS.iter().enumerate() {
         let chosen = app.menu.is_some_and(|state| state.open == index);
-        let style = if chosen {
-            Style::default()
-                .bg(app.theme.bg_panel())
-                .fg(app.theme.accent_high())
-                .add_modifier(Modifier::BOLD)
+        let (fg, bg, bold) = if chosen {
+            (app.theme.accent_high(), app.theme.bg_panel(), true)
         } else {
-            Style::default()
+            (Color::Reset, Color::Reset, false)
         };
         // The letter `Alt` opens it with is underlined in the title, which is how a
         // menu bar has named its own accelerators since before a terminal could
@@ -320,42 +649,81 @@ fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
             .iter()
             .position(|character| character.eq_ignore_ascii_case(&menu.mnemonic))
             .unwrap_or(0);
-        let (before, after): (String, String) = (
-            letters[..at].iter().collect(),
-            letters[at + 1..].iter().collect(),
-        );
-        spans.push(Span::styled(" ", style));
-        spans.push(Span::styled(before, style));
+        let before: String = letters[..at].iter().collect();
+        let after: String = letters[at + 1..].iter().collect();
+        let mut push = |text: String, underline: bool| {
+            if !text.is_empty() {
+                spans.push(MenuBarSpan {
+                    text,
+                    fg,
+                    bg,
+                    bold,
+                    underline,
+                });
+            }
+        };
+        push(" ".to_owned(), false);
+        push(before, false);
         // The title's own character, not the mnemonic field: the bar keeps the label's
         // capital letter and only says which one `Alt` answers to.
-        spans.push(Span::styled(
-            letters[at].to_string(),
-            style.add_modifier(Modifier::UNDERLINED),
-        ));
-        spans.push(Span::styled(format!("{after} "), style));
-        spans.push(Span::styled(" ", dim));
+        push(letters[at].to_string(), true);
+        push(format!("{after} "), false);
+        spans.push(MenuBarSpan {
+            text: " ".to_owned(),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            underline: false,
+        });
     }
     // The right end of the bar is the one place the profile is always named: it is
     // what the daemon is serving, and a session is read in its terms.
-    spans.push(Span::styled("  f9 menus", dim));
+    spans.push(MenuBarSpan {
+        text: "  f9 menus".to_owned(),
+        fg: dim,
+        bg: Color::Reset,
+        bold: false,
+        underline: false,
+    });
     if !app.profile.is_empty() {
-        spans.push(Span::styled(format!(" · {} ", app.profile), dim));
+        spans.push(MenuBarSpan {
+            text: format!(" · {} ", app.profile),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            underline: false,
+        });
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    spans
 }
 
-/// The list under an open menu, over the panes.
+/// One row of the open menu list, padded and styled for its two cells.
+pub(crate) struct MenuCardRow {
+    /// The label with its leading space and padding.
+    pub label: String,
+    /// The chord with its trailing space.
+    pub keys: String,
+    /// Whether this is the highlighted row.
+    pub chosen: bool,
+}
+
+/// The open menu list's geometry, title and rows.
 ///
-/// Returns where it landed, because the mouse needs to know what it can hit and the
-/// drawing is the only thing that knows.
-fn draw_menu_list(
-    frame: &mut Frame,
-    state: MenuState,
-    bar: Rect,
-    body: Rect,
-    theme: &Theme,
-) -> Option<MenuList> {
+/// The drawing, the Forge projection and the mouse all read this one answer.
+pub(crate) struct MenuCard {
+    /// The card's cells, border included.
+    pub rect: Rect,
+    /// The title, with the spaces around it.
+    pub title: String,
+    /// The rows the card has room for.
+    pub rows: Vec<MenuCardRow>,
+}
+
+/// The list under an open menu, or `None` when no list fits.
+pub(crate) fn menu_card(app: &App, area: Rect) -> Option<MenuCard> {
+    let state = app.menu.filter(|state| state.items)?;
     let menu = MENUS.get(state.open)?;
+    let [bar, body, _, _] = shell_rows(area);
     // Each row is a label and its chord, so the list is wide enough for the longest
     // pair and the gap between them: a shortcut clipped at the edge is a shortcut
     // nobody can read, which is the one thing a menu is for.
@@ -375,7 +743,7 @@ fn draw_menu_list(
     if height < 3 || bar.width < width {
         return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: bar.x
             + menu_title(state.open)
                 .0
@@ -384,19 +752,63 @@ fn draw_menu_list(
         width,
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" {} ", menu.title))
-        .border_style(Style::default().fg(theme.accent()));
     let inner = usize::from(width.saturating_sub(2));
-    let rows: Vec<Line> = menu
+    let rows = menu
         .items
         .iter()
+        .take(usize::from(height.saturating_sub(2)))
         .enumerate()
         .map(|(index, row)| {
-            let chosen = index == state.at;
-            let style = if chosen {
+            // The drawing pads the label rather than aligning the keys after it,
+            // because a person reads the chord column down.
+            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
+            MenuCardRow {
+                label: format!(" {:<label_width$}", row.label),
+                keys: format!("{} ", row.keys),
+                chosen: index == state.at,
+            }
+        })
+        .collect();
+    Some(MenuCard {
+        rect,
+        title: format!(" {} ", menu.title),
+        rows,
+    })
+}
+
+/// The menu bar: the product's name, then one title per menu.
+///
+/// It is chrome, not a modal. The shell always draws the bar, so the menus stay
+/// discoverable without a key list. `F9` is only how the keyboard gets into it.
+fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = menubar_spans(app)
+        .into_iter()
+        .map(|run| {
+            let style = run.style();
+            Span::styled(run.text, style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The list under an open menu, over the panes.
+///
+/// Returns where it landed, because the mouse needs to know what it can hit and the
+/// drawing is the only thing that knows.
+fn draw_menu_list(frame: &mut Frame, app: &App, area: Rect) -> Option<MenuList> {
+    let card = menu_card(app, area)?;
+    let theme = &app.theme;
+    frame.render_widget(Clear, card.rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(card.title)
+        .border_style(Style::default().fg(theme.accent()));
+    let rows: Vec<Line> = card
+        .rows
+        .iter()
+        .map(|row| {
+            let style = if row.chosen {
                 Style::default()
                     .bg(theme.bg_panel())
                     .fg(theme.accent_high())
@@ -404,24 +816,18 @@ fn draw_menu_list(
             } else {
                 Style::default()
             };
-            // The label is padded rather than the keys aligned after it, because the
-            // chord column is what a person reads down.
-            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
             Line::from(vec![
-                Span::styled(format!(" {:<label_width$}", row.label), style),
-                Span::styled(
-                    format!("{} ", row.keys),
-                    Style::default().fg(theme.text_muted()),
-                ),
+                Span::styled(row.label.clone(), style),
+                Span::styled(row.keys.clone(), Style::default().fg(theme.text_muted())),
             ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(rows).block(block), card);
+    frame.render_widget(Paragraph::new(rows).block(block), card.rect);
     Some(MenuList {
-        x: card.x,
-        y: card.y,
-        width: card.width,
-        rows: height.saturating_sub(2),
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
     })
 }
 
@@ -599,21 +1005,37 @@ fn pane_area(inner: Rect) -> PaneArea {
 /// furniture — the numbers, the git markers, the current line, where the caret
 /// is — and nothing that the desktop app would have to decide again.
 fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorArea> {
+    if app.editor.is_none() {
+        return draw_editor_empty(frame, app, area);
+    }
     let [strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+    draw_tab_strip(frame, app, strip);
+    draw_editor_body(frame, app, body)
+}
+
+/// The editor pane before a buffer opens.
+fn draw_editor_empty(frame: &mut Frame, app: &App, area: Rect) -> Option<EditorArea> {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::Editor;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Editor ")
+        .border_style(border_style(focused, &theme));
+    frame.render_widget(
+        Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
+            .style(Style::default().fg(theme.text_muted()))
+            .block(block),
+        area,
+    );
+    None
+}
+
+/// The editor's tab strip, or the prompt that replaces it.
+fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
     let theme = app.theme.clone();
     let focused = app.focus == Focus::Editor;
     let Some(editor) = app.editor.as_mut() else {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Editor ")
-            .border_style(border_style(focused, &theme));
-        frame.render_widget(
-            Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
-                .style(Style::default().fg(theme.text_muted()))
-                .block(block),
-            area,
-        );
-        return None;
+        return;
     };
 
     // A prompt replaces the tab strip rather than covering the buffer: the query
@@ -676,6 +1098,13 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
             frame.render_widget(Paragraph::new(tab), strip);
         }
     }
+}
+
+/// The editor buffer under its tab strip.
+fn draw_editor_body(frame: &mut Frame, app: &mut App, body: Rect) -> Option<EditorArea> {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::Editor;
+    let editor = app.editor.as_mut()?;
 
     let title = if editor.find().is_empty() {
         String::new()
@@ -699,9 +1128,9 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
     let inner = block.inner(body);
     frame.render_widget(block, body);
 
-    // The pane learns its size here and answers with the cells it built for it:
-    // this is the one place a viewport is measured, so a resize cannot leave the
-    // gutter and the text disagreeing about where the text begins.
+    // The pane learns its size here and answers with the cells it built for it.
+    // The pane measures its viewport in this one place. A resize cannot leave the gutter
+    // and the text disagreeing about where the text's first column sits.
     editor.resize(usize::from(inner.height), usize::from(inner.width));
     let gutter = editor.gutter();
     let current = editor.current_line();
@@ -777,8 +1206,8 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         frame.set_cursor_position((x.max(inner.x), y.min(inner.bottom().saturating_sub(1))));
     }
 
-    // The pane is the only thing that knows where its text begins, so it says,
-    // rather than the mouse repeating the border and the gutter arithmetic.
+    // The pane is the only thing that knows where its text's first column sits,
+    // so it says. The mouse does not repeat the border and the gutter arithmetic.
     Some(EditorArea {
         pane: PaneArea {
             x: inner.x,
@@ -788,40 +1217,6 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         },
         gutter: u16::try_from(gutter).unwrap_or(u16::MAX),
     })
-}
-
-/// The panels drawn in one column, each with the cells it may fill.
-///
-/// A column with one panel gives it everything. A column with two halves it: the
-/// workspace above the agent, because a person opens a file to show it to the agent,
-/// and the two have different jobs — a tree is scanned a row at a time, a transcript
-/// is read in paragraphs, and neither wants the other's room.
-fn panels_on(app: &App, column: Rect, side: Side, wide: bool) -> Vec<(Rect, Panel)> {
-    // A narrow window is the file manager's exception, not the assistant's: the tree
-    // folds away and the agent keeps its column.
-    let stack: Vec<Panel> = app
-        .panels
-        .stack(side)
-        .into_iter()
-        .filter(|panel| wide || *panel != Panel::FileManager)
-        .filter(|panel| app.show_outline || *panel != Panel::Outline)
-        .filter(|panel| app.show_references || *panel != Panel::References)
-        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
-        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
-        .collect();
-    if stack.is_empty() {
-        return Vec::new();
-    }
-    // Equal shares however many panels are on the side: a column is a place, and a
-    // pane that is on screen gets a third of it rather than nothing.
-    let count = u32::try_from(stack.len()).unwrap_or(1);
-    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
-        Constraint::Ratio(1, count),
-        stack.len(),
-    ))
-    .split(column)
-    .to_vec();
-    slots.into_iter().zip(stack).collect()
 }
 
 /// The outline panel: one row per definition in the open buffer.

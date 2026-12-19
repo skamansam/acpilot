@@ -1,0 +1,126 @@
+# yaml-language-server: $schema=https://gpui-forge.rudeboy.dev/schema/catalog-1.0.json
+#
+# The catalog for `use: acpilot: acpilot-tui` on the ratatui base (P17-5,
+# ADR 0018). The host registers `TuiLibrary` for this alias. Each element draws
+# one shell region or overlay from the live `App`. The document owns the
+# composition and the overlay order.
+catalog: "1.0"
+library: acpilot-tui
+name: Acpilot TUI
+version: 0.1.0
+license: MIT OR Apache-2.0
+bases:
+  ratatui: "^0.30"
+
+elements:
+  Files:
+    summary: "The file tree pane: workspace rows and the file finder."
+    children: none
+
+  Outline:
+    summary: "The outline pane: the open buffer's definitions."
+    children: none
+
+  References:
+    summary: "The references pane: code uses of the name under the caret."
+    children: none
+
+  ProjectMap:
+    summary: "The project map pane: the areas the agent named."
+    children: none
+
+  Agents:
+    summary: "The agent pane: sessions over the transcript over the composer."
+    children: none
+
+  TabStrip:
+    summary: "The editor tab strip, or the prompt that replaces it."
+    children: none
+
+  Editor:
+    summary: "The editor buffer pane, or the empty editor before a buffer opens."
+    children: none
+
+  Terminal:
+    summary: "The terminal pane: the live grid, copy mode and its border."
+    children: none
+
+  Status:
+    summary: "The status line: connection, profile, focus, position and the last notice."
+    children: none
+
+  Stats:
+    summary: "The integration stats bar: one segment per integration."
+    children: none
+
+  About:
+    summary: "The About panel."
+    children: none
+
+  AgentPin:
+    summary: "The agent pin: one agent's details and the way out."
+    children: none
+
+  AgentPicker:
+    summary: "The agent picker: choose an agent to open."
+    children: none
+
+  SkillPicker:
+    summary: "The skill picker: choose the skills a new session receives."
+    children: none
+
+  LspPin:
+    summary: "The language server pin: what the buffer's server is doing."
+    children: none
+
+  TerminalPicker:
+    summary: "The terminal picker: the session's terminals."
+    children: none
+
+  KeyHints:
+    summary: "The which-key list: the chords of the focused pane."
+    children: none
+
+  Palette:
+    summary: "The command palette: the query and its matches."
+    children: none
+
+  Snippets:
+    summary: "The snippet picker: choose a snippet to insert."
+    children: none
+
+  Grep:
+    summary: "The content search: the query, the hits and their previews."
+    children: none
+
+  SourceControl:
+    summary: "The source-control pane: changed paths, diff and the staged index."
+    children: none
+
+  Held:
+    summary: "The held-buffer card: the two texts that no longer match."
+    children: none
+
+  Permission:
+    summary: "The permission card: what the agent wants and the diff it would write."
+    children: none
+
+  Review:
+    summary: "The diff review: the agent's edit, hunk by hunk."
+    children: none
+
+  CommitComposer:
+    summary: "The commit composer: the message, the drafting session and the confirm step."
+    children: none
+
+  Lab:
+    summary: "The model lab: recipe, corpus and run history."
+    children: none
+
+  FirstRun:
+    summary: "The first-run note: what to do before an agent opens."
+    children: none
+
+  Toast:
+    summary: "The toast: a note about the last key."
+    children: none

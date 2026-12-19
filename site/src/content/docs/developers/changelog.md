@@ -5,11 +5,54 @@ description: "What changed in this bundle, newest date first, and which document
 tags: [history, changelog]
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-05T13:20:00Z"
+  at: "2026-12-18T00:00:00Z"
 ---
 
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
+
+## 2026-12-19
+
+- **Changed** the TUI Forge document to draw the menu bar and open menu with
+  native ratatui-base elements. The `Menubar` and `MenuList` elements leave the
+  `acpilot-tui` catalog. The document reads `$menubar.spans` and `$menu` state,
+  and its root control block gives each overlay layer the full frame. The open
+  menu card now uses rounded borders in both shells.
+
+## 2026-12-18
+
+- **Changed** the Forge pin to gpui-forge 1.1.9 at `266892f`. That release
+  resolves a state binding in a style number. The TUI document now reads the
+  dynamic column widths from `$layout` state.
+- **Changed** the TUI document to own its panes and tab strip. The body names
+  `Files`, `Outline`, `References`, `ProjectMap`, `Agents`, `TabStrip`, `Editor`
+  and `Terminal` elements. The old `PaneFrame` element is gone.
+- **Changed** the TUI default to the Forge document. The `forge` feature is on by
+  default, and `--no-default-features` keeps the hand-drawn fallback. The TUI
+  page and architecture note describe the change.
+- **Changed** `measurements/tui-shell.md` to record the 1.1.9 Forge frame budget.
+  Mean was 0.544 ms, p95 0.738 ms and worst 0.961 ms at 200×60.
+- **Changed** `deny.toml` for Forge's ratatui widgets. The file adds per-crate
+  licence exceptions for `tui-globe` and `libfuzzer-sys`, clarifies
+  `ratatui-markdown` under Apache-2.0, and ignores the unmaintained `paste`
+  advisory. README §14 carries the SySL notice.
+
+## 2026-12-16
+
+- **Added** the TUI Forge host behind `acpilot-tui`'s `forge` feature (P17-5, ADR
+  0018). `acpilot.tui.forge.yaml` composes the shell and overlay order on the
+  ratatui base. `ForgeHost` and `TuiLibrary` render it, and the parity tests hold
+  the Forge frame to the hand-drawn frame. The workspace aligns tree-sitter and
+  tree-sitter-highlight at 0.26 so `ratatui-code-editor` can link. The new
+  concept `architecture/tui-on-forge-document.md` records the shape.
+- **Changed** the frame budget and the showcase to cover the Forge path. The
+  frame example takes `--forge`, and CI's frame-budget job runs both shells.
+  `acpilot-showcase` has a `forge` feature whose drift test captures all seven
+  screens through `ForgeHost`. `cargo xtask forge-check` runs the showcase test.
+- **Changed** `measurements/tui-shell.md` to record the Forge frame budget:
+  mean 0.483 ms, p95 0.695 ms and worst 1.016 ms at 200×60. The architecture note
+  also records that upstream main has the same literal `style_num` rule, so the
+  pane and tab move waits on gpui-forge issue #156.
 
 ## 2026-12-15
 

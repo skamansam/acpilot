@@ -19,7 +19,9 @@ interfaces, zero rewrites.**
   (#332). ADR 0016 records the review decision. ADR 0017 pins Forge's schema
   crate at 1.1.2 and records the renderer. ADR 0018 records that Forge's ratatui
   base now hosts the TUI, so the TUI migrates to a Forge document. The remaining
-  items are issues #435 to #437 and the TUI migration in issue #449. A new phase
+  items are issues #435 to #437 and the TUI migration in issue #449. The Forge
+  ratatui host and document now draw the default TUI shell. The hand-drawn shell
+  stays as the `--no-default-features` fallback. A new phase
   takes the next free number, which is why the two design notes below landed as
   `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.
@@ -4223,8 +4225,8 @@ gpui                       = "=0.2.2"          # exact pin; see D1 + ADR 0009 + 
 # gui fallback (P0-3 veto): iced = "0.14"
 # editor
 ropey                      = "1.6"
-tree-sitter                = "0.27"
-tree-sitter-highlight      = "0.27"
+tree-sitter                = "0.26"
+tree-sitter-highlight      = "0.26"
 imara-diff                 = "0.2"
 similar                    = "3"
 ignore                     = "0.4"

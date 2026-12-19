@@ -1,0 +1,236 @@
+# The TUI shell as a Forge document on the ratatui base (P17-5, ADR 0018).
+#
+# `App` stays the state machine and owns focus, modes, selection, copy mode,
+# the keymap and the requests. The host writes the shell's renderable pane
+# layout, menu runs and overlay flags into Forge state each frame. This document
+# composes the shell. The menu bar is an HStack of native `Text` runs, and the
+# open menu is a native `Clear` and `Block` over a `for` list of native rows. The
+# document also names the pane columns, the tab strip and editor, the status
+# line and the stats bar, and it fixes the overlay order.
+#
+# The root is a control block so each child becomes its own full-frame root.
+# That is how a later layer draws over an earlier one: the pinned ratatui base
+# has no stacking container inside a VStack. The shell is the first layer, the
+# menu card is the next two layers, and the remaining overlays follow in draw
+# order. The order below is the order a person sees when several are open.
+#
+# Pane widths are Forge style bindings from state. The pinned runtime (1.1.9)
+# resolves a binding in a style number, so the document keeps the dynamic
+# column widths that the body plan computes.
+$schema: https://gpui-forge.rudeboy.dev/schema/1.0/ratatui.json
+forge: "1.0"
+base: ratatui
+use:
+  acpilot: acpilot-tui
+
+meta:
+  title: Acpilot TUI shell
+
+root:
+  if: $shell.ready
+  children:
+    # The shell: menu bar, body panes, status line and stats bar.
+    - VStack:
+      children:
+        - HStack:
+          style:
+            height: 1
+          children:
+            - Text: "{$span.text}"
+              for: $menubar.spans
+              each: span
+              wrap: false
+              style:
+                width: $span.width
+                color: $span.fg
+                background: $span.bg
+                weight: $span.weight
+                underline: $span.underline
+        # The body: the left column, the centre, and the right column. The outer
+        # split gives the rest at least forty columns when the left column is up.
+        - HStack:
+          style:
+            min-height: 6
+          children:
+            - VStack:
+              if: $layout.left
+              style:
+                width: $layout.left_width
+              children:
+                - acpilot.Files:
+                  if: $layout.left_files
+                  style:
+                    grow: 1
+                - acpilot.Outline:
+                  if: $layout.left_outline
+                  style:
+                    grow: 1
+                - acpilot.References:
+                  if: $layout.left_references
+                  style:
+                    grow: 1
+                - acpilot.ProjectMap:
+                  if: $layout.left_project_map
+                  style:
+                    grow: 1
+                - acpilot.Agents:
+                  if: $layout.left_assistant
+                  style:
+                    grow: 1
+            - HStack:
+              style:
+                min-width: 40
+              children:
+                - VStack:
+                  style:
+                    min-width: 20
+                  children:
+                    - if: $layout.terminal
+                      children:
+                        - acpilot.Terminal:
+                      else:
+                        - if: $layout.editor
+                          children:
+                            - acpilot.TabStrip:
+                              style:
+                                height: 1
+                            - acpilot.Editor:
+                              style:
+                                min-height: 1
+                          else:
+                            - acpilot.Editor:
+                              style:
+                                min-height: 1
+                # A terminal leaves no right column to draw beside it.
+                - VStack:
+                  if: $layout.right
+                  style:
+                    width: $layout.right_width
+                  children:
+                    - acpilot.Files:
+                      if: $layout.right_files
+                      style:
+                        grow: 1
+                    - acpilot.Outline:
+                      if: $layout.right_outline
+                      style:
+                        grow: 1
+                    - acpilot.References:
+                      if: $layout.right_references
+                      style:
+                        grow: 1
+                    - acpilot.ProjectMap:
+                      if: $layout.right_project_map
+                      style:
+                        grow: 1
+                    - acpilot.Agents:
+                      if: $layout.right_assistant
+                      style:
+                        grow: 1
+        - acpilot.Status:
+          style:
+            height: 1
+        - acpilot.Stats:
+          style:
+            height: 1
+
+    # The open menu list clears its card first, then draws the native card.
+    - HStack:
+      if: $menu.open
+      children:
+        - VStack:
+          style:
+            width: $menu.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $menu.y
+            - HStack:
+              style:
+                height: $menu.height
+              children:
+                - VStack:
+                  style:
+                    width: $menu.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $menu.open
+      children:
+        - VStack:
+          style:
+            width: $menu.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $menu.y
+            - HStack:
+              style:
+                height: $menu.height
+              children:
+                - VStack:
+                  style:
+                    width: $menu.width
+                  children:
+                    - Block:
+                      title: $menu.title
+                      style:
+                        border-color: $menu.border
+                      children:
+                        - HStack:
+                          for: $menu.rows
+                          each: row
+                          style:
+                            height: 1
+                          children:
+                            - Text: "{$row.label}"
+                              wrap: false
+                              style:
+                                width: $row.label_width
+                                color: $row.fg
+                                background: $row.bg
+                                weight: $row.weight
+                            - Text: "{$row.keys}"
+                              wrap: false
+                              style:
+                                width: $row.keys_width
+                                color: $menu.muted
+
+    - acpilot.About:
+      if: $overlay.about
+    - acpilot.AgentPin:
+      if: $overlay.agent_pin
+    - acpilot.AgentPicker:
+      if: $overlay.agent_picker
+    - acpilot.SkillPicker:
+      if: $overlay.skill_picker
+    - acpilot.LspPin:
+      if: $overlay.lsp_pin
+    - acpilot.TerminalPicker:
+      if: $overlay.terminal_picker
+    - acpilot.KeyHints:
+      if: $overlay.key_hints
+    - acpilot.Palette:
+      if: $overlay.palette
+    - acpilot.Snippets:
+      if: $overlay.snippets
+    - acpilot.Grep:
+      if: $overlay.grep
+    - acpilot.SourceControl:
+      if: $overlay.source_control
+    - acpilot.Held:
+      if: $overlay.held
+    - acpilot.Permission:
+      if: $overlay.permission
+    - acpilot.Review:
+      if: $overlay.review
+    - acpilot.CommitComposer:
+      if: $overlay.commit_composer
+    - acpilot.Lab:
+      if: $overlay.lab
+    - acpilot.FirstRun:
+      if: $overlay.first_run
+    - acpilot.Toast:
+      if: $overlay.toast

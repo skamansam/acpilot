@@ -295,7 +295,7 @@ fn a_language_server_takes_bytes_and_is_forwarded_back() {
     let program = directory.path().join("fake-lsp");
     std::fs::write(
         &program,
-        "#!/bin/sh\nprintf 'hello-from-host'\nread line\nprintf 'got:%s' \"$line\"\n",
+        "#!/bin/sh\nprintf 'hello-from-host'\nread line\nprintf 'got:%s' \"$line\"\nread line\n",
     )
     .expect("write");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");

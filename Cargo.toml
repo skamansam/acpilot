@@ -88,15 +88,20 @@ acpilot-widgets = { version = "0.1.0", path = "crates/acpilot-widgets" }
 acpilot-host = { version = "0.1.0", path = "crates/acpilot-host", default-features = false }
 # The Forge schema: the document model, the Forge YAML parser and the catalog
 # parser, with no graphics stack. Pinned by `rev` because `deny.toml` requires one,
-# at the release that carries Apache-2.0 on every crate (1.1.2). Forge follows
+# at the release that carries Apache-2.0 on every crate (1.1.9). Forge follows
 # semver from 1.0, so a bump is one line and a note (ADR 0017).
 # The version is here because `deny.toml` refuses a dependency without one, even a
 # git dependency that a `rev` pins.
-forge-spec = { version = "1.1.2", git = "https://github.com/skamansam/gpui-forge", rev = "6e73c7a3682313491f77d3fc4ef5aa9ad5dd0e61" }
+forge-spec = { version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31" }
 # The renderer a document is drawn with, and the `ForgeLibrary` seam a host
 # registers an element through. It brings `gpui-kit` and `gpui-pre`, so only the
 # `forge` feature of `acpilot-widgets` asks for it (ADR 0017).
-gpui-forge-runtime = { version = "1.1.2", git = "https://github.com/skamansam/gpui-forge", rev = "6e73c7a3682313491f77d3fc4ef5aa9ad5dd0e61" }
+gpui-forge-runtime = { version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31" }
+# The ratatui base of Forge for the TUI host (P17-5, ADR 0018). It is a separate
+# dependency key because `base-ratatui` and `base-gpui-kit` are mutually exclusive
+# in one build. It adds ratatui 0.30 and no GPUI stack. Version 1.1.9 resolves
+# bound style widths, so the TUI document owns its dynamic pane columns.
+gpui-forge-runtime-ratatui = { package = "gpui-forge-runtime", version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31", default-features = false, features = ["base-ratatui"] }
 
 # protocol
 agent-client-protocol = { version = "5.3", features = ["process", "stdio"] }
@@ -165,8 +170,12 @@ ropey = "1.6"
 # Cells, not characters: the pane measures a tab and a wide glyph the way the
 # terminal will draw them.
 unicode-width = "0.2"
-tree-sitter = "0.27"
-tree-sitter-highlight = "0.27"
+# 0.26, not 0.27: Forge's ratatui base carries `ratatui-code-editor`, which
+# requires tree-sitter ~0.26, and both crates link the native `tree-sitter`
+# library. One build cannot hold two versions, and 0.26 carries the API the
+# editor uses.
+tree-sitter = "0.26"
+tree-sitter-highlight = "0.26"
 # The grammars compiled into the editor. A missing language falls back to plain
 # text rather than to nothing, and more arrive as extensions (P4.6-8), which is
 # why the registry takes a grammar rather than owning a fixed list.

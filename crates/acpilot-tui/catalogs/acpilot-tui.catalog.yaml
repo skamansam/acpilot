@@ -13,10 +13,6 @@ bases:
   ratatui: "^0.30"
 
 elements:
-  Menubar:
-    summary: "The menu bar strip: the product name and one title per menu."
-    children: none
-
   Files:
     summary: "The file tree pane: workspace rows and the file finder."
     children: none
@@ -55,10 +51,6 @@ elements:
 
   Stats:
     summary: "The integration stats bar: one segment per integration."
-    children: none
-
-  MenuList:
-    summary: "The open menu's dropdown list."
     children: none
 
   About:

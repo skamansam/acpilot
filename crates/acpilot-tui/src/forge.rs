@@ -2,11 +2,12 @@
 //! ADR 0018).
 //!
 //! `App` stays the state machine. The host writes the shell's renderable pane
-//! layout and overlay flags into Forge state each frame, then renders
-//! `acpilot.tui.forge.yaml` through `ForgeView`. The document owns the pane
-//! columns, the tab strip and the overlay order. Each `acpilot.*` element draws
-//! through `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the
-//! Forge path and the hand-drawn path share one drawing for each region.
+//! layout, menu runs and overlay flags into Forge state each frame, then renders
+//! `acpilot.tui.forge.yaml` through `ForgeView`. The document defines the menu
+//! bar and open menu with native ratatui-base elements, owns the pane columns,
+//! the tab strip and the overlay order, and draws the remaining panes through
+//! `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the Forge path
+//! and the hand-drawn path share one drawing for each region.
 //!
 //! The feature is on by default. `base-ratatui` links `gpui-forge-runtime` on
 //! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
@@ -23,6 +24,7 @@ use gpui_forge_runtime_ratatui::forge_spec::catalog::{self, Catalog};
 use gpui_forge_runtime_ratatui::render::{ForgeLibrary, ForgeView};
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 use serde_json::{Value, json};
 
 use crate::app::{App, Dividers, MenuAreas, Panel, Viewports};
@@ -160,7 +162,68 @@ impl ForgeHost {
 /// the pin instead of the picker.
 fn projection(app: &App, area: Rect) -> Value {
     let plan = ui::body_plan(app, area);
+    // The bar clips at the frame edge, the same way the hand-drawn Paragraph
+    // clips its spans. Clip here so the native HStack never squeezes its chunks.
+    let mut remaining = usize::from(area.width);
+    let spans: Vec<Value> = ui::menubar_spans(app)
+        .into_iter()
+        .filter_map(|run| {
+            if remaining == 0 {
+                return None;
+            }
+            let mut text = run.text;
+            let count = text.chars().count();
+            if count > remaining {
+                text = text.chars().take(remaining).collect();
+            }
+            let width = text.chars().count();
+            remaining -= width;
+            Some(json!({
+                "text": text,
+                "width": width,
+                "fg": color_json(run.fg),
+                "bg": color_json(run.bg),
+                "weight": if run.bold { "bold" } else { "normal" },
+                "underline": run.underline,
+            }))
+        })
+        .collect();
+    let menu = match ui::menu_card(app, area) {
+        Some(card) => json!({
+            "open": true,
+            "x": card.rect.x,
+            "y": card.rect.y,
+            "width": card.rect.width,
+            "height": card.rect.height,
+            "title": card.title,
+            "border": color_json(app.theme.accent()),
+            "muted": color_json(app.theme.text_muted()),
+            "rows": card.rows.iter().map(|row| json!({
+                "label": row.label,
+                "keys": row.keys,
+                "label_width": row.label.chars().count(),
+                "keys_width": row.keys.chars().count(),
+                "fg": color_json(if row.chosen { app.theme.accent_high() } else { Color::Reset }),
+                "bg": color_json(if row.chosen { app.theme.bg_panel() } else { Color::Reset }),
+                "weight": if row.chosen { "bold" } else { "normal" },
+            })).collect::<Vec<_>>(),
+        }),
+        None => json!({
+            "open": false,
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "title": "",
+            "border": Value::Null,
+            "muted": Value::Null,
+            "rows": [],
+        }),
+    };
     json!({
+        "shell": {"ready": true},
+        "menubar": {"spans": spans},
+        "menu": menu,
         "layout": {
             "left": plan.left_width > 0,
             "left_width": plan.left_width,
@@ -180,7 +243,6 @@ fn projection(app: &App, area: Rect) -> Value {
             "right_assistant": plan.right(Panel::Assistant),
         },
         "overlay": {
-            "menu_list": app.menu.is_some_and(|state| state.items),
             "about": app.about,
             "agent_pin": app.agent_pin.is_some(),
             "agent_picker": app.agent_pin.is_none() && app.agent_picker,
@@ -202,6 +264,34 @@ fn projection(app: &App, area: Rect) -> Value {
             "toast": app.toast.is_some(),
         }
     })
+}
+
+/// A ratatui colour as a Forge style value. `Reset` becomes null so the style
+/// entry leaves the terminal default in place.
+fn color_json(color: Color) -> Value {
+    match color {
+        Color::Reset => Value::Null,
+        Color::Rgb(red, green, blue) => Value::String(format!("#{red:02x}{green:02x}{blue:02x}")),
+        Color::Black => json!("black"),
+        Color::White => json!("white"),
+        Color::Red => json!("red"),
+        Color::Green => json!("green"),
+        Color::Yellow => json!("yellow"),
+        Color::Blue => json!("blue"),
+        Color::Magenta => json!("magenta"),
+        Color::Cyan => json!("cyan"),
+        Color::Gray => json!("gray"),
+        Color::DarkGray => json!("darkgray"),
+        Color::LightRed => json!("orange"),
+        Color::LightMagenta => json!("pink"),
+        // Forge names no bright green, yellow, blue or cyan. A hex value keeps
+        // the exact tone for those colours.
+        Color::LightGreen => json!("#90ee90"),
+        Color::LightYellow => json!("#ffffe0"),
+        Color::LightBlue => json!("#add8e6"),
+        Color::LightCyan => json!("#e0ffff"),
+        Color::Indexed(index) => Value::String(format!("#{index:02x}{index:02x}{index:02x}")),
+    }
 }
 
 /// The viewports before the first frame draws.

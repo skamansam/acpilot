@@ -16,13 +16,8 @@ use gpui_forge_runtime_ratatui::forge_spec::{Document, Node};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
-/// The names the document's root places, in draw order.
-const ELEMENTS: [&str; 23] = [
-    "Menubar",
-    "HStack",
-    "Status",
-    "Stats",
-    "MenuList",
+/// The names the document's root overlays, in draw order.
+const OVERLAYS: [&str; 18] = [
     "About",
     "AgentPin",
     "AgentPicker",
@@ -90,34 +85,85 @@ fn the_document_parses_and_validates_against_the_ratatui_base() {
 }
 
 #[test]
-fn the_document_names_the_shell_regions_and_the_overlay_order() {
+fn the_document_uses_native_elements_for_the_menu() {
     let document = document();
+    let names = element_names(&document.root);
+    assert!(
+        !names.contains(&"Menubar") && !names.contains(&"MenuList"),
+        "the menu is defined with native ratatui-base elements"
+    );
+    assert!(
+        forge::DOCUMENT.contains("for: $menubar.spans")
+            && forge::DOCUMENT.contains("for: $menu.rows"),
+        "the document renders the menu bar and open menu from state"
+    );
+}
+
+#[test]
+fn the_document_names_the_shell_layers_and_the_overlay_order() {
+    let document = document();
+    assert!(
+        document.root.control.is_some(),
+        "the root is a control block, so each layer gets the full frame"
+    );
     let placed = children(&document.root);
-    let names: Vec<&str> = placed
-        .iter()
-        .map(|node| node.element.name.as_str())
-        .collect();
-    assert_eq!(names, ELEMENTS);
-    for node in placed {
-        if node.element.name == "HStack" {
-            assert!(
-                node.element.namespace.is_none(),
-                "the body HStack is a Forge layout primitive"
-            );
-            continue;
-        }
-        assert_eq!(
-            node.element.namespace.as_deref(),
-            Some(forge::ALIAS),
-            "every shell element belongs to the acpilot-tui library"
+    assert_eq!(placed.len(), 3 + OVERLAYS.len());
+    assert_eq!(placed[0].element.name, "VStack");
+    assert_eq!(placed[1].element.name, "HStack");
+    assert_eq!(placed[2].element.name, "HStack");
+    for layer in &placed[..3] {
+        assert!(
+            layer.element.namespace.is_none(),
+            "the shell and menu layers are native Forge elements"
         );
     }
-    for (overlay, name) in placed.iter().skip(4).zip(ELEMENTS.iter().skip(4)) {
+    assert!(
+        placed[1].control.is_some() && placed[2].control.is_some(),
+        "the menu layers are conditional on the menu state"
+    );
+    for (overlay, name) in placed[3..].iter().zip(OVERLAYS) {
+        assert_eq!(overlay.element.namespace.as_deref(), Some(forge::ALIAS));
+        assert_eq!(overlay.element.name, name);
         assert!(
             overlay.control.is_some(),
             "{name} must be conditional on its overlay state"
         );
     }
+}
+
+/// Apply one key to the hand-drawn app and to the Forge app.
+fn press_both(hand: &mut App, host: &mut ForgeHost, event: KeyEvent) {
+    let _ = hand.handle_key(event);
+    let _ = host.app_mut().handle_key(event);
+}
+
+#[test]
+fn the_forge_shell_matches_with_a_menu_open() {
+    let mut hand = demo_app();
+    let mut host = ForgeHost::new(demo_app());
+    for event in [key(KeyCode::F(9)), key(KeyCode::Down), key(KeyCode::Down)] {
+        press_both(&mut hand, &mut host, event);
+    }
+    assert_eq!(
+        host.app().menu.map(|state| state.items),
+        Some(true),
+        "the menu list is open"
+    );
+    let expected = hand_drawn_at(&mut hand, 120, 34);
+    let actual = forge_rendered_at(&mut host, 120, 34);
+    assert_eq!(
+        text_of(&actual),
+        text_of(&expected),
+        "the native Forge menu must draw the same cells as the hand-drawn menu"
+    );
+    assert_eq!(
+        actual, expected,
+        "the native Forge menu must match cell for cell, styles included"
+    );
+    assert!(
+        host.take_errors().is_empty(),
+        "the Forge view reported errors"
+    );
 }
 
 fn element_names(node: &Node) -> Vec<&str> {

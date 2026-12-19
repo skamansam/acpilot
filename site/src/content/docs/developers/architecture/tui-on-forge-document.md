@@ -49,18 +49,27 @@ match at every element, so the document is the default.
 ## What the document owns
 
 `crates/acpilot-tui/acpilot.tui.forge.yaml` names the shell regions.[^document]
-It gives their order: the menu bar, the body columns, the status line and the
-stats bar. The body is two `HStack` rows of pane elements. The left and right
-columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
-`acpilot.ProjectMap` and `acpilot.Agents`. The centre names `acpilot.TabStrip`,
-`acpilot.Editor` and `acpilot.Terminal`. The document reads the column widths
-from the `$layout` state bindings. gpui-forge 1.1.9 resolves a binding in a
-style number, so the widths stay in the document.
+The root is a control block, so each child is a full-frame layer and later
+layers draw over earlier ones. The first layer is a `VStack` with the menu bar,
+the body columns, the status line and the stats bar. The menu bar is an `HStack`
+of native `Text` runs from `$menubar.spans`, so the document defines it without
+an `acpilot` element. The body is two `HStack` rows of pane elements. The left
+and right columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
+`acpilot.ProjectMap` and `acpilot.Agents`. The centre names
+`acpilot.TabStrip`, `acpilot.Editor` and `acpilot.Terminal`. The document reads
+the column widths from the `$layout` state bindings. gpui-forge 1.1.9 resolves a
+binding in a style number, so the widths stay in the document.
 
-It then lists the overlays in draw order. Each overlay sits behind an `if:`
-condition. The order is the menu list, the panel cards and the pickers. Then
-come the palette, the source and review cards, the permission card and the
-review. The composer, the lab, the first-run note and the toast follow.
+The next two layers draw the open menu when `$menu.open` is true. A native
+`Clear` clears the card, then a native `Block` draws the border and title around
+a `for` list of native `HStack` rows. Spacer stacks place the card at `$menu.x`
+and `$menu.y` with `$menu.width` and `$menu.height`. The rows read `$menu.rows`,
+so the menu bar and the open menu are both native ratatui-base widgets.
+
+The remaining overlays follow in draw order, each behind an `if:` condition. The
+order is the panel cards and the pickers. Then come the palette, the source and
+review cards, the permission card and the review. The composer, the lab, the
+first-run note and the toast follow.
 
 The catalog declares each `acpilot.*` element the document names.[^catalog] The
 document imports the library as `acpilot: acpilot-tui`.
@@ -68,27 +77,32 @@ document imports the library as `acpilot: acpilot-tui`.
 ## What the host does
 
 `ForgeHost` owns the `App`, the `ForgeView` and the viewports of the last
-frame.[^host] Each frame writes the pane plan and the open-overlay flags into
-Forge state. `ui::body_plan` chooses the column widths and the active panes. Both
-the hand-drawn shell and the projection use it, so the two cannot drift apart.
-The `if:` and `width:` bindings in the document read that state.
+frame.[^host] Each frame writes Forge state. That state holds the pane plan,
+the menu bar runs, the open menu card and the open-overlay flags.
+`ui::body_plan` chooses the column widths and the active panes.
+`ui::menubar_spans` gives the bar's runs. `ui::menu_card` gives the open card's
+geometry and rows. The hand-drawn shell and the projection both call those
+functions. The two therefore cannot drift apart. The `if:` and `width:`
+bindings in the document read that state.
 
 `TuiLibrary` implements `ForgeLibrary` for the `acpilot` alias. Its `render`
-method dispatches each element name into `ui::draw_forge_element`.[^ui] The
-dispatch calls the drawing functions the hand-drawn shell uses. The two paths
-therefore share one implementation for every pane. The entry point in
-`acpilot-tui` picks `ForgeHost` by default. With `--no-default-features` it picks
-`ui::draw`.
+method dispatches each remaining custom element name into
+`ui::draw_forge_element`.[^ui] The dispatch calls the drawing functions the
+hand-drawn shell uses. The two paths therefore share one implementation for every
+pane. The entry point in `acpilot-tui` picks `ForgeHost` by default. With
+`--no-default-features` it picks `ui::draw`.
 
 The event loop holds the `App` in an `Rc<RefCell<App>>`, so the host and the loop
 can share it without borrowing the app across a draw.
 
 ## Overlays in the pinned runtime
 
-The pinned ratatui base has no stacking container. A `VStack` splits its area
-into non-overlapping chunks. Each overlay element therefore carries
-`height: 0`, takes no rows, and draws over the body of the frame. The document
-still fixes their order.
+The pinned ratatui base has no stacking container inside a `VStack`. A `VStack`
+splits its area into non-overlapping chunks. The root control block works
+around that: each child becomes a root, and each root gets the full frame
+area. Document order therefore fixes z-order. The shell is the first
+root, the menu card's `Clear` and `Block` are the next roots, and the other
+overlays follow.
 
 ## The tree-sitter alignment
 
@@ -102,12 +116,13 @@ field.
 ## What the tests prove
 
 `crates/acpilot-tui/tests/forge_document.rs` validates the document against the
-ratatui base and the `acpilot-tui` catalog.[^tests] It also validates the
-element order and the overlay conditions. It renders the seeded world through `ForgeHost` and
-through `ui::draw` into `TestBackend` buffers. The test asserts the two buffers
-match cell for cell, styles included. It repeats the comparison with the command
-palette open and with the key-hints overlay open. It also compares several
-window sizes, moved panels, resized columns and an empty editor.
+ratatui base and the `acpilot-tui` catalog.[^tests] It also validates the shell
+layers, the native menu elements and the overlay conditions. It renders the
+seeded world through `ForgeHost` and through `ui::draw` into `TestBackend`
+buffers. The test asserts the two buffers match cell for cell, styles included.
+It repeats the comparison with an open menu, with the command palette open and
+with the key-hints overlay open. It also compares several window sizes, moved
+panels, resized columns and an empty editor.
 
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
 feature. The default TUI build now includes the ratatui base. That base adds no
@@ -130,4 +145,5 @@ test.
 
 The hand-drawn `ui::draw` path stays for parity tests, the showcase and a build
 with `--no-default-features`. It no longer draws the default shell. Both paths
-call the same pane functions, so a drawing change lands in one place.
+call the same shared menu and pane functions, so a drawing change lands in one
+place.

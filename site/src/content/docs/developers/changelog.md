@@ -11,6 +11,14 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-19
+
+- **Changed** the TUI Forge document to draw the menu bar and open menu with
+  native ratatui-base elements. The `Menubar` and `MenuList` elements leave the
+  `acpilot-tui` catalog. The document reads `$menubar.spans` and `$menu` state,
+  and its root control block gives each overlay layer the full frame. The open
+  menu card now uses rounded borders in both shells.
+
 ## 2026-12-18
 
 - **Changed** the Forge pin to gpui-forge 1.1.9 at `266892f`. That release

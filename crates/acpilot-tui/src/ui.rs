@@ -16,11 +16,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::app::{
-    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, MenuState, PaneArea,
-    PaneMode, Panel, Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
+    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea, PaneMode, Panel,
+    Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
 };
 use crate::keymap::Context;
 
@@ -56,13 +56,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     // A bar of chrome, the panes, then two footer rows: the status line says where
     // the keyboard is and what happened, and the stats bar says what the turn costs.
     // They are separate because they answer different questions at different rates.
-    let [bar, body, status, stats] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(6),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [bar, body, status, stats] = shell_rows(area);
 
     draw_menubar(frame, app, bar);
     let mut viewports = draw_body(frame, app, body);
@@ -73,10 +67,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     // is an interruption, the review covers the card it answers, and the toast is
     // a note about the last key. The menu's list is drawn first because a bar with
     // a list open is still the lowest thing over the panes.
-    let list = app
-        .menu
-        .filter(|state| state.items)
-        .and_then(|state| draw_menu_list(frame, state, bar, body, &app.theme));
+    let list = draw_menu_list(frame, app, area);
     viewports.menu = MenuAreas { row: bar.y, list };
     if app.about {
         draw_about(frame, app, body);
@@ -148,9 +139,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 /// The shell's four fixed rows: the menu bar, the body, the status line and the
 /// stats bar.
 ///
-/// The Forge document draws these four regions. An overlay element needs the body
-/// rect to cover, because the pinned ratatui base has no stacking container.
-#[cfg(feature = "forge")]
+/// Both shells use this split. The Forge document draws the same four rows, and
+/// the hand-drawn path keeps its overlays over the body rect.
 fn shell_rows(area: Rect) -> [Rect; 4] {
     Layout::vertical([
         Constraint::Length(1),
@@ -169,13 +159,19 @@ pub(crate) fn base_viewports(app: &App, area: Rect) -> Viewports {
     let body = rows[1];
     let plan = body_plan(app, body);
     let (left, centre, right) = split_body(body, &plan);
+    let list = menu_card(app, area).map(|card| MenuList {
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
+    });
     Viewports {
         terminal: inner_size(centre),
         transcript: None,
         dividers: body_dividers(app, body, left, right),
         menu: MenuAreas {
             row: rows[0].y,
-            list: None,
+            list,
         },
         editor: None,
         files: None,
@@ -200,19 +196,8 @@ pub(crate) fn draw_forge_element(
 ) {
     let body = shell_rows(frame.area())[1];
     match element {
-        "Menubar" => draw_menubar(frame, app, area),
         "Status" => draw_status(frame, app, area),
         "Stats" => draw_stats(frame, app, area),
-        "MenuList" => {
-            let bar = shell_rows(frame.area())[0];
-            let list = app
-                .menu
-                .filter(|state| state.items)
-                .and_then(|state| draw_menu_list(frame, state, bar, body, &app.theme));
-            let mut next = viewports.get();
-            next.menu = MenuAreas { row: bar.y, list };
-            viewports.set(next);
-        }
         "About" => {
             if app.about {
                 draw_about(frame, app, body);
@@ -598,27 +583,62 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
     }
 }
 
-/// The menu bar: the product's name, then one title per menu.
+/// One run of the menu bar text and the style it draws with.
 ///
-/// It is chrome, not a modal: the bar is always drawn, so the menus are discoverable
-/// without a key list, and `F9` is only how the keyboard gets into it.
-fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
-    let dim = Style::default().fg(app.theme.text_muted());
-    let mut spans = vec![Span::styled(
-        " Acpilot ",
-        Style::default()
-            .fg(app.theme.accent())
-            .add_modifier(Modifier::BOLD),
-    )];
+/// Both shells read these runs: the hand-drawn path turns them into ratatui
+/// spans, and the Forge projection hands them to native `Text` elements.
+pub(crate) struct MenuBarSpan {
+    /// The cells the run covers.
+    pub text: String,
+    /// Foreground colour, or `Reset` for the terminal default.
+    pub fg: Color,
+    /// Background colour, or `Reset` for the terminal default.
+    pub bg: Color,
+    /// Whether the run is bold.
+    pub bold: bool,
+    /// Whether to underline the run.
+    pub underline: bool,
+}
+
+impl MenuBarSpan {
+    /// The run as a ratatui style.
+    fn style(&self) -> Style {
+        let mut style = Style::default();
+        if self.fg != Color::Reset {
+            style = style.fg(self.fg);
+        }
+        if self.bg != Color::Reset {
+            style = style.bg(self.bg);
+        }
+        if self.bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if self.underline {
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
+        style
+    }
+}
+
+/// The menu bar's runs: the product name, the menu titles and the profile.
+///
+/// This is the one definition of the bar's text and style. The hand-drawn shell
+/// and the Forge projection both call it, so the two cannot drift apart.
+pub(crate) fn menubar_spans(app: &App) -> Vec<MenuBarSpan> {
+    let dim = app.theme.text_muted();
+    let mut spans = vec![MenuBarSpan {
+        text: " Acpilot ".to_owned(),
+        fg: app.theme.accent(),
+        bg: Color::Reset,
+        bold: true,
+        underline: false,
+    }];
     for (index, menu) in MENUS.iter().enumerate() {
         let chosen = app.menu.is_some_and(|state| state.open == index);
-        let style = if chosen {
-            Style::default()
-                .bg(app.theme.bg_panel())
-                .fg(app.theme.accent_high())
-                .add_modifier(Modifier::BOLD)
+        let (fg, bg, bold) = if chosen {
+            (app.theme.accent_high(), app.theme.bg_panel(), true)
         } else {
-            Style::default()
+            (Color::Reset, Color::Reset, false)
         };
         // The letter `Alt` opens it with is underlined in the title, which is how a
         // menu bar has named its own accelerators since before a terminal could
@@ -629,42 +649,81 @@ fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
             .iter()
             .position(|character| character.eq_ignore_ascii_case(&menu.mnemonic))
             .unwrap_or(0);
-        let (before, after): (String, String) = (
-            letters[..at].iter().collect(),
-            letters[at + 1..].iter().collect(),
-        );
-        spans.push(Span::styled(" ", style));
-        spans.push(Span::styled(before, style));
+        let before: String = letters[..at].iter().collect();
+        let after: String = letters[at + 1..].iter().collect();
+        let mut push = |text: String, underline: bool| {
+            if !text.is_empty() {
+                spans.push(MenuBarSpan {
+                    text,
+                    fg,
+                    bg,
+                    bold,
+                    underline,
+                });
+            }
+        };
+        push(" ".to_owned(), false);
+        push(before, false);
         // The title's own character, not the mnemonic field: the bar keeps the label's
         // capital letter and only says which one `Alt` answers to.
-        spans.push(Span::styled(
-            letters[at].to_string(),
-            style.add_modifier(Modifier::UNDERLINED),
-        ));
-        spans.push(Span::styled(format!("{after} "), style));
-        spans.push(Span::styled(" ", dim));
+        push(letters[at].to_string(), true);
+        push(format!("{after} "), false);
+        spans.push(MenuBarSpan {
+            text: " ".to_owned(),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            underline: false,
+        });
     }
     // The right end of the bar is the one place the profile is always named: it is
     // what the daemon is serving, and a session is read in its terms.
-    spans.push(Span::styled("  f9 menus", dim));
+    spans.push(MenuBarSpan {
+        text: "  f9 menus".to_owned(),
+        fg: dim,
+        bg: Color::Reset,
+        bold: false,
+        underline: false,
+    });
     if !app.profile.is_empty() {
-        spans.push(Span::styled(format!(" · {} ", app.profile), dim));
+        spans.push(MenuBarSpan {
+            text: format!(" · {} ", app.profile),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            underline: false,
+        });
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    spans
 }
 
-/// The list under an open menu, over the panes.
+/// One row of the open menu list, padded and styled for its two cells.
+pub(crate) struct MenuCardRow {
+    /// The label with its leading space and padding.
+    pub label: String,
+    /// The chord with its trailing space.
+    pub keys: String,
+    /// Whether this is the highlighted row.
+    pub chosen: bool,
+}
+
+/// The open menu list's geometry, title and rows.
 ///
-/// Returns where it landed, because the mouse needs to know what it can hit and the
-/// drawing is the only thing that knows.
-fn draw_menu_list(
-    frame: &mut Frame,
-    state: MenuState,
-    bar: Rect,
-    body: Rect,
-    theme: &Theme,
-) -> Option<MenuList> {
+/// The drawing, the Forge projection and the mouse all read this one answer.
+pub(crate) struct MenuCard {
+    /// The card's cells, border included.
+    pub rect: Rect,
+    /// The title, with the spaces around it.
+    pub title: String,
+    /// The rows the card has room for.
+    pub rows: Vec<MenuCardRow>,
+}
+
+/// The list under an open menu, or `None` when no list fits.
+pub(crate) fn menu_card(app: &App, area: Rect) -> Option<MenuCard> {
+    let state = app.menu.filter(|state| state.items)?;
     let menu = MENUS.get(state.open)?;
+    let [bar, body, _, _] = shell_rows(area);
     // Each row is a label and its chord, so the list is wide enough for the longest
     // pair and the gap between them: a shortcut clipped at the edge is a shortcut
     // nobody can read, which is the one thing a menu is for.
@@ -684,7 +743,7 @@ fn draw_menu_list(
     if height < 3 || bar.width < width {
         return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: bar.x
             + menu_title(state.open)
                 .0
@@ -693,19 +752,63 @@ fn draw_menu_list(
         width,
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" {} ", menu.title))
-        .border_style(Style::default().fg(theme.accent()));
     let inner = usize::from(width.saturating_sub(2));
-    let rows: Vec<Line> = menu
+    let rows = menu
         .items
         .iter()
+        .take(usize::from(height.saturating_sub(2)))
         .enumerate()
         .map(|(index, row)| {
-            let chosen = index == state.at;
-            let style = if chosen {
+            // The drawing pads the label rather than aligning the keys after it,
+            // because a person reads the chord column down.
+            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
+            MenuCardRow {
+                label: format!(" {:<label_width$}", row.label),
+                keys: format!("{} ", row.keys),
+                chosen: index == state.at,
+            }
+        })
+        .collect();
+    Some(MenuCard {
+        rect,
+        title: format!(" {} ", menu.title),
+        rows,
+    })
+}
+
+/// The menu bar: the product's name, then one title per menu.
+///
+/// It is chrome, not a modal. The shell always draws the bar, so the menus stay
+/// discoverable without a key list. `F9` is only how the keyboard gets into it.
+fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = menubar_spans(app)
+        .into_iter()
+        .map(|run| {
+            let style = run.style();
+            Span::styled(run.text, style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The list under an open menu, over the panes.
+///
+/// Returns where it landed, because the mouse needs to know what it can hit and the
+/// drawing is the only thing that knows.
+fn draw_menu_list(frame: &mut Frame, app: &App, area: Rect) -> Option<MenuList> {
+    let card = menu_card(app, area)?;
+    let theme = &app.theme;
+    frame.render_widget(Clear, card.rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(card.title)
+        .border_style(Style::default().fg(theme.accent()));
+    let rows: Vec<Line> = card
+        .rows
+        .iter()
+        .map(|row| {
+            let style = if row.chosen {
                 Style::default()
                     .bg(theme.bg_panel())
                     .fg(theme.accent_high())
@@ -713,24 +816,18 @@ fn draw_menu_list(
             } else {
                 Style::default()
             };
-            // The label is padded rather than the keys aligned after it, because the
-            // chord column is what a person reads down.
-            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
             Line::from(vec![
-                Span::styled(format!(" {:<label_width$}", row.label), style),
-                Span::styled(
-                    format!("{} ", row.keys),
-                    Style::default().fg(theme.text_muted()),
-                ),
+                Span::styled(row.label.clone(), style),
+                Span::styled(row.keys.clone(), Style::default().fg(theme.text_muted())),
             ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(rows).block(block), card);
+    frame.render_widget(Paragraph::new(rows).block(block), card.rect);
     Some(MenuList {
-        x: card.x,
-        y: card.y,
-        width: card.width,
-        rows: height.saturating_sub(2),
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
     })
 }
 

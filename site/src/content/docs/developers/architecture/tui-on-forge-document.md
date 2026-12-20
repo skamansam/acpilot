@@ -55,10 +55,14 @@ the body columns, the status line and the stats bar. The menu bar is an `HStack`
 of native `Text` runs from `$menubar.spans`, so the document defines it without
 an `acpilot` element. The body is two `HStack` rows of pane elements. The left
 and right columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
-`acpilot.ProjectMap` and `acpilot.Agents`. The centre names
-`acpilot.TabStrip`, `acpilot.Editor` and `acpilot.Terminal`. The document reads
-the column widths from the `$layout` state bindings. gpui-forge 1.1.9 resolves a
-binding in a style number, so the widths stay in the document.
+`acpilot.ProjectMap` and `acpilot.Agents`. The centre names the native tab strip,
+`acpilot.Editor` and `acpilot.Terminal`. The document reads the column widths
+from the `$layout` state bindings. gpui-forge 1.1.9 resolves a binding in a
+style number, so the widths stay in the document.
+
+The status line, the stats bar and the tab strip are native `HStack` rows of
+`Text` runs. They read `$status.spans`, `$stats.spans` and `$tab_strip.spans`.
+The `Status`, `Stats` and `TabStrip` elements leave the `acpilot-tui` catalog.
 
 The next two layers draw the open menu when `$menu.open` is true. A native
 `Clear` clears the card, then a native `Block` draws the border and title around
@@ -95,6 +99,32 @@ pane. The entry point in `acpilot-tui` picks `ForgeHost` by default. With
 The event loop holds the `App` in an `Rc<RefCell<App>>`, so the host and the loop
 can share it without borrowing the app across a draw.
 
+## Widgets the Forge base does not have
+
+The pinned ratatui base has no rich paragraph. `Text` takes one string in one
+style. A multi-span line must be an `HStack` of `Text` runs, and that works only
+on one row. The remaining panes and overlays need these widgets:
+
+- a paragraph with styled spans, wrapping with `trim: false` and a scroll offset
+- a block with square borders and a styled title (Forge `Block` always uses
+  rounded borders)
+- a list with multi-span styled rows, a styled selection row and a scrolled
+  window
+- a terminal grid with per-cell styles, cursor, copy selection and scrollback
+- an editor buffer with a gutter, git and diagnostic markers, syntax runs and
+  selection
+- a diff or hunk view with line backgrounds and a chosen hunk
+- cursor placement for the editor and prompt fields
+
+`acpilot.Files`, `acpilot.Outline`, `acpilot.References`, `acpilot.ProjectMap`,
+`acpilot.Agents`, `acpilot.Editor`, `acpilot.Terminal`, `acpilot.About`,
+`acpilot.AgentPin`, `acpilot.AgentPicker`, `acpilot.SkillPicker`, `acpilot.LspPin`,
+`acpilot.TerminalPicker`, `acpilot.KeyHints`, `acpilot.Palette`,
+`acpilot.Snippets`, `acpilot.Grep`, `acpilot.SourceControl`, `acpilot.Held`,
+`acpilot.Permission`, `acpilot.Review`, `acpilot.CommitComposer`, `acpilot.Lab`,
+`acpilot.FirstRun` and `acpilot.Toast` remain in the `acpilot-tui` catalog for
+that reason.
+
 ## Overlays in the pinned runtime
 
 The pinned ratatui base has no stacking container inside a `VStack`. A `VStack`
@@ -116,8 +146,8 @@ field.
 ## What the tests prove
 
 `crates/acpilot-tui/tests/forge_document.rs` validates the document against the
-ratatui base and the `acpilot-tui` catalog.[^tests] It also validates the shell
-layers, the native menu elements and the overlay conditions. It renders the
+ratatui base and the `acpilot-tui` catalog.[^tests] It also validates the native
+menu, status, stats, tab strip and overlay elements. It renders the
 seeded world through `ForgeHost` and through `ui::draw` into `TestBackend`
 buffers. The test asserts the two buffers match cell for cell, styles included.
 It repeats the comparison with an open menu, with the command palette open and

@@ -196,8 +196,6 @@ pub(crate) fn draw_forge_element(
 ) {
     let body = shell_rows(frame.area())[1];
     match element {
-        "Status" => draw_status(frame, app, area),
-        "Stats" => draw_stats(frame, app, area),
         "About" => {
             if app.about {
                 draw_about(frame, app, body);
@@ -320,7 +318,6 @@ pub(crate) fn draw_forge_element(
             next.sessions = Some(sessions);
             viewports.set(next);
         }
-        "TabStrip" => draw_tab_strip(frame, app, area),
         "Editor" => {
             let editor = if app.editor.is_some() {
                 draw_editor_body(frame, app, area)
@@ -583,11 +580,11 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
     }
 }
 
-/// One run of the menu bar text and the style it draws with.
+/// One run of styled text and the style it draws with.
 ///
 /// Both shells read these runs: the hand-drawn path turns them into ratatui
 /// spans, and the Forge projection hands them to native `Text` elements.
-pub(crate) struct MenuBarSpan {
+pub(crate) struct ShellSpan {
     /// The cells the run covers.
     pub text: String,
     /// Foreground colour, or `Reset` for the terminal default.
@@ -596,11 +593,30 @@ pub(crate) struct MenuBarSpan {
     pub bg: Color,
     /// Whether the run is bold.
     pub bold: bool,
+    /// Whether the run is italic.
+    pub italic: bool,
     /// Whether to underline the run.
     pub underline: bool,
 }
 
-impl MenuBarSpan {
+impl ShellSpan {
+    /// A run for text and a ratatui style.
+    pub(crate) fn styled(text: impl Into<String>, style: Style) -> Self {
+        Self {
+            text: text.into(),
+            fg: style.fg.unwrap_or(Color::Reset),
+            bg: style.bg.unwrap_or(Color::Reset),
+            bold: style.add_modifier.contains(Modifier::BOLD),
+            italic: style.add_modifier.contains(Modifier::ITALIC),
+            underline: style.add_modifier.contains(Modifier::UNDERLINED),
+        }
+    }
+
+    /// A run from a ratatui span.
+    fn from_span(span: &Span<'_>) -> Self {
+        Self::styled(span.content.to_string(), span.style)
+    }
+
     /// The run as a ratatui style.
     fn style(&self) -> Style {
         let mut style = Style::default();
@@ -613,10 +629,18 @@ impl MenuBarSpan {
         if self.bold {
             style = style.add_modifier(Modifier::BOLD);
         }
+        if self.italic {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
         if self.underline {
             style = style.add_modifier(Modifier::UNDERLINED);
         }
         style
+    }
+
+    /// The run as a ratatui span.
+    fn span(&self) -> Span<'static> {
+        Span::styled(self.text.clone(), self.style())
     }
 }
 
@@ -624,13 +648,14 @@ impl MenuBarSpan {
 ///
 /// This is the one definition of the bar's text and style. The hand-drawn shell
 /// and the Forge projection both call it, so the two cannot drift apart.
-pub(crate) fn menubar_spans(app: &App) -> Vec<MenuBarSpan> {
+pub(crate) fn menubar_spans(app: &App) -> Vec<ShellSpan> {
     let dim = app.theme.text_muted();
-    let mut spans = vec![MenuBarSpan {
+    let mut spans = vec![ShellSpan {
         text: " Acpilot ".to_owned(),
         fg: app.theme.accent(),
         bg: Color::Reset,
         bold: true,
+        italic: false,
         underline: false,
     }];
     for (index, menu) in MENUS.iter().enumerate() {
@@ -653,11 +678,12 @@ pub(crate) fn menubar_spans(app: &App) -> Vec<MenuBarSpan> {
         let after: String = letters[at + 1..].iter().collect();
         let mut push = |text: String, underline: bool| {
             if !text.is_empty() {
-                spans.push(MenuBarSpan {
+                spans.push(ShellSpan {
                     text,
                     fg,
                     bg,
                     bold,
+                    italic: false,
                     underline,
                 });
             }
@@ -668,29 +694,32 @@ pub(crate) fn menubar_spans(app: &App) -> Vec<MenuBarSpan> {
         // capital letter and only says which one `Alt` answers to.
         push(letters[at].to_string(), true);
         push(format!("{after} "), false);
-        spans.push(MenuBarSpan {
+        spans.push(ShellSpan {
             text: " ".to_owned(),
             fg: dim,
             bg: Color::Reset,
             bold: false,
+            italic: false,
             underline: false,
         });
     }
     // The right end of the bar is the one place the profile is always named: it is
     // what the daemon is serving, and a session is read in its terms.
-    spans.push(MenuBarSpan {
+    spans.push(ShellSpan {
         text: "  f9 menus".to_owned(),
         fg: dim,
         bg: Color::Reset,
         bold: false,
+        italic: false,
         underline: false,
     });
     if !app.profile.is_empty() {
-        spans.push(MenuBarSpan {
+        spans.push(ShellSpan {
             text: format!(" · {} ", app.profile),
             fg: dim,
             bg: Color::Reset,
             bold: false,
+            italic: false,
             underline: false,
         });
     }
@@ -781,13 +810,7 @@ pub(crate) fn menu_card(app: &App, area: Rect) -> Option<MenuCard> {
 /// It is chrome, not a modal. The shell always draws the bar, so the menus stay
 /// discoverable without a key list. `F9` is only how the keyboard gets into it.
 fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
-    let spans: Vec<Span> = menubar_spans(app)
-        .into_iter()
-        .map(|run| {
-            let style = run.style();
-            Span::styled(run.text, style)
-        })
-        .collect();
+    let spans: Vec<Span> = menubar_spans(app).iter().map(ShellSpan::span).collect();
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -1030,12 +1053,14 @@ fn draw_editor_empty(frame: &mut Frame, app: &App, area: Rect) -> Option<EditorA
     None
 }
 
-/// The editor's tab strip, or the prompt that replaces it.
-fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
-    let theme = app.theme.clone();
-    let focused = app.focus == Focus::Editor;
-    let Some(editor) = app.editor.as_mut() else {
-        return;
+/// The tab strip's runs, or the prompt that replaces it.
+///
+/// Both shells read these runs: the hand-drawn path turns them into ratatui
+/// spans, and the Forge projection hands them to native `Text` elements.
+pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
+    let theme = &app.theme;
+    let Some(editor) = app.editor.as_ref() else {
+        return Vec::new();
     };
 
     // A prompt replaces the tab strip rather than covering the buffer: the query
@@ -1053,50 +1078,77 @@ fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
             } else {
                 format!(" ({rest})")
             };
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled(
-                        format!(" {sigil}"),
-                        Style::default()
-                            .bg(theme.bg_panel())
-                            .fg(theme.accent_high())
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        format!("{}{hint}", prompt.text),
-                        Style::default().bg(theme.bg_panel()),
-                    ),
-                ])),
-                strip,
-            );
-            if focused {
-                let column = u16::try_from(2 + prompt.text.chars().count()).unwrap_or(u16::MAX);
-                frame.set_cursor_position((strip.x + column, strip.y));
-            }
-        }
-        None => {
-            let tab = Line::from(vec![
-                Span::styled(
-                    // A `+` while the buffer holds edits that are not in the file,
-                    // which is the history's answer rather than a flag's: undo back
-                    // to what was opened and the mark goes away by itself.
-                    format!(
-                        " {}{} ",
-                        editor.tab(),
-                        if editor.dirty() { " +" } else { "" }
-                    ),
+            vec![
+                ShellSpan::styled(
+                    format!(" {sigil}"),
                     Style::default()
                         .bg(theme.bg_panel())
                         .fg(theme.accent_high())
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    format!(" {} ", editor.language()),
-                    Style::default().fg(theme.text_muted()),
+                ShellSpan::styled(
+                    format!("{}{hint}", prompt.text),
+                    Style::default().bg(theme.bg_panel()),
                 ),
-            ]);
-            frame.render_widget(Paragraph::new(tab), strip);
+            ]
         }
+        None => vec![
+            ShellSpan::styled(
+                // A `+` marks edits that are not in the file. The undo history
+                // holds that answer, not a flag. Undo back to the loaded text
+                // and the mark goes away.
+                format!(
+                    " {}{} ",
+                    editor.tab(),
+                    if editor.dirty() { " +" } else { "" }
+                ),
+                Style::default()
+                    .bg(theme.bg_panel())
+                    .fg(theme.accent_high())
+                    .add_modifier(Modifier::BOLD),
+            ),
+            ShellSpan::styled(
+                format!(" {} ", editor.language()),
+                Style::default().fg(theme.text_muted()),
+            ),
+        ],
+    }
+}
+
+/// The editor's column of the body in the shell's layout.
+#[cfg(feature = "forge")]
+pub(crate) fn editor_centre(app: &App, area: Rect) -> Rect {
+    let body = shell_rows(area)[1];
+    let plan = body_plan(app, body);
+    split_body(body, &plan).1
+}
+
+/// Where the tab strip's query caret sits, when an editor prompt has the keys.
+#[cfg(feature = "forge")]
+pub(crate) fn prompt_cursor(app: &App, area: Rect) -> Option<(u16, u16)> {
+    let editor = app.editor.as_ref()?;
+    let prompt = editor.prompt()?;
+    if app.terminal.is_some() || app.focus != Focus::Editor {
+        return None;
+    }
+    let centre = editor_centre(app, area);
+    let column = u16::try_from(2 + prompt.text.chars().count()).unwrap_or(u16::MAX);
+    Some((centre.x + column, centre.y))
+}
+
+/// The editor's tab strip, or the prompt that replaces it.
+fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
+    let focused = app.focus == Focus::Editor;
+    let prompt = app
+        .editor
+        .as_ref()
+        .and_then(|editor| editor.prompt())
+        .map(|prompt| prompt.text.chars().count());
+    let spans: Vec<Span> = tab_strip_runs(app).iter().map(ShellSpan::span).collect();
+    frame.render_widget(Paragraph::new(Line::from(spans)), strip);
+    if focused && let Some(typed) = prompt {
+        let column = u16::try_from(2 + typed).unwrap_or(u16::MAX);
+        frame.set_cursor_position((strip.x + column, strip.y));
     }
 }
 
@@ -1999,18 +2051,19 @@ fn pane_origin(terminal: &acpilot_proto::terminal::TerminalSummary) -> Option<St
     Some(format!("{workspace} on {host}"))
 }
 
-/// The status line: connection, profile, which pane has the keys and where it runs,
-/// the cursor, and what just happened.
+/// The status line's runs: connection, profile, which pane has the keys and where
+/// it runs, the cursor, and what just happened.
 ///
-/// The order is the order a person reads it — is it alive, what am I in, where am I,
-/// what did it say — and the address is last because it is the thing that is almost
-/// always the same.
-fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+/// People read it in one order: is it alive, what am I in, where am I, and what
+/// did it say. The address comes last because it is almost always the same. The
+/// hand-drawn shell and the Forge projection both call this, so the two cannot
+/// drift apart.
+pub(crate) fn status_runs(app: &App, width: u16) -> Vec<ShellSpan> {
     use acpilot_proto::host::TransportState;
 
     let dim = Style::default().fg(app.theme.text_muted());
-    let narrow = area.width < 100;
-    let mut spans = vec![Span::styled(
+    let narrow = width < 100;
+    let mut spans = vec![ShellSpan::styled(
         if app.connected { " ● " } else { " ○ " },
         Style::default().fg(if app.connected {
             app.theme.success()
@@ -2029,17 +2082,17 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             TransportState::Reconciling => Some(("reconnecting ", app.theme.accent_high())),
         };
         if let Some((word, colour)) = badge {
-            spans.push(Span::styled(word, Style::default().fg(colour)));
+            spans.push(ShellSpan::styled(word, Style::default().fg(colour)));
         }
     }
     if !app.profile.is_empty() {
-        spans.push(Span::styled(
+        spans.push(ShellSpan::styled(
             format!("{} ", app.profile),
             Style::default().fg(app.theme.accent_high()),
         ));
-        spans.push(Span::styled("· ", dim));
+        spans.push(ShellSpan::styled("· ", dim));
     }
-    spans.push(Span::styled(
+    spans.push(ShellSpan::styled(
         format!("{} ", app.focus.label()),
         Style::default().fg(app.theme.accent()),
     ));
@@ -2051,11 +2104,11 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         .as_ref()
         .and_then(|pane| pane_origin(&pane.summary))
     {
-        spans.push(Span::styled(format!("· no session · {origin} "), dim));
+        spans.push(ShellSpan::styled(format!("· no session · {origin} "), dim));
     }
     if let Some(editor) = &app.editor {
         let (line, column) = editor.position();
-        spans.push(Span::styled(format!("· {line}:{column} "), dim));
+        spans.push(ShellSpan::styled(format!("· {line}:{column} "), dim));
         // What the language server says about this file, counted the way the gutter
         // marks it. Silence when there is nothing wrong, and silence when nothing was
         // asked: this line has no room to say "unchecked" in a way that reads.
@@ -2069,7 +2122,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             .filter(|problem| problem.severity == acpilot_proto::file::DiagnosticSeverity::Warning)
             .count();
         if errors + warnings > 0 {
-            spans.push(Span::styled(
+            spans.push(ShellSpan::styled(
                 format!("· {errors}E {warnings}W "),
                 Style::default().fg(if errors > 0 {
                     app.theme.danger()
@@ -2082,7 +2135,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         // being started and an index being built, which is seconds, and a gutter that
         // has not moved in seconds must not read as a clean file.
         if app.diagnostics_pending {
-            spans.push(Span::styled("· checking ", dim));
+            spans.push(ShellSpan::styled("· checking ", dim));
         }
     }
     // What the sessions hold, from the same readings the bar draws. A `~` is the
@@ -2090,22 +2143,31 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     // silence instead of a zero nobody measured.
     if let Some(tokens) = app.used_tokens {
         let mark = if app.tokens_estimated { "~" } else { "" };
-        spans.push(Span::styled(
+        spans.push(ShellSpan::styled(
             format!("· {mark}{} tokens ", acpilot_stats::tokens(tokens)),
             dim,
         ));
     }
-    spans.push(Span::styled("· ", dim));
-    spans.push(Span::raw(app.status.clone()));
+    spans.push(ShellSpan::styled("· ", dim));
+    spans.push(ShellSpan::styled(app.status.clone(), Style::default()));
     // The address is the one thing on the bar that rarely changes, so a narrow
     // terminal spends its width on the status instead.
     if !narrow {
-        spans.push(Span::styled(format!("  {} ", app.daemon), dim));
+        spans.push(ShellSpan::styled(format!("  {} ", app.daemon), dim));
     }
+    spans
+}
+
+/// Draw the status line from its runs.
+fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = status_runs(app, area.width)
+        .iter()
+        .map(ShellSpan::span)
+        .collect();
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// The stats bar: one segment per integration, in the daemon's order.
+/// The stats bar's runs: one segment per integration, in the daemon's order.
 ///
 /// The rows arrive already measured — `acpilot_stats::Row`, the same value the
 /// desktop app and the page draw — so this function is cells and colours, not
@@ -2115,20 +2177,18 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
 ///
 /// `F4` swaps every number for the source behind it: a bar has no room for
 /// provenance, and provenance is the difference between a measurement and a guess.
-fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
+/// The hand-drawn shell and the Forge projection both call this, so the two
+/// cannot drift apart.
+pub(crate) fn stats_runs(app: &App, width: u16) -> Vec<ShellSpan> {
     let dim = Style::default().fg(app.theme.text_muted());
     if app.integrations.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Span::styled(" stats · no integrations ", dim)),
-            area,
-        );
-        return;
+        return vec![ShellSpan::styled(" stats · no integrations ", dim)];
     }
     // The bar shrinks before it drops a row: a row that vanished because a window
     // narrowed is a row a person cannot check, and listing quiet integrations is
     // only worth doing if the list is stable. Even the last level can run out of
     // room, so whatever still does not fit is counted rather than silently gone.
-    let width = usize::from(area.width);
+    let width = usize::from(width);
     let room = [Room::Full, Room::Figures, Room::Tracks]
         .into_iter()
         .find(|room| bar_width(&app.integrations, app, *room) <= width)
@@ -2158,6 +2218,15 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     if hidden > 0 {
         spans.push(Span::styled(format!(" │ +{hidden} "), dim));
     }
+    spans.iter().map(ShellSpan::from_span).collect()
+}
+
+/// Draw the stats bar from its runs.
+fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = stats_runs(app, area.width)
+        .iter()
+        .map(ShellSpan::span)
+        .collect();
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 

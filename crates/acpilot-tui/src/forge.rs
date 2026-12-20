@@ -2,12 +2,13 @@
 //! ADR 0018).
 //!
 //! `App` stays the state machine. The host writes the shell's renderable pane
-//! layout, menu runs and overlay flags into Forge state each frame, then renders
-//! `acpilot.tui.forge.yaml` through `ForgeView`. The document defines the menu
-//! bar and open menu with native ratatui-base elements, owns the pane columns,
-//! the tab strip and the overlay order, and draws the remaining panes through
-//! `ForgeLibrary::render`, which dispatches into [`crate::ui`] so the Forge path
-//! and the hand-drawn path share one drawing for each region.
+//! layout, chrome runs, menu card and overlay flags into Forge state each frame,
+//! then renders `acpilot.tui.forge.yaml` through `ForgeView`. The document defines
+//! the menu bar, open menu, status line, stats bar and tab strip with native
+//! ratatui-base elements, owns the pane columns and the overlay order, and draws
+//! the remaining panes through `ForgeLibrary::render`, which dispatches into
+//! [`crate::ui`] so the Forge path and the hand-drawn path share one drawing for
+//! each region.
 //!
 //! The feature is on by default. `base-ratatui` links `gpui-forge-runtime` on
 //! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
@@ -143,7 +144,11 @@ impl ForgeHost {
         self.sync_state();
         self.viewports
             .set(ui::base_viewports(&self.app.borrow(), area));
+        let cursor = ui::prompt_cursor(&self.app.borrow(), area);
         self.view.render(frame);
+        if let Some((x, y)) = cursor {
+            frame.set_cursor_position((x, y));
+        }
         self.viewports.get()
     }
 
@@ -162,32 +167,11 @@ impl ForgeHost {
 /// the pin instead of the picker.
 fn projection(app: &App, area: Rect) -> Value {
     let plan = ui::body_plan(app, area);
-    // The bar clips at the frame edge, the same way the hand-drawn Paragraph
-    // clips its spans. Clip here so the native HStack never squeezes its chunks.
-    let mut remaining = usize::from(area.width);
-    let spans: Vec<Value> = ui::menubar_spans(app)
-        .into_iter()
-        .filter_map(|run| {
-            if remaining == 0 {
-                return None;
-            }
-            let mut text = run.text;
-            let count = text.chars().count();
-            if count > remaining {
-                text = text.chars().take(remaining).collect();
-            }
-            let width = text.chars().count();
-            remaining -= width;
-            Some(json!({
-                "text": text,
-                "width": width,
-                "fg": color_json(run.fg),
-                "bg": color_json(run.bg),
-                "weight": if run.bold { "bold" } else { "normal" },
-                "underline": run.underline,
-            }))
-        })
-        .collect();
+    let spans = project_runs(&ui::menubar_spans(app), area.width);
+    let status = project_runs(&ui::status_runs(app, area.width), area.width);
+    let stats = project_runs(&ui::stats_runs(app, area.width), area.width);
+    let centre = ui::editor_centre(app, area);
+    let tab_strip = project_runs(&ui::tab_strip_runs(app), centre.width);
     let menu = match ui::menu_card(app, area) {
         Some(card) => json!({
             "open": true,
@@ -223,6 +207,9 @@ fn projection(app: &App, area: Rect) -> Value {
     json!({
         "shell": {"ready": true},
         "menubar": {"spans": spans},
+        "status": {"spans": status},
+        "stats": {"spans": stats},
+        "tab_strip": {"spans": tab_strip},
         "menu": menu,
         "layout": {
             "left": plan.left_width > 0,
@@ -264,6 +251,37 @@ fn projection(app: &App, area: Rect) -> Value {
             "toast": app.toast.is_some(),
         }
     })
+}
+
+/// Styled runs as native Forge `Text` items, clipped at the frame edge.
+///
+/// A Forge `Text` holds one style, so a row of styled spans is an `HStack` of
+/// `Text` runs. Clip the runs here so the `HStack` never squeezes its chunks.
+fn project_runs(runs: &[ui::ShellSpan], width: u16) -> Vec<Value> {
+    let mut remaining = usize::from(width);
+    runs.iter()
+        .filter_map(|run| {
+            if remaining == 0 || run.text.is_empty() {
+                return None;
+            }
+            let mut text = run.text.clone();
+            let count = text.chars().count();
+            if count > remaining {
+                text = text.chars().take(remaining).collect();
+            }
+            let width = text.chars().count();
+            remaining -= width;
+            Some(json!({
+                "text": text,
+                "width": width,
+                "fg": color_json(run.fg),
+                "bg": color_json(run.bg),
+                "weight": if run.bold { "bold" } else { "normal" },
+                "italic": run.italic,
+                "underline": run.underline,
+            }))
+        })
+        .collect()
 }
 
 /// A ratatui colour as a Forge style value. `Reset` becomes null so the style

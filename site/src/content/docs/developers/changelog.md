@@ -11,6 +11,17 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-20
+
+- **Changed** the TUI Forge document to draw the status line, the stats bar and
+  the tab strip with native `HStack` and `Text` elements. Those three elements
+  leave the `acpilot-tui` catalog. The document reads `$status.spans`,
+  `$stats.spans` and `$tab_strip.spans` state.
+- **Recorded** the widgets the pinned Forge ratatui base does not have. The
+  architecture note lists the rich paragraph, square block border, styled list
+  row, terminal grid, editor buffer and diff view needs. The remaining pane and
+  overlay elements stay in the `acpilot-tui` catalog.
+
 ## 2026-12-19
 
 - **Changed** the TUI Forge document to draw the menu bar and open menu with

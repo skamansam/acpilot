@@ -45,6 +45,7 @@ root:
                 color: $span.fg
                 background: $span.bg
                 weight: $span.weight
+                italic: $span.italic
                 underline: $span.underline
         # The body: the left column, the centre, and the right column. The outer
         # split gives the rest at least forty columns when the left column is up.
@@ -91,9 +92,21 @@ root:
                       else:
                         - if: $layout.editor
                           children:
-                            - acpilot.TabStrip:
+                            - HStack:
                               style:
                                 height: 1
+                              children:
+                                - Text: "{$span.text}"
+                                  for: $tab_strip.spans
+                                  each: span
+                                  wrap: false
+                                  style:
+                                    width: $span.width
+                                    color: $span.fg
+                                    background: $span.bg
+                                    weight: $span.weight
+                                    italic: $span.italic
+                                    underline: $span.underline
                             - acpilot.Editor:
                               style:
                                 min-height: 1
@@ -127,12 +140,36 @@ root:
                       if: $layout.right_assistant
                       style:
                         grow: 1
-        - acpilot.Status:
+        - HStack:
           style:
             height: 1
-        - acpilot.Stats:
+          children:
+            - Text: "{$span.text}"
+              for: $status.spans
+              each: span
+              wrap: false
+              style:
+                width: $span.width
+                color: $span.fg
+                background: $span.bg
+                weight: $span.weight
+                italic: $span.italic
+                underline: $span.underline
+        - HStack:
           style:
             height: 1
+          children:
+            - Text: "{$span.text}"
+              for: $stats.spans
+              each: span
+              wrap: false
+              style:
+                width: $span.width
+                color: $span.fg
+                background: $span.bg
+                weight: $span.weight
+                italic: $span.italic
+                underline: $span.underline
 
     # The open menu list clears its card first, then draws the native card.
     - HStack:

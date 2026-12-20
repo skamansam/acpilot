@@ -33,24 +33,12 @@ elements:
     summary: "The agent pane: sessions over the transcript over the composer."
     children: none
 
-  TabStrip:
-    summary: "The editor tab strip, or the prompt that replaces it."
-    children: none
-
   Editor:
     summary: "The editor buffer pane, or the empty editor before a buffer opens."
     children: none
 
   Terminal:
     summary: "The terminal pane: the live grid, copy mode and its border."
-    children: none
-
-  Status:
-    summary: "The status line: connection, profile, focus, position and the last notice."
-    children: none
-
-  Stats:
-    summary: "The integration stats bar: one segment per integration."
     children: none
 
   About:

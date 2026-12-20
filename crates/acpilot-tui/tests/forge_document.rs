@@ -192,12 +192,23 @@ fn the_document_places_the_pane_and_tab_elements() {
         "References",
         "ProjectMap",
         "Agents",
-        "TabStrip",
         "Editor",
         "Terminal",
     ] {
         assert!(names.contains(&name), "the document places `{name}`");
     }
+    for name in ["Menubar", "MenuList", "TabStrip", "Status", "Stats"] {
+        assert!(
+            !names.contains(&name),
+            "`{name}` is defined with native ratatui-base elements"
+        );
+    }
+    assert!(
+        forge::DOCUMENT.contains("for: $status.spans")
+            && forge::DOCUMENT.contains("for: $stats.spans")
+            && forge::DOCUMENT.contains("for: $tab_strip.spans"),
+        "the document renders the status line, stats bar and tab strip from state"
+    );
     assert!(
         forge::DOCUMENT.contains("width: $layout.left_width")
             && forge::DOCUMENT.contains("width: $layout.right_width"),

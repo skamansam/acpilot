@@ -1038,7 +1038,7 @@ fn pane_area(inner: Rect) -> PaneArea {
 /// furniture — the numbers, the git markers, the current line, where the caret
 /// is — and nothing that the desktop app would have to decide again.
 fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorArea> {
-    if app.editor.is_none() && app.diff_tabs.is_empty() {
+    if app.buffer_tabs.is_empty() && app.diff_tabs.is_empty() {
         return draw_editor_empty(frame, app, area);
     }
     let [strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
@@ -1138,14 +1138,19 @@ pub(crate) struct TabCell {
     pub label: String,
     /// A trailing detail, such as the buffer's language.
     pub detail: Option<String>,
+    /// Whether the tab is a preview.
+    pub preview: bool,
 }
 
-/// The centre tabs in strip order: the buffer, then each changed-file diff.
+/// The centre tabs in strip order: each file, then each changed-file diff.
 pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
     let mut cells = Vec::new();
-    if let Some(editor) = &app.editor {
+    for (index, tab) in app.buffer_tabs.iter().enumerate() {
+        let Some(editor) = app.buffer_pane(index) else {
+            continue;
+        };
         cells.push(TabCell {
-            tab: ActiveTab::Buffer,
+            tab: ActiveTab::Buffer(index),
             // A `+` marks edits that are not in the file. The undo history
             // holds that answer, not a flag. Undo back to the loaded text
             // and the mark goes away.
@@ -1155,6 +1160,7 @@ pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
                 if editor.dirty() { " +" } else { "" }
             ),
             detail: Some(format!(" {} ", editor.language())),
+            preview: tab.preview,
         });
     }
     for (index, tab) in app.diff_tabs.iter().enumerate() {
@@ -1163,6 +1169,7 @@ pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
             tab: ActiveTab::Diff(index),
             label: format!(" {name} diff "),
             detail: None,
+            preview: tab.preview,
         });
     }
     cells
@@ -1177,7 +1184,7 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
     // A prompt replaces the tab strip rather than covering the buffer: the query
     // is a question about the text, and the text it is about has to stay visible
     // while it is typed.
-    if app.active_tab == ActiveTab::Buffer
+    if matches!(app.active_tab, ActiveTab::Buffer(_))
         && let Some(editor) = app.editor.as_ref()
         && let Some(prompt) = editor.prompt()
     {
@@ -1208,7 +1215,7 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
     let mut runs = Vec::new();
     for cell in tab_cells(app) {
         let active = cell.tab == app.active_tab;
-        let style = if active {
+        let mut style = if active {
             Style::default()
                 .bg(theme.bg_panel())
                 .fg(theme.accent_high())
@@ -1216,6 +1223,9 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
         } else {
             Style::default().fg(theme.text_muted())
         };
+        if cell.preview {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
         runs.push(ShellSpan::styled(cell.label, style));
         if let Some(detail) = cell.detail {
             runs.push(ShellSpan::styled(
@@ -1223,6 +1233,12 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
                 Style::default().fg(theme.text_muted()),
             ));
         }
+        let close = if active {
+            Style::default().fg(theme.accent_high())
+        } else {
+            Style::default().fg(theme.text_muted())
+        };
+        runs.push(ShellSpan::styled("× ", close));
     }
     runs
 }
@@ -1230,7 +1246,7 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
 /// Where the centre tab strip was drawn, when the centre is showing.
 #[cfg(feature = "forge")]
 pub(crate) fn tab_strip_area(app: &App, area: Rect) -> Option<PaneArea> {
-    if app.terminal.is_some() || (app.editor.is_none() && app.diff_tabs.is_empty()) {
+    if app.terminal.is_some() || (app.buffer_tabs.is_empty() && app.diff_tabs.is_empty()) {
         return None;
     }
     let centre = editor_centre(app, area);
@@ -2939,6 +2955,11 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
             // the one that plans is not a verb a person should be able to bind.
             rows.push(("f12".to_owned(), "go to definition"));
             rows.push(("shift-f12".to_owned(), "find references"));
+            rows.push(("ctrl-enter".to_owned(), "promote preview"));
+            rows.push(("ctrl-w".to_owned(), "close tab"));
+        }
+        if context == Context::Files {
+            rows.push(("ctrl-enter".to_owned(), "open normal tab"));
         }
         return (app.focus.label(), rows);
     }
@@ -2975,7 +2996,8 @@ fn pane_keys(focus: Focus) -> &'static [(&'static str, &'static str)] {
         ],
         Focus::SourceControl => &[
             ("j / k", "choose a changed file"),
-            ("enter", "open its diff tab"),
+            ("enter", "preview its diff"),
+            ("ctrl-enter", "open its diff tab"),
             ("t", "tree or flat view"),
             ("s / u", "stage or unstage"),
             ("d / x", "discard or check out"),
@@ -4066,6 +4088,26 @@ mod tests {
                 draw(frame, app);
             })
             .expect("draw");
+        let buffer = terminal.backend().buffer().clone();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    fn render_viewports(app: &mut App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a test terminal");
+        let mut viewports = None;
+        terminal
+            .draw(|frame| {
+                viewports = Some(draw(frame, app));
+            })
+            .expect("draw");
+        app.set_viewports(viewports.expect("a frame"));
         let buffer = terminal.backend().buffer().clone();
         let mut text = String::new();
         for y in 0..buffer.area.height {
@@ -5610,8 +5652,157 @@ mod tests {
         });
         assert_eq!(
             app.active_tab,
-            ActiveTab::Buffer,
+            ActiveTab::Buffer(0),
             "a click on the buffer tab"
+        );
+    }
+
+    #[test]
+    fn a_preview_tab_reuses_one_slot_until_an_edit_or_a_double_click_promotes_it() {
+        use crate::backend::{Request, Update};
+
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.editor = None;
+        app.buffer_tabs.clear();
+        app.active_buffer = None;
+        app.active_tab = ActiveTab::default();
+        app.focus = Focus::Files;
+        let _ = render_viewports(&mut app);
+        let files = app.files_area.expect("the tree is drawn");
+
+        let open = |app: &mut App, path: &str| {
+            let index = app
+                .visible_files()
+                .iter()
+                .position(|node| node.path == path)
+                .expect("the tree has the path");
+            let request = app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: files.x + 1,
+                row: files.y + u16::try_from(index).expect("a row"),
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(request, Some(Request::OpenFile(path.to_owned())));
+            app.apply(Update::File {
+                path: path.to_owned(),
+                text: format!("{path}\n"),
+                etag: "\"v1\"".to_owned(),
+                marks: Vec::new(),
+            });
+        };
+
+        open(&mut app, "Cargo.toml");
+        assert_eq!(app.buffer_tabs.len(), 1, "a click opens one preview tab");
+        assert!(app.active_preview(), "the tab is a preview");
+        assert!(
+            tab_strip_runs(&app)
+                .iter()
+                .any(|run| run.italic && run.text.contains("Cargo.toml")),
+            "the preview tab name is italic"
+        );
+        assert!(
+            tab_strip_runs(&app).iter().any(|run| run.text == "× "),
+            "the tab has a close button"
+        );
+
+        open(&mut app, "README.md");
+        assert_eq!(
+            app.buffer_tabs.len(),
+            1,
+            "another single click reuses the preview tab"
+        );
+        assert_eq!(
+            app.buffer_pane(0).map(|pane| pane.path()),
+            Some("README.md")
+        );
+        assert!(app.active_preview());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+        assert!(
+            !app.active_preview(),
+            "editing the preview makes it a normal editor"
+        );
+
+        open(&mut app, "TODO.md");
+        assert_eq!(app.buffer_tabs.len(), 2, "a new preview is another tab");
+        assert!(!app.buffer_tabs[0].preview, "the edited tab stays normal");
+        assert!(app.buffer_tabs[1].preview, "the new tab is the preview");
+        let _ = render(&mut app);
+        let strip = app.tab_strip_area.expect("the strip is drawn");
+        let cells = tab_cells(&app);
+        let width = |index: usize| {
+            u16::try_from(cells[index].label.chars().count()).expect("a width")
+                + cells[index].detail.as_ref().map_or(0, |detail| {
+                    u16::try_from(detail.chars().count()).expect("a width")
+                })
+                + 2
+        };
+        let first = width(0);
+        let second = width(1);
+        let tab_click = |app: &mut App, column: u16| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row: strip.y,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        tab_click(&mut app, strip.x + first + 2);
+        tab_click(&mut app, strip.x + first + 2);
+        assert!(
+            !app.buffer_tabs[1].preview,
+            "a double click on the tab makes it a normal editor"
+        );
+
+        tab_click(&mut app, strip.x + first + second - 1);
+        assert_eq!(
+            app.buffer_tabs.len(),
+            1,
+            "a click on the close button closes the tab"
+        );
+        assert_eq!(app.active_buffer, Some(0), "the remaining tab is showing");
+        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert!(
+            app.buffer_tabs.is_empty(),
+            "Ctrl-W closes the active tab from the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_single_click_on_a_changed_file_opens_a_preview_diff_and_a_double_click_promotes_it() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
+        let _ = render(&mut app);
+        let area = app
+            .source
+            .as_ref()
+            .and_then(|source| source.files_area)
+            .expect("the changed-file list is drawn");
+        let click = |app: &mut App| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: area.x + 1,
+                row: area.y,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        click(&mut app);
+        assert!(
+            app.active_diff().is_some_and(|tab| tab.preview),
+            "a single click opens a preview diff"
+        );
+        assert!(
+            tab_strip_runs(&app)
+                .iter()
+                .any(|run| run.italic && run.text.contains("app.rs")),
+            "the diff preview tab name is italic"
+        );
+        click(&mut app);
+        assert!(
+            app.active_diff().is_some_and(|tab| !tab.preview),
+            "a double click on the file promotes the diff tab"
         );
     }
 

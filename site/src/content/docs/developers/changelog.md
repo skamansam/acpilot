@@ -11,6 +11,14 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-24
+
+- **Added** preview editor tabs for the file manager and source control
+  panels. A single click opens a view-only preview tab whose name is italic.
+  Single clicks reuse one preview tab. The first edit, a double click on the
+  file or tab, or `Ctrl-Enter` promotes the preview to a normal tab. Every tab
+  has a close button, and `Ctrl-W` closes the active tab.
+
 ## 2026-12-23
 
 - **Changed** the TUI source-control view into a docked panel like the file

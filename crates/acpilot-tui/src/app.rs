@@ -2071,10 +2071,19 @@ pub struct App {
     /// caret set and the undo history the desktop app and the browser will edit
     /// through. The pane's own viewport arithmetic sits on top of it (P6-4).
     pub editor: Option<EditorPane>,
+    /// The open file tabs. The active tab's pane lives in [`App::editor`] and its
+    /// slot here holds `None`.
+    pub buffer_tabs: Vec<BufferTab>,
+    /// Which file tab is active, even while a diff tab is showing.
+    pub active_buffer: Option<usize>,
     /// The changed-file diffs open as editor tabs.
     pub diff_tabs: Vec<DiffTab>,
     /// Which centre tab is showing.
     pub active_tab: ActiveTab,
+    /// Whether the next file the daemon answers opens as a preview tab.
+    pending_open_preview: bool,
+    /// The last left press, for recognising a double click.
+    last_click: Option<(std::time::Instant, u16, u16)>,
     /// The grammars this session has compiled, one per language.
     ///
     /// Held by the app rather than by a pane: compiling a tree-sitter query is
@@ -2840,13 +2849,28 @@ fn staged_kind(kind: acpilot_proto::git::GitChangeKind) -> bool {
 }
 
 /// Which centre tab is showing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
-    /// The open editor buffer.
-    #[default]
-    Buffer,
+    /// An open file buffer, by index into [`App::buffer_tabs`].
+    Buffer(usize),
     /// A changed file's diff, by index into [`App::diff_tabs`].
     Diff(usize),
+}
+
+impl Default for ActiveTab {
+    fn default() -> Self {
+        Self::Buffer(0)
+    }
+}
+
+/// One open file tab.
+#[derive(Debug)]
+pub struct BufferTab {
+    /// The pane while the tab is not active. The active tab's pane lives in
+    /// [`App::editor`].
+    pub pane: Option<EditorPane>,
+    /// Whether this tab is a preview. Only one preview tab exists at a time.
+    pub preview: bool,
 }
 
 /// One changed file's diff, open as an editor tab.
@@ -2860,6 +2884,8 @@ pub struct DiffTab {
     pub split: bool,
     /// The first visible row.
     pub offset: usize,
+    /// Whether this tab is a preview. Only one preview tab exists at a time.
+    pub preview: bool,
 }
 
 impl DiffTab {
@@ -3199,8 +3225,12 @@ impl App {
             diagnostics_seen: 0,
             diagnostics_due: None,
             editor: None,
+            buffer_tabs: Vec::new(),
+            active_buffer: None,
             diff_tabs: Vec::new(),
-            active_tab: ActiveTab::Buffer,
+            active_tab: ActiveTab::default(),
+            pending_open_preview: false,
+            last_click: None,
             grammars: Grammars::new(),
             snippets: BTreeMap::new(),
             diff: None,
@@ -3301,7 +3331,8 @@ impl App {
         // card is showing. They are not a list of line numbers the fixture also
         // keeps. The review and the marks are then the same edit, parsed once.
         let marks = acpilot_git::line_changes(&demo.diff.patch(), &demo.editor.path);
-        app.editor = Some(EditorPane::seeded(&demo.editor, marks, &mut app.grammars));
+        let pane = EditorPane::seeded(&demo.editor, marks, &mut app.grammars);
+        app.insert_buffer_tab(pane, false);
         app.apply_vim_mode();
         app.diff = Some(demo.diff.clone());
         // The seeded rows go through the same conversion the daemon's do. A design
@@ -4380,8 +4411,10 @@ impl App {
                 if let ActiveTab::Diff(index) = self.active_tab
                     && index >= self.diff_tabs.len()
                 {
-                    self.active_tab = if self.editor.is_some() || self.diff_tabs.is_empty() {
-                        ActiveTab::Buffer
+                    self.active_tab = if let Some(buffer) = self.active_buffer {
+                        ActiveTab::Buffer(buffer)
+                    } else if self.diff_tabs.is_empty() {
+                        ActiveTab::default()
                     } else {
                         ActiveTab::Diff(self.diff_tabs.len() - 1)
                     };
@@ -4531,8 +4564,9 @@ impl App {
                 pane.set_preferences(&self.preferences);
                 pane.set_etag(etag);
                 pane.set_baseline(text.clone());
-                self.editor = Some(pane);
-                self.active_tab = ActiveTab::Buffer;
+                let preview = self.pending_open_preview;
+                self.pending_open_preview = false;
+                self.place_file_tab(pane, &path, preview);
                 self.apply_vim_mode();
                 self.refresh_outline();
                 // A different document has not been checked: the previous file's
@@ -5224,7 +5258,7 @@ impl App {
         // nothing could be typed into.
         if self.focus == Focus::Editor && self.editor.as_ref().is_some_and(EditorPane::is_prompting)
         {
-            return self.editor_key(key);
+            return self.editor_key_promoted(key);
         }
 
         // Insert mode is a text field, so the keys that would otherwise be the
@@ -5237,7 +5271,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|editor| editor.mode() == Mode::Insert)
         {
-            return self.editor_key(key);
+            return self.editor_key_promoted(key);
         }
 
         // Global from here down: the pane cycle and the key list. Everything else
@@ -5293,7 +5327,7 @@ impl App {
             Focus::Outline => self.outline_key(key),
             Focus::References => self.references_key(key),
             Focus::ProjectMap => self.map_key(key),
-            Focus::Editor => self.editor_key(key),
+            Focus::Editor => self.editor_key_promoted(key),
             Focus::Sessions => self.sessions_key(key),
             Focus::Transcript => self.transcript_key(key),
             Focus::Prompt => self.prompt_key(key),
@@ -5325,7 +5359,9 @@ impl App {
             }
             Some(Action::Collapse) => return self.set_expanded(false),
             Some(Action::Expand) => return self.set_expanded(true),
-            Some(Action::Activate) => return self.activate_row(),
+            Some(Action::Activate) => {
+                return self.activate_row(!key.modifiers.contains(KeyModifiers::CONTROL));
+            }
             // The workspace's paths are the daemon's to walk, for the same reason its
             // directories are: the ignore rules and the disk are on that side. A
             // find here must not see what the tree cannot.
@@ -5347,7 +5383,7 @@ impl App {
     ///
     /// One method because `Enter` and a click are the same verb. Two copies would be
     /// two answers to what a row means, and the one that drifted would be the mouse's.
-    fn activate_row(&mut self) -> Option<Request> {
+    fn activate_row(&mut self, preview: bool) -> Option<Request> {
         let Some(node) = self.visible_files().get(self.file_selected).cloned() else {
             self.notice("the tree has no rows to open");
             return None;
@@ -5356,6 +5392,7 @@ impl App {
             return self.set_expanded(!node.expanded);
         }
         self.status = format!("opening {}…", node.path);
+        self.pending_open_preview = preview;
         Some(Request::OpenFile(node.path))
     }
 
@@ -5560,6 +5597,7 @@ impl App {
                     return None;
                 };
                 self.status = format!("opening {}…", node.path);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(node.path));
             }
             _ => {}
@@ -5653,6 +5691,7 @@ impl App {
                 self.grep = None;
                 self.pending_line = Some(hit.line);
                 self.status = format!("opening {}:{}\u{2026}", hit.path, hit.line);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(hit.path));
             }
             _ => {}
@@ -6003,6 +6042,7 @@ impl App {
                 };
                 self.pending_line = Some(hit.line);
                 self.status = format!("opening {}:{}\u{2026}", hit.path, hit.line);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(hit.path));
             }
             KeyCode::Esc => self.set_focus(Focus::Editor),
@@ -6060,6 +6100,7 @@ impl App {
                     self.notice(":e needs a path");
                     None
                 } else {
+                    self.pending_open_preview = false;
                     Some(Request::OpenFile(path.to_owned()))
                 }
             }
@@ -6309,11 +6350,32 @@ impl App {
     /// What is still not here is not here on purpose. A save goes through the
     /// daemon's files API rather than writing the file from a UI (P7-10 serialises
     /// writes per file). An edited buffer says so and `Ctrl-S` names the task.
+    fn editor_key_promoted(&mut self, key: KeyEvent) -> Option<Request> {
+        let preview = matches!(self.active_tab, ActiveTab::Buffer(_)) && self.active_preview();
+        let request = self.editor_key(key);
+        if preview
+            && matches!(self.active_tab, ActiveTab::Buffer(_))
+            && self.active_preview()
+            && self.editor.as_ref().is_some_and(EditorPane::dirty)
+        {
+            self.promote_preview();
+        }
+        request
+    }
+
     fn editor_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('w') {
+            self.close_active_tab();
+            return None;
+        }
+        if control && key.code == KeyCode::Enter && self.active_preview() {
+            self.promote_preview();
+            return None;
+        }
         if self.active_diff().is_some() {
             return self.diff_key(key);
         }
-        let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         // A completion trigger asks the app rather than the pane: the picker and
         // the active packs are the app's. It is answered before the editable pane
@@ -6672,7 +6734,7 @@ impl App {
     /// the indentation are drawn inside the row. The row the pointer is over is the
     /// row it means. A click past the last file is still the pane's. It takes the
     /// keyboard and moves nothing.
-    fn click_files(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
+    fn click_files(&mut self, column: u16, row: u16, double: bool) -> Option<Option<Request>> {
         let area = self.files_area?;
         if !area.holds(column, row) {
             return None;
@@ -6692,7 +6754,7 @@ impl App {
         // A click runs the row's own verb, the same one `Enter` runs: a pointer is a
         // second way to say what the keyboard says. A click that only moved the
         // cursor would be half of a file manager's job.
-        Some(self.activate_row())
+        Some(self.activate_row(!double))
     }
 
     /// Focus the session list, on the session a click landed on, and open it.
@@ -7343,10 +7405,17 @@ impl App {
         }
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                let now = std::time::Instant::now();
+                let double = self.last_click.is_some_and(|(at, column, row)| {
+                    column == event.column
+                        && row == event.row
+                        && now.duration_since(at) <= std::time::Duration::from_millis(450)
+                });
+                self.last_click = Some((now, event.column, event.row));
                 if let Some(request) = self.click_menu(event.column, event.row) {
                     return request;
                 }
-                if self.click_source(event.column, event.row) {
+                if self.click_source(event.column, event.row, double) {
                     return None;
                 }
                 if let Some(area) = self.diff_button_area
@@ -7355,7 +7424,7 @@ impl App {
                     self.toggle_diff_mode();
                     return None;
                 }
-                if self.click_tab(event.column, event.row) {
+                if self.click_tab(event.column, event.row, double) {
                     return None;
                 }
                 if self.press_editor(
@@ -7380,7 +7449,7 @@ impl App {
                     self.drag_at = None;
                     return None;
                 }
-                if let Some(request) = self.click_files(event.column, event.row) {
+                if let Some(request) = self.click_files(event.column, event.row, double) {
                     return request;
                 }
                 if let Some(request) = self.click_sessions(event.column, event.row) {
@@ -8117,8 +8186,195 @@ impl App {
         }
     }
 
+    /// One open file tab's pane, whether it is active or not.
+    #[must_use]
+    pub fn buffer_pane(&self, index: usize) -> Option<&EditorPane> {
+        if self.active_buffer == Some(index) {
+            self.editor.as_ref()
+        } else {
+            self.buffer_tabs
+                .get(index)
+                .and_then(|tab| tab.pane.as_ref())
+        }
+    }
+
+    /// One open file tab's path, whether it is active or not.
+    fn buffer_tab_path(&self, index: usize) -> Option<&str> {
+        self.buffer_pane(index).map(EditorPane::path)
+    }
+
+    /// Make one file tab showing, swapping its pane into [`App::editor`].
+    fn activate_buffer(&mut self, index: usize) {
+        if index >= self.buffer_tabs.len() {
+            return;
+        }
+        if self.active_buffer == Some(index) {
+            self.active_tab = ActiveTab::Buffer(index);
+            return;
+        }
+        let incoming = self.buffer_tabs[index].pane.take();
+        if let Some(previous) = self.active_buffer {
+            self.buffer_tabs[previous].pane = self.editor.take();
+        }
+        self.editor = incoming;
+        self.active_buffer = Some(index);
+        self.active_tab = ActiveTab::Buffer(index);
+    }
+
+    /// Add a file tab and make it showing.
+    fn insert_buffer_tab(&mut self, pane: EditorPane, preview: bool) -> usize {
+        let index = self.buffer_tabs.len();
+        self.buffer_tabs.push(BufferTab {
+            pane: Some(pane),
+            preview,
+        });
+        self.activate_buffer(index);
+        index
+    }
+
+    /// Put a new pane in an existing file tab, or choose the tab it belongs to.
+    fn place_file_tab(&mut self, pane: EditorPane, path: &str, preview: bool) {
+        if let Some(index) =
+            (0..self.buffer_tabs.len()).find(|index| self.buffer_tab_path(*index) == Some(path))
+        {
+            if !preview {
+                self.buffer_tabs[index].preview = false;
+            }
+            if self.active_buffer == Some(index) {
+                self.editor = Some(pane);
+                self.active_tab = ActiveTab::Buffer(index);
+            } else {
+                self.buffer_tabs[index].pane = Some(pane);
+                self.activate_buffer(index);
+            }
+            return;
+        }
+        if preview {
+            if let Some(index) = self.buffer_tabs.iter().position(|tab| tab.preview) {
+                if self.active_buffer == Some(index) {
+                    self.editor = Some(pane);
+                    self.active_tab = ActiveTab::Buffer(index);
+                } else {
+                    self.buffer_tabs[index].pane = Some(pane);
+                    self.activate_buffer(index);
+                }
+                return;
+            }
+            if let Some(index) = self.diff_tabs.iter().position(|tab| tab.preview) {
+                self.remove_diff_tab(index);
+            }
+            self.insert_buffer_tab(pane, true);
+            return;
+        }
+        self.insert_buffer_tab(pane, false);
+    }
+
+    /// Remove one file tab and choose the next tab.
+    fn remove_buffer_tab(&mut self, index: usize) -> bool {
+        if index >= self.buffer_tabs.len() {
+            return false;
+        }
+        if self.active_buffer == Some(index) {
+            self.editor = None;
+            self.active_buffer = None;
+            self.buffer_tabs.remove(index);
+            if self.buffer_tabs.is_empty() {
+                self.active_tab = if self.diff_tabs.is_empty() {
+                    ActiveTab::default()
+                } else {
+                    ActiveTab::Diff(self.diff_tabs.len() - 1)
+                };
+            } else {
+                let next = index.min(self.buffer_tabs.len() - 1);
+                self.activate_buffer(next);
+            }
+        } else {
+            self.buffer_tabs.remove(index);
+            if let Some(active) = self.active_buffer
+                && active > index
+            {
+                self.active_buffer = Some(active - 1);
+                if self.active_tab == ActiveTab::Buffer(active) {
+                    self.active_tab = ActiveTab::Buffer(active - 1);
+                }
+            }
+        }
+        true
+    }
+
+    /// Remove one diff tab and choose the next tab when it was showing.
+    fn remove_diff_tab(&mut self, index: usize) -> bool {
+        if index >= self.diff_tabs.len() {
+            return false;
+        }
+        self.diff_tabs.remove(index);
+        if let ActiveTab::Diff(active) = self.active_tab {
+            if active > index {
+                self.active_tab = ActiveTab::Diff(active - 1);
+            } else if active == index {
+                if index < self.diff_tabs.len() {
+                    self.active_tab = ActiveTab::Diff(index);
+                } else if index > 0 {
+                    self.active_tab = ActiveTab::Diff(index - 1);
+                } else if let Some(buffer) = self.active_buffer {
+                    self.active_tab = ActiveTab::Buffer(buffer);
+                } else {
+                    self.active_tab = ActiveTab::default();
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether the showing tab is a preview.
+    #[must_use]
+    pub fn active_preview(&self) -> bool {
+        match self.active_tab {
+            ActiveTab::Buffer(index) => self.buffer_tabs.get(index).is_some_and(|tab| tab.preview),
+            ActiveTab::Diff(index) => self.diff_tabs.get(index).is_some_and(|tab| tab.preview),
+        }
+    }
+
+    /// Make the showing preview a normal tab.
+    fn promote_preview(&mut self) {
+        match self.active_tab {
+            ActiveTab::Buffer(index) => {
+                if let Some(tab) = self.buffer_tabs.get_mut(index) {
+                    tab.preview = false;
+                }
+            }
+            ActiveTab::Diff(index) => {
+                if let Some(tab) = self.diff_tabs.get_mut(index) {
+                    tab.preview = false;
+                }
+            }
+        }
+    }
+
+    /// Close one centre tab.
+    fn close_tab(&mut self, tab: ActiveTab) {
+        match tab {
+            ActiveTab::Buffer(index) => {
+                if self.remove_buffer_tab(index) {
+                    self.status = "tab closed".to_owned();
+                }
+            }
+            ActiveTab::Diff(index) => {
+                if self.remove_diff_tab(index) {
+                    self.status = "diff tab closed".to_owned();
+                }
+            }
+        }
+    }
+
+    /// Close the showing tab.
+    fn close_active_tab(&mut self) {
+        let tab = self.active_tab;
+        self.close_tab(tab);
+    }
+
     /// Open the selected changed path as a diff tab. The panel stays open.
-    fn open_selected_diff(&mut self) {
+    fn open_selected_diff(&mut self, preview: bool) {
         let Some(source) = &self.source else {
             return;
         };
@@ -8129,13 +8385,47 @@ impl App {
         let patch = source.patch_for(&path);
         if let Some(index) = self.diff_tabs.iter().position(|tab| tab.path == path) {
             self.diff_tabs[index].patch = patch;
+            if !preview {
+                self.diff_tabs[index].preview = false;
+            }
             self.active_tab = ActiveTab::Diff(index);
+        } else if preview {
+            if let Some(index) = self.buffer_tabs.iter().position(|tab| tab.preview) {
+                self.remove_buffer_tab(index);
+                self.diff_tabs.push(DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                });
+                self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+            } else if let Some(index) = self.diff_tabs.iter().position(|tab| tab.preview) {
+                self.diff_tabs[index] = DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                };
+                self.active_tab = ActiveTab::Diff(index);
+            } else {
+                self.diff_tabs.push(DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                });
+                self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+            }
         } else {
             self.diff_tabs.push(DiffTab {
                 path: path.clone(),
                 patch,
                 split: false,
                 offset: 0,
+                preview: false,
             });
             self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
         }
@@ -8186,29 +8476,27 @@ impl App {
 
     /// Switch to another centre tab.
     fn step_tab(&mut self, delta: isize) {
-        let has_buffer = self.editor.is_some();
-        let total = usize::from(has_buffer) + self.diff_tabs.len();
+        let buffers = self.buffer_tabs.len();
+        let total = buffers + self.diff_tabs.len();
         if total == 0 {
-            self.active_tab = ActiveTab::Buffer;
+            self.active_tab = ActiveTab::default();
             return;
         }
         let current = match self.active_tab {
-            ActiveTab::Buffer if has_buffer => 0,
-            ActiveTab::Buffer => total - 1,
-            ActiveTab::Diff(index) => {
-                usize::from(has_buffer) + index.min(self.diff_tabs.len().saturating_sub(1))
-            }
+            ActiveTab::Buffer(index) if index < buffers => index,
+            ActiveTab::Buffer(_) => 0,
+            ActiveTab::Diff(index) => buffers + index.min(self.diff_tabs.len().saturating_sub(1)),
         };
         let next = if delta < 0 {
             (current + total - delta.unsigned_abs() % total) % total
         } else {
             (current + delta as usize) % total
         };
-        self.active_tab = if has_buffer && next == 0 {
-            ActiveTab::Buffer
+        if next < buffers {
+            self.activate_buffer(next);
         } else {
-            ActiveTab::Diff(next.saturating_sub(usize::from(has_buffer)))
-        };
+            self.active_tab = ActiveTab::Diff(next - buffers);
+        }
         self.set_focus(Focus::Editor);
     }
 
@@ -8217,19 +8505,9 @@ impl App {
         let ActiveTab::Diff(index) = self.active_tab else {
             return;
         };
-        if index >= self.diff_tabs.len() {
-            self.active_tab = ActiveTab::Buffer;
-            return;
+        if self.remove_diff_tab(index) {
+            self.status = "diff tab closed".to_owned();
         }
-        self.diff_tabs.remove(index);
-        if self.diff_tabs.is_empty() {
-            self.active_tab = ActiveTab::Buffer;
-        } else if index < self.diff_tabs.len() {
-            self.active_tab = ActiveTab::Diff(index);
-        } else {
-            self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
-        }
-        self.status = "diff tab closed".to_owned();
     }
 
     /// The diff tab's keys: scroll, change view, switch tabs, close.
@@ -8271,7 +8549,7 @@ impl App {
     ///
     /// A click on a directory row takes the keyboard and opens nothing. A click
     /// on a changed file selects it and opens its diff tab.
-    fn click_source(&mut self, column: u16, row: u16) -> bool {
+    fn click_source(&mut self, column: u16, row: u16, double: bool) -> bool {
         let Some(source) = &self.source else {
             return false;
         };
@@ -8297,13 +8575,16 @@ impl App {
             if let Some(source) = &mut self.source {
                 source.selected = file;
             }
-            self.open_selected_diff();
+            self.open_selected_diff(!double);
         }
         true
     }
 
     /// Switch to the centre tab that the user clicked in the strip.
-    fn click_tab(&mut self, column: u16, row: u16) -> bool {
+    ///
+    /// The last two cells of a tab are its close button. A double click on the
+    /// name promotes a preview tab to a normal tab.
+    fn click_tab(&mut self, column: u16, row: u16, double: bool) -> bool {
         let Some(strip) = self.tab_strip_area else {
             return false;
         };
@@ -8315,9 +8596,20 @@ impl App {
             let width = u16::try_from(cell.label.chars().count()).unwrap_or(u16::MAX)
                 + cell.detail.as_ref().map_or(0, |detail| {
                     u16::try_from(detail.chars().count()).unwrap_or(u16::MAX)
-                });
+                })
+                + 2;
             if column >= x && column < x.saturating_add(width) {
-                self.active_tab = cell.tab;
+                if column >= x.saturating_add(width.saturating_sub(2)) {
+                    self.close_tab(cell.tab);
+                    return true;
+                }
+                match cell.tab {
+                    ActiveTab::Buffer(index) => self.activate_buffer(index),
+                    ActiveTab::Diff(index) => self.active_tab = ActiveTab::Diff(index),
+                }
+                if double && self.active_preview() {
+                    self.promote_preview();
+                }
                 self.set_focus(Focus::Editor);
                 return true;
             }
@@ -8374,8 +8666,12 @@ impl App {
                 self.toggle_source_view();
                 None
             }
+            KeyCode::Enter if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.open_selected_diff(false);
+                None
+            }
             KeyCode::Enter | KeyCode::Char('o') => {
-                self.open_selected_diff();
+                self.open_selected_diff(true);
                 None
             }
             KeyCode::Char('S') => self.stage_selected_hunk(),
@@ -10675,11 +10971,12 @@ mod tests {
         // The gutter's markers are git's. A test buffer has the marks a patch
         // gives it: nothing here, which is a file that did not change.
         let seed = acpilot_demo::editor::buffer();
-        app.editor = Some(EditorPane::seeded(
+        let pane = EditorPane::seeded(
             &seed,
             acpilot_git::line_changes(&acpilot_demo::editor::diff().patch(), &seed.path),
             &mut app.grammars,
-        ));
+        );
+        app.insert_buffer_tab(pane, false);
         app.focus = Focus::Editor;
 
         let start = app.editor.as_ref().expect("a buffer").position();
@@ -13035,7 +13332,7 @@ mod tests {
             &mut app.grammars,
         );
         editor.resize(20, 55);
-        app.editor = Some(editor);
+        app.insert_buffer_tab(editor, false);
         app.set_viewports(Viewports {
             files: None,
             sessions: None,

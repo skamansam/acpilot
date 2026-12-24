@@ -323,6 +323,8 @@ fn the_forge_shell_matches_at_other_sizes_and_panel_arrangements() {
     });
     assert_parity_with(120, 34, |app| {
         app.editor = None;
+        app.buffer_tabs.clear();
+        app.active_buffer = None;
     });
     assert_parity_with(120, 34, |app| {
         app.handle_key(key(KeyCode::F(6)));

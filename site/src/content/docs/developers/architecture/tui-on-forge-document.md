@@ -120,11 +120,12 @@ source-available widgets stay out of the graph (gpui-forge#209). The changed
 file tabs use the native `Diff` element. The source control panel is a column
 panel like the file manager. It lists the changed files by file name in a flat
 list or a nested tree. A button at the top or `t` switches the two views. A
-click or `Enter` opens the chosen file in a diff tab and leaves the panel open.
-The `acpilot.DiffToolbar` element draws a mode button, and `m` toggles split and
-unified view. The
-tab strip reads `$tab_strip.spans`, and `$diff` holds the active patch, mode
-and scroll offset.
+click or `Enter` opens the chosen file in the preview tab and leaves the panel
+open. A double click or `Ctrl-Enter` opens a normal diff tab. The
+`acpilot.DiffToolbar` element draws a mode button, and `m` toggles split and
+unified view. The tab strip reads `$tab_strip.spans`, and `$diff` holds the
+active patch, mode and scroll offset. A preview tab draws its name in italic.
+Every tab ends with a close button.
 
 The remaining custom panes are the terminal grid and the editor buffer. Their
 native replacements (`TermGrid` and `Buffer`) exist in Forge 1.8.0, but the

@@ -5,11 +5,23 @@ description: "What changed in this bundle, newest date first, and which document
 tags: [history, changelog]
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-18T00:00:00Z"
+  at: "2026-12-23T00:00:00Z"
 ---
 
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
+
+## 2026-12-23
+
+- **Changed** the Forge pin to gpui-forge 1.8.0 at `1bd4559`. The TUI build
+  enables only the `base-ratatui` and `ratatui-diff` features. AGPL and
+  source-available widgets stay out of the graph.
+- **Added** changed-file diff tabs. The git panel lists the changed paths. A
+  click or `Enter` opens the chosen file in an editor tab with the native Forge
+  `Diff` viewer. A button and `m` switch between split and unified view.
+- **Changed** the Rust toolchain and MSRV to 1.99. `ratatui-diff` 0.1.0, compiled
+  by Forge's `ratatui-diff` feature, requires Rust 1.98. The workspace floor is
+  therefore 1.99.
 
 ## 2026-12-20
 

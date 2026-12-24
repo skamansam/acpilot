@@ -37,6 +37,10 @@ elements:
     summary: "The editor buffer pane, or the empty editor before a buffer opens."
     children: none
 
+  DiffToolbar:
+    summary: "The diff tab's toolbar: the view-mode button and the path."
+    children: none
+
   Terminal:
     summary: "The terminal pane: the live grid, copy mode and its border."
     children: none

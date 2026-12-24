@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/skamansam/acpilot/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/skamansam/acpilot/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE-MIT"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>
-  <img alt="Rust 1.95+" src="https://img.shields.io/badge/rust-1.95%2B-orange.svg">
+  <img alt="Rust 1.99+" src="https://img.shields.io/badge/rust-1.99%2B-orange.svg">
   <a href="TODO.md"><img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-red.svg"></a>
   <a href="https://agentclientprotocol.com"><img alt="Agent Client Protocol v1" src="https://img.shields.io/badge/ACP-v1-blueviolet.svg"></a>
 </p>
@@ -629,9 +629,9 @@ Pre-releases are otherwise not used: "latest" means latest stable. `agent-client
 The same policy covers `web/package.json`.
 
 **Toolchain.** We track current stable Rust, pinned in `rust-toolchain.toml` and bumped the
-same way. This is not free. `rusqlite_migration` 2.6 already requires **1.95**, which sets
-the floor for the workspace. An MSRV bump is therefore a dependency decision reviewed with
-the PR, not a silent side effect of `cargo update`.
+same way. This is not free. `ratatui-diff` 0.1.0 needs **1.98**, and gpui-forge's
+`ratatui-diff` feature compiles it. The workspace floor is therefore **1.99**. An MSRV bump
+is a dependency decision reviewed with the PR, not a silent side effect of `cargo update`.
 
 ## 6. Repository layout
 
@@ -731,7 +731,7 @@ so they are additive, not rewrites.
 ### Prerequisites
 
 - **Rust** — the toolchain is pinned in `rust-toolchain.toml`. The workspace floor is
-  **1.95**, set by `rusqlite_migration` rather than by taste (see §5.9).
+  **1.99**, set by `ratatui-diff` through gpui-forge rather than by taste (see §5.9).
 - **git** — the editor's gutter, diffs and commit writer use your own `git`, so filters,
   worktrees and submodules mean what they mean on the command line.
 - **Node 22 + npm** — only for the web UI and the docs site. `cargo xtask check --no-web`

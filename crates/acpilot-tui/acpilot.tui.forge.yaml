@@ -14,9 +14,11 @@
 # menu card is the next two layers, and the remaining overlays follow in draw
 # order. The order below is the order a person sees when several are open.
 #
-# Pane widths are Forge style bindings from state. The pinned runtime (1.1.9)
+# Pane widths are Forge style bindings from state. The pinned runtime (1.8.0)
 # resolves a binding in a style number, so the document keeps the dynamic
-# column widths that the body plan computes.
+# column widths that the body plan computes. The centre shows the open buffer
+# through `acpilot.Editor`, or the active changed-file diff through the native
+# `Diff` element under the `acpilot.DiffToolbar`.
 $schema: https://gpui-forge.rudeboy.dev/schema/1.0/ratatui.json
 forge: "1.0"
 base: ratatui
@@ -90,7 +92,7 @@ root:
                       children:
                         - acpilot.Terminal:
                       else:
-                        - if: $layout.editor
+                        - if: $layout.centre
                           children:
                             - HStack:
                               style:
@@ -107,9 +109,23 @@ root:
                                     weight: $span.weight
                                     italic: $span.italic
                                     underline: $span.underline
-                            - acpilot.Editor:
-                              style:
-                                min-height: 1
+                            - if: $diff.open
+                              children:
+                                - acpilot.DiffToolbar:
+                                  style:
+                                    height: 1
+                                - Diff:
+                                  patch: $diff.patch
+                                  mode: $diff.mode
+                                  numbers: true
+                                  word-highlights: true
+                                  offset: $diff.offset
+                                  style:
+                                    grow: 1
+                              else:
+                                - acpilot.Editor:
+                                  style:
+                                    min-height: 1
                           else:
                             - acpilot.Editor:
                               style:

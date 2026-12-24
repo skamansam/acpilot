@@ -19,8 +19,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::app::{
-    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea, PaneMode, Panel,
-    Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
+    ActiveTab, App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea,
+    PaneMode, Panel, Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
 };
 use crate::keymap::Context;
 
@@ -53,6 +53,8 @@ use crate::theme::Theme;
 /// 78-column box wraps every long command.
 pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     let area = frame.area();
+    app.tab_strip_area = None;
+    app.diff_button_area = None;
     // A bar of chrome, the panes, then two footer rows: the status line says where
     // the keyboard is and what happened, and the stats bar says what the turn costs.
     // They are separate because they answer different questions at different rates.
@@ -249,6 +251,11 @@ pub(crate) fn draw_forge_element(
         "SourceControl" => {
             if app.source.is_some() {
                 draw_source_control(frame, app, body);
+            }
+        }
+        "DiffToolbar" => {
+            if app.active_diff().is_some() {
+                draw_diff_toolbar(frame, app, area);
             }
         }
         "Held" => {
@@ -1028,12 +1035,79 @@ fn pane_area(inner: Rect) -> PaneArea {
 /// furniture — the numbers, the git markers, the current line, where the caret
 /// is — and nothing that the desktop app would have to decide again.
 fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorArea> {
-    if app.editor.is_none() {
+    if app.editor.is_none() && app.diff_tabs.is_empty() {
         return draw_editor_empty(frame, app, area);
     }
     let [strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
     draw_tab_strip(frame, app, strip);
+    app.tab_strip_area = Some(pane_area(strip));
+    if app.active_diff().is_some() {
+        draw_diff_tab(frame, app, body);
+        return None;
+    }
+    if app.editor.is_none() {
+        return draw_editor_empty(frame, app, body);
+    }
     draw_editor_body(frame, app, body)
+}
+
+/// The active changed-file diff in the hand-drawn shell.
+fn draw_diff_tab(frame: &mut Frame, app: &mut App, area: Rect) {
+    let [toolbar, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+    draw_diff_toolbar(frame, app, toolbar);
+    let theme = app.theme.clone();
+    let Some(tab) = app.active_diff() else {
+        return;
+    };
+    if tab.patch.trim().is_empty() {
+        frame.render_widget(
+            Paragraph::new("no diff for this path yet · s stages it")
+                .style(Style::default().fg(theme.text_muted())),
+            body,
+        );
+        return;
+    }
+    let lines: Vec<Line<'static>> = tab
+        .patch
+        .lines()
+        .skip(tab.offset)
+        .take(usize::from(body.height))
+        .map(|line| diff_line(line, &theme))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), body);
+}
+
+/// The diff toolbar: the view-mode button and the path.
+fn draw_diff_toolbar(frame: &mut Frame, app: &mut App, area: Rect) {
+    let Some(tab) = app.active_diff() else {
+        return;
+    };
+    let split = tab.split;
+    let path = tab.path.clone();
+    let theme = app.theme.clone();
+    let label = if split { " Split " } else { " Unified " };
+    let button = format!("[{label}]");
+    let width = u16::try_from(button.chars().count()).unwrap_or(u16::MAX);
+    app.diff_button_area = Some(PaneArea {
+        x: area.x,
+        y: area.y,
+        width,
+        height: 1,
+    });
+    let spans = vec![
+        Span::styled(
+            button,
+            Style::default()
+                .bg(theme.accent())
+                .fg(theme.bg())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {path} · click the mode button or press m"),
+            Style::default().fg(theme.text_muted()),
+        ),
+    ];
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// The editor pane before a buffer opens.
@@ -1053,66 +1127,116 @@ fn draw_editor_empty(frame: &mut Frame, app: &App, area: Rect) -> Option<EditorA
     None
 }
 
+/// One centre tab's label and detail, for the strip and the mouse.
+pub(crate) struct TabCell {
+    /// Which tab the cells switch to.
+    pub tab: ActiveTab,
+    /// The tab's label, padding included.
+    pub label: String,
+    /// A trailing detail, such as the buffer's language.
+    pub detail: Option<String>,
+}
+
+/// The centre tabs in strip order: the buffer, then each changed-file diff.
+pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
+    let mut cells = Vec::new();
+    if let Some(editor) = &app.editor {
+        cells.push(TabCell {
+            tab: ActiveTab::Buffer,
+            // A `+` marks edits that are not in the file. The undo history
+            // holds that answer, not a flag. Undo back to the loaded text
+            // and the mark goes away.
+            label: format!(
+                " {}{} ",
+                editor.tab(),
+                if editor.dirty() { " +" } else { "" }
+            ),
+            detail: Some(format!(" {} ", editor.language())),
+        });
+    }
+    for (index, tab) in app.diff_tabs.iter().enumerate() {
+        let name = tab.path.rsplit('/').next().unwrap_or(&tab.path);
+        cells.push(TabCell {
+            tab: ActiveTab::Diff(index),
+            label: format!(" {name} diff "),
+            detail: None,
+        });
+    }
+    cells
+}
+
 /// The tab strip's runs, or the prompt that replaces it.
 ///
 /// Both shells read these runs: the hand-drawn path turns them into ratatui
 /// spans, and the Forge projection hands them to native `Text` elements.
 pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
     let theme = &app.theme;
-    let Some(editor) = app.editor.as_ref() else {
-        return Vec::new();
-    };
-
     // A prompt replaces the tab strip rather than covering the buffer: the query
     // is a question about the text, and the text it is about has to stay visible
     // while it is typed.
-    match editor.prompt() {
-        Some(prompt) => {
-            let (sigil, rest) = match prompt.kind {
-                PromptKind::Find => ('/', ""),
-                PromptKind::Line => (':', "line"),
-                PromptKind::Command => (':', ""),
-            };
-            let hint = if rest.is_empty() {
-                String::new()
-            } else {
-                format!(" ({rest})")
-            };
-            vec![
-                ShellSpan::styled(
-                    format!(" {sigil}"),
-                    Style::default()
-                        .bg(theme.bg_panel())
-                        .fg(theme.accent_high())
-                        .add_modifier(Modifier::BOLD),
-                ),
-                ShellSpan::styled(
-                    format!("{}{hint}", prompt.text),
-                    Style::default().bg(theme.bg_panel()),
-                ),
-            ]
-        }
-        None => vec![
+    if app.active_tab == ActiveTab::Buffer
+        && let Some(editor) = app.editor.as_ref()
+        && let Some(prompt) = editor.prompt()
+    {
+        let (sigil, rest) = match prompt.kind {
+            PromptKind::Find => ('/', ""),
+            PromptKind::Line => (':', "line"),
+            PromptKind::Command => (':', ""),
+        };
+        let hint = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" ({rest})")
+        };
+        return vec![
             ShellSpan::styled(
-                // A `+` marks edits that are not in the file. The undo history
-                // holds that answer, not a flag. Undo back to the loaded text
-                // and the mark goes away.
-                format!(
-                    " {}{} ",
-                    editor.tab(),
-                    if editor.dirty() { " +" } else { "" }
-                ),
+                format!(" {sigil}"),
                 Style::default()
                     .bg(theme.bg_panel())
                     .fg(theme.accent_high())
                     .add_modifier(Modifier::BOLD),
             ),
             ShellSpan::styled(
-                format!(" {} ", editor.language()),
-                Style::default().fg(theme.text_muted()),
+                format!("{}{hint}", prompt.text),
+                Style::default().bg(theme.bg_panel()),
             ),
-        ],
+        ];
     }
+    let mut runs = Vec::new();
+    for cell in tab_cells(app) {
+        let active = cell.tab == app.active_tab;
+        let style = if active {
+            Style::default()
+                .bg(theme.bg_panel())
+                .fg(theme.accent_high())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_muted())
+        };
+        runs.push(ShellSpan::styled(cell.label, style));
+        if let Some(detail) = cell.detail {
+            runs.push(ShellSpan::styled(
+                detail,
+                Style::default().fg(theme.text_muted()),
+            ));
+        }
+    }
+    runs
+}
+
+/// Where the centre tab strip was drawn, when the centre is showing.
+#[cfg(feature = "forge")]
+pub(crate) fn tab_strip_area(app: &App, area: Rect) -> Option<PaneArea> {
+    if app.terminal.is_some() || (app.editor.is_none() && app.diff_tabs.is_empty()) {
+        return None;
+    }
+    let centre = editor_centre(app, area);
+    Some(PaneArea {
+        x: centre.x,
+        y: centre.y,
+        width: centre.width,
+        height: 1,
+    })
 }
 
 /// The editor's column of the body in the shell's layout.
@@ -3009,16 +3133,18 @@ fn permission_hint(request: &PermissionRequest, at: usize, total: usize) -> Stri
     parts.join(" · ")
 }
 
-/// The source-control pane: changed paths on the left, the selected file's diff
-/// on the right.
+/// The source-control pane: a modal list of changed paths.
 ///
-/// Modal because it is about the repository rather than the buffer, and because its
-/// writes — moving a path across the index, restoring the working tree, then
-/// committing — are decisions that should not be one keystroke away from a pane that
-/// edits text. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that `y`
-/// accepts, and the composer still accepts the commit.
-fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(source) = &app.source else {
+/// A click on a path or `Enter` opens the chosen file in an editor tab with the
+/// diff viewer, and closes the panel. Modal because it is about the repository
+/// rather than the buffer. Its writes — moving a path across the index, restoring
+/// the working tree, then committing — are decisions. They should not be one
+/// keystroke away from a pane that edits text. `s`/`u` stage and unstage, `d`/`x`
+/// arm a discard or checkout that `y` accepts, and the composer still accepts
+/// the commit.
+fn draw_source_control(frame: &mut Frame, app: &mut App, area: Rect) {
+    let theme = app.theme.clone();
+    let Some(source) = app.source.as_mut() else {
         return;
     };
     let card = middle(area, 110, 88);
@@ -3034,22 +3160,29 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
             source.status.files.len(),
             source.staged()
         ))
-        .border_style(Style::default().fg(app.theme.accent()));
+        .border_style(Style::default().fg(theme.accent()));
     let inner = block.inner(card);
     frame.render_widget(block, card);
     let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
-    let files_width = (body.width / 3).clamp(18, 38);
-    let [files, patch] =
-        Layout::horizontal([Constraint::Length(files_width), Constraint::Min(10)]).areas(body);
+    let files = body;
+    source.files_area = Some(pane_area(files));
+    source.list_first = 0;
 
-    if source.loading {
+    if let Some(error) = &source.error {
         frame.render_widget(
-            Paragraph::new("reading the index…").style(Style::default().fg(app.theme.text_muted())),
+            Paragraph::new(error.as_str())
+                .style(Style::default().fg(theme.danger()))
+                .wrap(Wrap { trim: false }),
+            files,
+        );
+    } else if source.loading {
+        frame.render_widget(
+            Paragraph::new("reading the index…").style(Style::default().fg(theme.text_muted())),
             files,
         );
     } else if source.status.files.is_empty() {
         frame.render_widget(
-            Paragraph::new("no changed files").style(Style::default().fg(app.theme.text_muted())),
+            Paragraph::new("no changed files").style(Style::default().fg(theme.text_muted())),
             files,
         );
     } else {
@@ -3058,6 +3191,7 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
             source.status.files.len(),
             usize::from(files.height),
         );
+        source.list_first = start;
         let rows: Vec<Line<'static>> = source
             .status
             .files
@@ -3069,11 +3203,11 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
                 let chosen = index == source.selected;
                 let style = if chosen {
                     Style::default()
-                        .fg(app.theme.accent_high())
-                        .bg(app.theme.bg_panel())
+                        .fg(theme.accent_high())
+                        .bg(theme.bg_panel())
                         .add_modifier(Modifier::BOLD)
                 } else {
-                    Style::default().fg(app.theme.text())
+                    Style::default().fg(theme.text())
                 };
                 let marks = format!(
                     "{}{} ",
@@ -3081,12 +3215,8 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
                     change_letter(entry.worktree)
                 );
                 let mark_style = Style::default()
-                    .fg(change_colour(entry.worktree, &app.theme))
-                    .bg(if chosen {
-                        app.theme.bg_panel()
-                    } else {
-                        app.theme.bg()
-                    });
+                    .fg(change_colour(entry.worktree, &theme))
+                    .bg(if chosen { theme.bg_panel() } else { theme.bg() });
                 Line::from(vec![
                     Span::styled(marks, mark_style),
                     Span::styled(entry.path.clone(), style),
@@ -3095,68 +3225,10 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
             .collect();
         frame.render_widget(Paragraph::new(rows), files);
     }
-    if let Some(error) = &source.error {
-        frame.render_widget(
-            Paragraph::new(error.as_str())
-                .style(Style::default().fg(app.theme.danger()))
-                .wrap(Wrap { trim: false }),
-            patch,
-        );
-    } else if source.loading {
-        frame.render_widget(
-            Paragraph::new("reading the diff…").style(Style::default().fg(app.theme.text_muted())),
-            patch,
-        );
-    } else {
-        let lines = source.source_lines();
-        if lines.is_empty() {
-            frame.render_widget(
-                Paragraph::new("no diff for this path yet · s stages it")
-                    .style(Style::default().fg(app.theme.text_muted()))
-                    .wrap(Wrap { trim: false }),
-                patch,
-            );
-        } else {
-            let height = usize::from(patch.height);
-            let rows: Vec<Line<'static>> = lines
-                .into_iter()
-                .skip(source.scroll)
-                .take(height)
-                .map(|line| {
-                    if line.heading {
-                        Line::from(Span::styled(
-                            line.text,
-                            Style::default()
-                                .fg(app.theme.accent())
-                                .add_modifier(Modifier::BOLD),
-                        ))
-                    } else if line.selected_hunk {
-                        diff_line(&line.text, &app.theme)
-                            .style(Style::default().bg(app.theme.bg_panel()))
-                    } else {
-                        diff_line(&line.text, &app.theme)
-                    }
-                })
-                .collect();
-            frame.render_widget(Paragraph::new(rows), patch);
-        }
-    }
 
-    let total = source.source_lines().len();
-    let position = if total > 0 {
-        format!(
-            " · lines {}-{}",
-            source.scroll + 1,
-            (source.scroll + usize::from(patch.height)).min(total)
-        )
-    } else {
-        String::new()
-    };
     let footer_text = source.pending.as_ref().map_or_else(
         || {
-            format!(
-                " j/k file · h/l hunk · S stage hunk · s/u index · d discard · x checkout · c compose · g draft · esc{position} "
-            )
+            " j/k file · enter open diff · h/l hunk · S stage hunk · s/u index · d discard · x checkout · c compose · g draft · esc ".to_owned()
         },
         |pending| {
             format!(
@@ -3168,7 +3240,7 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
     );
     let footer_line = Line::from(Span::styled(
         footer_text,
-        Style::default().fg(app.theme.warning()),
+        Style::default().fg(theme.warning()),
     ));
     frame.render_widget(Paragraph::new(footer_line), footer);
 }
@@ -5276,7 +5348,7 @@ mod tests {
             text.contains("Review · crates/acpilot-tui/src/app.rs"),
             "{text}"
         );
-        assert!(text.contains("@@ -8,6 +8,12 @@"), "{text}");
+        assert!(text.contains("@@ -8,2 +8,6 @@"), "{text}");
         assert!(text.contains("accepted"), "{text}");
         assert!(text.contains("hunk 1/2"), "{text}");
 
@@ -5348,7 +5420,7 @@ mod tests {
     }
 
     #[test]
-    fn the_source_pane_draws_the_changed_file_and_its_diff() {
+    fn the_source_pane_lists_changed_files_and_opens_a_diff_tab() {
         let mut app = app_with_session();
         let demo = acpilot_demo::demo();
         app.source = Some(crate::app::SourceControl::fixture(&demo.diff));
@@ -5356,17 +5428,82 @@ mod tests {
         let text = render(&mut app);
         assert!(text.contains("Source control"), "{text}");
         assert!(text.contains("crates/acpilot-tui/src/app.rs"), "{text}");
-        assert!(text.contains("diff --git"), "{text}");
+        assert!(
+            !text.contains("diff --git"),
+            "the git panel lists files only: {text}"
+        );
+        assert!(text.contains("enter open diff"), "{text}");
         assert!(text.contains("d discard"), "{text}");
         assert!(text.contains("x checkout"), "{text}");
         assert!(text.contains("S stage hunk"), "{text}");
         assert!(
-            text.contains("staged"),
-            "the already-staged half has its own heading: {text}"
-        );
-        assert!(
             text.contains("c compose"),
             "the footer names the composer: {text}"
+        );
+
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(app.source.is_none(), "the panel closes on the chosen file");
+        assert!(app.active_diff().is_some(), "the diff opens as a tab");
+
+        let text = render(&mut app);
+        assert!(text.contains("diff --git"), "{text}");
+        assert!(text.contains("Unified"), "the mode button is drawn: {text}");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+        let text = render(&mut app);
+        assert!(
+            text.contains("Split"),
+            "m switches to the split view: {text}"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_changed_file_opens_a_diff_tab_and_the_button_switches_the_view() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        let demo = acpilot_demo::demo();
+        app.source = Some(crate::app::SourceControl::fixture(&demo.diff));
+        let _ = render(&mut app);
+        let area = app
+            .source
+            .as_ref()
+            .and_then(|source| source.files_area)
+            .expect("the changed-file list is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: area.x + 1,
+            row: area.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.source.is_none(), "the panel closes on the chosen file");
+        assert!(
+            app.active_diff().is_some_and(|tab| !tab.split),
+            "the diff opens unified"
+        );
+
+        let _ = render(&mut app);
+        let button = app.diff_button_area.expect("the mode button is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: button.x,
+            row: button.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(
+            app.active_diff().is_some_and(|tab| tab.split),
+            "the button switches to split"
+        );
+
+        let strip = app.tab_strip_area.expect("the tab strip is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: strip.x + 1,
+            row: strip.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(
+            app.active_tab,
+            ActiveTab::Buffer,
+            "a click on the buffer tab"
         );
     }
 

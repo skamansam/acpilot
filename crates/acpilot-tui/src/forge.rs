@@ -142,6 +142,9 @@ impl ForgeHost {
         let area = frame.area();
         self.area = area;
         self.sync_state();
+        self.app.borrow_mut().diff_button_area = None;
+        let tab_strip = ui::tab_strip_area(&self.app.borrow(), area);
+        self.app.borrow_mut().tab_strip_area = tab_strip;
         self.viewports
             .set(ui::base_viewports(&self.app.borrow(), area));
         let cursor = ui::prompt_cursor(&self.app.borrow(), area);
@@ -172,6 +175,20 @@ fn projection(app: &App, area: Rect) -> Value {
     let stats = project_runs(&ui::stats_runs(app, area.width), area.width);
     let centre = ui::editor_centre(app, area);
     let tab_strip = project_runs(&ui::tab_strip_runs(app), centre.width);
+    let diff = match app.active_diff() {
+        Some(tab) => json!({
+            "open": true,
+            "patch": tab.patch,
+            "mode": if tab.split { "split" } else { "unified" },
+            "offset": tab.offset,
+        }),
+        None => json!({
+            "open": false,
+            "patch": "",
+            "mode": "unified",
+            "offset": 0,
+        }),
+    };
     let menu = match ui::menu_card(app, area) {
         Some(card) => json!({
             "open": true,
@@ -210,6 +227,7 @@ fn projection(app: &App, area: Rect) -> Value {
         "status": {"spans": status},
         "stats": {"spans": stats},
         "tab_strip": {"spans": tab_strip},
+        "diff": diff,
         "menu": menu,
         "layout": {
             "left": plan.left_width > 0,
@@ -218,6 +236,7 @@ fn projection(app: &App, area: Rect) -> Value {
             "right_width": plan.right_width,
             "terminal": app.terminal.is_some(),
             "editor": app.editor.is_some(),
+            "centre": app.editor.is_some() || !app.diff_tabs.is_empty(),
             "left_files": plan.left(Panel::FileManager),
             "left_outline": plan.left(Panel::Outline),
             "left_references": plan.left(Panel::References),

@@ -2049,6 +2049,10 @@ pub struct App {
     /// caret set and the undo history the desktop app and the browser will edit
     /// through. The pane's own viewport arithmetic sits on top of it (P6-4).
     pub editor: Option<EditorPane>,
+    /// The changed-file diffs open as editor tabs.
+    pub diff_tabs: Vec<DiffTab>,
+    /// Which centre tab is showing.
+    pub active_tab: ActiveTab,
     /// The grammars this session has compiled, one per language.
     ///
     /// Held by the app rather than by a pane: compiling a tree-sitter query is
@@ -2210,6 +2214,10 @@ pub struct App {
     pub clipboard: Option<String>,
     /// Where the editor's text was last drawn, for the mouse.
     pub editor_area: Option<EditorArea>,
+    /// Where the tab strip was last drawn, for the mouse.
+    pub tab_strip_area: Option<PaneArea>,
+    /// Where the diff mode button was last drawn, for the mouse.
+    pub diff_button_area: Option<PaneArea>,
     /// Where the files tree's rows were last drawn, for the mouse.
     pub files_area: Option<PaneArea>,
     /// Where the session list's rows were last drawn, for the mouse.
@@ -2330,6 +2338,10 @@ pub struct SourceControl {
     pub error: Option<String>,
     /// A destructive restore waiting for `y`, with the path it was armed on.
     pub pending: Option<PendingRestore>,
+    /// Where the changed-file list was drawn, for the mouse.
+    pub files_area: Option<PaneArea>,
+    /// The first changed-file row on screen.
+    pub list_first: usize,
 }
 
 /// Which destructive reset is waiting for confirmation.
@@ -2388,6 +2400,8 @@ impl SourceControl {
             loading: true,
             error: None,
             pending: None,
+            files_area: None,
+            list_first: 0,
         }
     }
 
@@ -2429,6 +2443,8 @@ impl SourceControl {
             loading: false,
             error: None,
             pending: None,
+            files_area: None,
+            list_first: 0,
         }
     }
 
@@ -2560,6 +2576,23 @@ impl SourceControl {
         acpilot_git::patch_section(&self.staged_diff.patch, path)
     }
 
+    /// Both halves of one path's change as one patch, for a diff tab.
+    #[must_use]
+    pub fn patch_for(&self, path: &str) -> String {
+        let mut patch = String::new();
+        for section in [
+            acpilot_git::patch_section(&self.unstaged_diff.patch, path),
+            acpilot_git::patch_section(&self.staged_diff.patch, path),
+        ] {
+            if section.is_empty() {
+                continue;
+            }
+            patch.push_str(&section.join("\n"));
+            patch.push('\n');
+        }
+        patch
+    }
+
     /// How many unstaged hunks the selected file has.
     #[must_use]
     pub fn hunk_count(&self) -> usize {
@@ -2660,6 +2693,140 @@ fn staged_kind(kind: acpilot_proto::git::GitChangeKind) -> bool {
         acpilot_proto::git::GitChangeKind::Unmodified
             | acpilot_proto::git::GitChangeKind::Untracked
     )
+}
+
+/// Which centre tab is showing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ActiveTab {
+    /// The open editor buffer.
+    #[default]
+    Buffer,
+    /// A changed file's diff, by index into [`App::diff_tabs`].
+    Diff(usize),
+}
+
+/// One changed file's diff, open as an editor tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffTab {
+    /// Repository-relative path the diff is about.
+    pub path: String,
+    /// The unified patch, unstaged then staged.
+    pub patch: String,
+    /// Whether the viewer draws side-by-side panes.
+    pub split: bool,
+    /// The first visible row.
+    pub offset: usize,
+}
+
+impl DiffTab {
+    /// How many rows the patch draws at the current mode.
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        diff_row_count(&self.patch, self.split)
+    }
+}
+
+/// How many visible rows a unified patch takes in the chosen view.
+///
+/// The count matches Forge's `Diff` widget. It has one file header row and one
+/// row per metadata line. It has one header row per hunk and a gap row for a
+/// missing range. It has one row per line. A split view puts a replacement block
+/// on `max(deletes, inserts)` rows.
+fn diff_row_count(patch: &str, split: bool) -> usize {
+    if patch.trim().is_empty() {
+        return 0;
+    }
+    let mut segments: Vec<Vec<&str>> = Vec::new();
+    for line in patch.lines() {
+        if line.starts_with("diff --git ") || segments.is_empty() {
+            segments.push(Vec::new());
+        }
+        if let Some(segment) = segments.last_mut() {
+            segment.push(line);
+        }
+    }
+    let mut rows = 0usize;
+    for segment in segments {
+        let mut meta: Vec<&str> = Vec::new();
+        let mut hunks: Vec<Vec<&str>> = Vec::new();
+        let mut binary = false;
+        for line in segment {
+            if line.starts_with("@@") {
+                hunks.push(vec![line]);
+            } else if let Some(hunk) = hunks.last_mut() {
+                hunk.push(line);
+            } else if !line.starts_with("--- ") && !line.starts_with("+++ ") {
+                meta.push(line);
+            }
+            if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+                binary = true;
+            }
+        }
+        while meta.last().is_some_and(|line| line.trim().is_empty()) {
+            meta.pop();
+        }
+        rows += 1 + meta.len() + usize::from(binary);
+        let mut old_end = 1usize;
+        let mut new_end = 1usize;
+        for hunk in hunks {
+            let Some((old_start, old_len, new_start, new_len)) =
+                hunk.first().and_then(|line| hunk_ranges(line))
+            else {
+                continue;
+            };
+            let old_first = old_start + usize::from(old_len == 0);
+            let new_first = new_start + usize::from(new_len == 0);
+            if old_first > old_end || new_first > new_end {
+                rows += 1;
+            }
+            old_end = old_start + old_len + usize::from(old_len == 0);
+            new_end = new_start + new_len + usize::from(new_len == 0);
+            rows += 1;
+            if split {
+                let mut deletes = 0usize;
+                let mut inserts = 0usize;
+                for line in &hunk[1..] {
+                    match line.chars().next() {
+                        Some(' ') => {
+                            rows += deletes.max(inserts);
+                            deletes = 0;
+                            inserts = 0;
+                            rows += 1;
+                        }
+                        Some('-') => deletes += 1,
+                        Some('+') => inserts += 1,
+                        _ => {}
+                    }
+                }
+                rows += deletes.max(inserts);
+            } else {
+                rows += hunk[1..]
+                    .iter()
+                    .filter(|line| matches!(line.chars().next(), Some(' ' | '-' | '+')))
+                    .count();
+            }
+        }
+    }
+    rows
+}
+
+/// The old and new ranges of a hunk header, or `None` when it is not one.
+fn hunk_ranges(line: &str) -> Option<(usize, usize, usize, usize)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(" +")?;
+    let (old_start, old_len) = hunk_range(old)?;
+    let new = rest.split_once(" @@").map_or(rest, |(part, _)| part);
+    let (new_start, new_len) = hunk_range(new)?;
+    Some((old_start, old_len, new_start, new_len))
+}
+
+/// A `start,len` or `start` range from a hunk header.
+fn hunk_range(text: &str) -> Option<(usize, usize)> {
+    let text = text.split_whitespace().next()?;
+    match text.split_once(',') {
+        Some((start, len)) => Some((start.parse().ok()?, len.parse().ok()?)),
+        None => Some((text.parse().ok()?, 1)),
+    }
 }
 
 /// A commit message being written or generated.
@@ -2888,6 +3055,8 @@ impl App {
             diagnostics_seen: 0,
             diagnostics_due: None,
             editor: None,
+            diff_tabs: Vec::new(),
+            active_tab: ActiveTab::Buffer,
             grammars: Grammars::new(),
             snippets: BTreeMap::new(),
             diff: None,
@@ -2935,6 +3104,8 @@ impl App {
             picker_selected: 0,
             clipboard: None,
             editor_area: None,
+            tab_strip_area: None,
+            diff_button_area: None,
             files_area: None,
             sessions_area: None,
             terminal_area: None,
@@ -4052,6 +4223,25 @@ impl App {
                         .min(source.status.files.len().saturating_sub(1));
                     source.hunk = source.hunk.min(source.hunk_count().saturating_sub(1));
                 }
+                let height = self.diff_height();
+                if let Some(source) = &self.source {
+                    self.diff_tabs
+                        .retain(|tab| source.status.files.iter().any(|file| file.path == tab.path));
+                    for tab in &mut self.diff_tabs {
+                        tab.patch = source.patch_for(&tab.path);
+                        let max = tab.rows().saturating_sub(height);
+                        tab.offset = tab.offset.min(max);
+                    }
+                }
+                if let ActiveTab::Diff(index) = self.active_tab
+                    && index >= self.diff_tabs.len()
+                {
+                    self.active_tab = if self.editor.is_some() || self.diff_tabs.is_empty() {
+                        ActiveTab::Buffer
+                    } else {
+                        ActiveTab::Diff(self.diff_tabs.len() - 1)
+                    };
+                }
                 self.status = format!("source control · {changed} changed · {staged_count} staged");
             }
             Update::GitError(message) => {
@@ -4198,6 +4388,7 @@ impl App {
                 pane.set_etag(etag);
                 pane.set_baseline(text.clone());
                 self.editor = Some(pane);
+                self.active_tab = ActiveTab::Buffer;
                 self.apply_vim_mode();
                 self.refresh_outline();
                 // A different document has not been checked: the previous file's
@@ -5974,6 +6165,9 @@ impl App {
     /// daemon's files API rather than writing the file from a UI (P7-10 serialises
     /// writes per file). An edited buffer says so and `Ctrl-S` names the task.
     fn editor_key(&mut self, key: KeyEvent) -> Option<Request> {
+        if self.active_diff().is_some() {
+            return self.diff_key(key);
+        }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         // A completion trigger asks the app rather than the pane: the picker and
@@ -6255,6 +6449,9 @@ impl App {
     /// click on them is not a caret. It falls through to the divider drag, which
     /// is what a click on a pane's edge is for.
     fn press_editor(&mut self, column: u16, row: u16, shift: bool) -> bool {
+        if self.active_diff().is_some() {
+            return false;
+        }
         let Some(area) = self.editor_area else {
             return false;
         };
@@ -6382,6 +6579,9 @@ impl App {
     /// a guess.
     fn scroll_under_pointer(&mut self, column: u16, row: u16, up: i32) {
         if self.scroll_files(column, row, up) {
+            return;
+        }
+        if self.scroll_diff_under_pointer(column, row, up) {
             return;
         }
         if self.scroll_editor(column, row, -up) {
@@ -6978,6 +7178,19 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(request) = self.click_menu(event.column, event.row) {
                     return request;
+                }
+                if self.source.is_some() {
+                    self.click_source(event.column, event.row);
+                    return None;
+                }
+                if let Some(area) = self.diff_button_area
+                    && area.holds(event.column, event.row)
+                {
+                    self.toggle_diff_mode();
+                    return None;
+                }
+                if self.click_tab(event.column, event.row) {
+                    return None;
                 }
                 if self.press_editor(
                     event.column,
@@ -7707,6 +7920,238 @@ impl App {
         Some(Request::Git)
     }
 
+    /// The active changed-file diff, when its tab is showing.
+    #[must_use]
+    pub fn active_diff(&self) -> Option<&DiffTab> {
+        if let ActiveTab::Diff(index) = self.active_tab {
+            self.diff_tabs.get(index)
+        } else {
+            None
+        }
+    }
+
+    /// Open the selected changed path as a diff tab and close the git panel.
+    fn open_selected_diff(&mut self) {
+        let Some(source) = &self.source else {
+            return;
+        };
+        let Some(path) = source.selected_path().map(str::to_owned) else {
+            self.notice("source control · no changed file is selected");
+            return;
+        };
+        let patch = source.patch_for(&path);
+        self.source = None;
+        self.commit = None;
+        if let Some(index) = self.diff_tabs.iter().position(|tab| tab.path == path) {
+            self.diff_tabs[index].patch = patch;
+            self.active_tab = ActiveTab::Diff(index);
+        } else {
+            self.diff_tabs.push(DiffTab {
+                path: path.clone(),
+                patch,
+                split: false,
+                offset: 0,
+            });
+            self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+        }
+        self.set_focus(Focus::Editor);
+        self.status = format!("diff · {path} · m toggles split");
+    }
+
+    /// The row count of the diff viewer.
+    #[must_use]
+    fn diff_height(&self) -> usize {
+        self.pane_size
+            .map_or(1, |size| usize::from(size.rows.max(1)))
+            .max(1)
+    }
+
+    /// Move a diff tab's view by `delta` rows, clamped to the patch.
+    fn scroll_diff(&mut self, delta: isize) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        let height = self.diff_height();
+        let Some(tab) = self.diff_tabs.get_mut(index) else {
+            return;
+        };
+        let max = tab.rows().saturating_sub(height);
+        tab.offset = if delta < 0 {
+            tab.offset.saturating_sub(delta.unsigned_abs())
+        } else {
+            tab.offset.saturating_add(delta as usize)
+        };
+        tab.offset = tab.offset.min(max);
+    }
+
+    /// Switch the active diff tab between the split and unified views.
+    fn toggle_diff_mode(&mut self) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        let height = self.diff_height();
+        let Some(tab) = self.diff_tabs.get_mut(index) else {
+            return;
+        };
+        tab.split = !tab.split;
+        let max = tab.rows().saturating_sub(height);
+        tab.offset = tab.offset.min(max);
+        let mode = if tab.split { "split" } else { "unified" };
+        self.status = format!("diff · {mode} view");
+    }
+
+    /// Switch to another centre tab.
+    fn step_tab(&mut self, delta: isize) {
+        let has_buffer = self.editor.is_some();
+        let total = usize::from(has_buffer) + self.diff_tabs.len();
+        if total == 0 {
+            self.active_tab = ActiveTab::Buffer;
+            return;
+        }
+        let current = match self.active_tab {
+            ActiveTab::Buffer if has_buffer => 0,
+            ActiveTab::Buffer => total - 1,
+            ActiveTab::Diff(index) => {
+                usize::from(has_buffer) + index.min(self.diff_tabs.len().saturating_sub(1))
+            }
+        };
+        let next = if delta < 0 {
+            (current + total - delta.unsigned_abs() % total) % total
+        } else {
+            (current + delta as usize) % total
+        };
+        self.active_tab = if has_buffer && next == 0 {
+            ActiveTab::Buffer
+        } else {
+            ActiveTab::Diff(next.saturating_sub(usize::from(has_buffer)))
+        };
+        self.set_focus(Focus::Editor);
+    }
+
+    /// Close the active diff tab and choose the next tab.
+    fn close_diff_tab(&mut self) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        if index >= self.diff_tabs.len() {
+            self.active_tab = ActiveTab::Buffer;
+            return;
+        }
+        self.diff_tabs.remove(index);
+        if self.diff_tabs.is_empty() {
+            self.active_tab = ActiveTab::Buffer;
+        } else if index < self.diff_tabs.len() {
+            self.active_tab = ActiveTab::Diff(index);
+        } else {
+            self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+        }
+        self.status = "diff tab closed".to_owned();
+    }
+
+    /// The diff tab's keys: scroll, change view, switch tabs, close.
+    fn diff_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let height = self.diff_height();
+        match key.code {
+            KeyCode::Char('m') => self.toggle_diff_mode(),
+            KeyCode::Char('q') => self.close_diff_tab(),
+            KeyCode::Char(']') => self.step_tab(1),
+            KeyCode::Char('[') => self.step_tab(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_diff(1),
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_diff(-1),
+            KeyCode::PageDown => self.scroll_diff(isize::try_from(height).unwrap_or(1)),
+            KeyCode::PageUp => self.scroll_diff(-isize::try_from(height).unwrap_or(1)),
+            KeyCode::Home | KeyCode::Char('g') => {
+                if let ActiveTab::Diff(index) = self.active_tab
+                    && let Some(tab) = self.diff_tabs.get_mut(index)
+                {
+                    tab.offset = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if let ActiveTab::Diff(index) = self.active_tab {
+                    let max = self
+                        .diff_tabs
+                        .get(index)
+                        .map_or(0, |tab| tab.rows().saturating_sub(height));
+                    if let Some(tab) = self.diff_tabs.get_mut(index) {
+                        tab.offset = max;
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Select and open the changed-file row a click landed on.
+    fn click_source(&mut self, column: u16, row: u16) {
+        let Some(source) = &self.source else {
+            return;
+        };
+        let Some(area) = source.files_area else {
+            return;
+        };
+        if !area.holds(column, row) {
+            return;
+        }
+        let index = source.list_first + usize::from(row - area.y);
+        if index >= source.status.files.len() {
+            return;
+        }
+        if let Some(source) = &mut self.source {
+            source.selected = index;
+        }
+        self.open_selected_diff();
+    }
+
+    /// Switch to the centre tab that the user clicked in the strip.
+    fn click_tab(&mut self, column: u16, row: u16) -> bool {
+        let Some(strip) = self.tab_strip_area else {
+            return false;
+        };
+        if !strip.holds(column, row) {
+            return false;
+        }
+        let mut x = strip.x;
+        for cell in crate::ui::tab_cells(self) {
+            let width = u16::try_from(cell.label.chars().count()).unwrap_or(u16::MAX)
+                + cell.detail.as_ref().map_or(0, |detail| {
+                    u16::try_from(detail.chars().count()).unwrap_or(u16::MAX)
+                });
+            if column >= x && column < x.saturating_add(width) {
+                self.active_tab = cell.tab;
+                self.set_focus(Focus::Editor);
+                return true;
+            }
+            x = x.saturating_add(width);
+        }
+        false
+    }
+
+    /// Scroll the active diff when the wheel points at the viewer.
+    fn scroll_diff_under_pointer(&mut self, column: u16, row: u16, up: i32) -> bool {
+        if self.active_diff().is_none() {
+            return false;
+        }
+        let Some(strip) = self.tab_strip_area else {
+            return false;
+        };
+        let Some(size) = self.pane_size else {
+            return false;
+        };
+        let area = PaneArea {
+            x: strip.x,
+            y: strip.y.saturating_add(2),
+            width: strip.width,
+            height: size.rows.max(1),
+        };
+        if !area.holds(column, row) {
+            return false;
+        }
+        self.scroll_diff(-up as isize);
+        true
+    }
+
     /// The source-control pane's keys: choose a file, scroll its diff, move it across
     /// the index, or open the composer. `r` asks again because another client may have
     /// changed the index since this pane drew it.
@@ -7726,6 +8171,10 @@ impl App {
                 None
             }
             KeyCode::Char('r') => Some(Request::Git),
+            KeyCode::Enter | KeyCode::Char('o') => {
+                self.open_selected_diff();
+                None
+            }
             KeyCode::Char('S') => self.stage_selected_hunk(),
             KeyCode::Char('s') => self.set_selected_staged(true),
             KeyCode::Char('u') => self.set_selected_staged(false),

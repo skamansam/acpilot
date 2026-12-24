@@ -5,7 +5,7 @@ resolver = "3"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95" # floor set by rusqlite_migration 2.6; see README §5.9
+rust-version = "1.99" # floor set by ratatui-diff 0.1.0 through Forge. See README §5.9
 license = "MIT OR Apache-2.0"
 # Where a release lives. cargo-dist reads it to build the download URLs its
 # installers fetch from, so it is one fact for the three packages it ships rather
@@ -92,16 +92,17 @@ acpilot-host = { version = "0.1.0", path = "crates/acpilot-host", default-featur
 # semver from 1.0, so a bump is one line and a note (ADR 0017).
 # The version is here because `deny.toml` refuses a dependency without one, even a
 # git dependency that a `rev` pins.
-forge-spec = { version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31" }
+forge-spec = { version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9" }
 # The renderer a document is drawn with, and the `ForgeLibrary` seam a host
 # registers an element through. It brings `gpui-kit` and `gpui-pre`, so only the
 # `forge` feature of `acpilot-widgets` asks for it (ADR 0017).
-gpui-forge-runtime = { version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31" }
+gpui-forge-runtime = { version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9" }
 # The ratatui base of Forge for the TUI host (P17-5, ADR 0018). It is a separate
 # dependency key because `base-ratatui` and `base-gpui-kit` are mutually exclusive
-# in one build. It adds ratatui 0.30 and no GPUI stack. Version 1.1.9 resolves
-# bound style widths, so the TUI document owns its dynamic pane columns.
-gpui-forge-runtime-ratatui = { package = "gpui-forge-runtime", version = "1.1.9", git = "https://github.com/skamansam/gpui-forge", rev = "266892fe250976c8582bfe1238809e40a528cf31", default-features = false, features = ["base-ratatui"] }
+# in one build. It adds ratatui 0.30 and no GPUI stack. Version 1.8.0 splits the
+# widget set into per-crate features, so this build takes only the base and the
+# diff viewer. That keeps AGPL and source-available widgets out of the graph.
+gpui-forge-runtime-ratatui = { package = "gpui-forge-runtime", version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9", default-features = false, features = ["base-ratatui", "ratatui-diff"] }
 
 # protocol
 agent-client-protocol = { version = "5.3", features = ["process", "stdio"] }
@@ -170,10 +171,11 @@ ropey = "1.6"
 # Cells, not characters: the pane measures a tab and a wide glyph the way the
 # terminal will draw them.
 unicode-width = "0.2"
-# 0.26, not 0.27: Forge's ratatui base carries `ratatui-code-editor`, which
-# requires tree-sitter ~0.26, and both crates link the native `tree-sitter`
-# library. One build cannot hold two versions, and 0.26 carries the API the
-# editor uses.
+# 0.26, not 0.27: the workspace moved from 0.27 when Forge's ratatui base
+# carried `ratatui-code-editor`, which requires tree-sitter ~0.26. Both crates
+# link the native `tree-sitter` library, so one build cannot hold two versions.
+# 0.26 carries the API the editor uses. Forge 1.8.0's per-crate `base-ratatui`
+# no longer compiles `ratatui-code-editor`, and the pin stays at 0.26.
 tree-sitter = "0.26"
 tree-sitter-highlight = "0.26"
 # The grammars compiled into the editor. A missing language falls back to plain

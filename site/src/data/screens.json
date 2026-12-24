@@ -6816,7 +6816,7 @@
           },
           {
             "column": 11,
-            "text": "@@ -8,6 +8,12 @@ pub struct TerminalPane {",
+            "text": "@@ -8,2 +8,6 @@ pub struct TerminalPane {",
             "style": 13
           },
           {
@@ -7055,7 +7055,7 @@
           },
           {
             "column": 11,
-            "text": "@@ -126,7 +132,9 @@ impl TerminalPane {",
+            "text": "@@ -126,3 +132,4 @@ impl TerminalPane {",
             "style": 13
           },
           {

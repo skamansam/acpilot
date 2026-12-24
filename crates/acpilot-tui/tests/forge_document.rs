@@ -10,7 +10,7 @@
 use acpilot_tui::app::App;
 use acpilot_tui::forge::{self, ForgeHost};
 use acpilot_tui::ui;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use gpui_forge_runtime_ratatui::check;
 use gpui_forge_runtime_ratatui::forge_spec::{Document, Node};
 use ratatui::Terminal;
@@ -324,6 +324,57 @@ fn the_forge_shell_matches_at_other_sizes_and_panel_arrangements() {
     assert_parity_with(120, 34, |app| {
         app.editor = None;
     });
+}
+
+#[test]
+fn the_forge_shell_renders_a_changed_file_as_a_native_diff_tab() {
+    let mut host = ForgeHost::new(demo_app());
+    let _ = host.app_mut().handle_key(key(KeyCode::F(6)));
+    let _ = host.app_mut().handle_key(key(KeyCode::Enter));
+    assert!(
+        host.app().active_diff().is_some(),
+        "Enter on a changed file opens a diff tab"
+    );
+    let actual = forge_rendered_at(&mut host, 120, 34);
+    let text = text_of(&actual);
+    assert!(
+        text.contains("app.rs diff"),
+        "the tab strip names the diff: {text}"
+    );
+    assert!(text.contains("Unified"), "the mode button is drawn: {text}");
+    assert!(
+        text.contains("@@"),
+        "the native Diff draws the hunks: {text}"
+    );
+    assert!(
+        host.take_errors().is_empty(),
+        "the Forge view reported errors"
+    );
+
+    let button = host
+        .app()
+        .diff_button_area
+        .expect("the mode button is drawn");
+    let _ = host.app_mut().handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: button.x,
+        row: button.y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(
+        host.app().active_diff().is_some_and(|tab| tab.split),
+        "the button switches the diff to split"
+    );
+    let actual = forge_rendered_at(&mut host, 120, 34);
+    let text = text_of(&actual);
+    assert!(
+        text.contains("Split"),
+        "the button names the split view: {text}"
+    );
+    assert!(
+        host.take_errors().is_empty(),
+        "the Forge view reported errors"
+    );
 }
 
 #[test]

@@ -194,7 +194,7 @@ convenience, not an authority. CI is what protects `main`, so if a hook ever dis
 with CI, the hook is wrong. Do not use `git commit --no-verify` to avoid a failure. The
 same command will fail in CI, and later.
 
-The toolchain is pinned in `rust-toolchain.toml`. The MSRV floor is 1.95, and our
+We pin the toolchain in `rust-toolchain.toml`. The MSRV floor is 1.99, and our
 dependencies choose it, not taste. If an upgrade raises it, that is a reviewed decision
 (README §5.9), so say so in the PR.
 

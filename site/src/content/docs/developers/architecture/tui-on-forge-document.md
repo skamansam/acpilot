@@ -37,7 +37,7 @@ sources:
     title: "measurements/tui-shell.md: the TUI shell and its frame budget"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-18T00:00:00Z"
+  at: "2026-12-23T00:00:00Z"
 ---
 
 ADR 0018 puts the TUI shell on Forge's ratatui base.[^adr0018] The host is
@@ -56,8 +56,9 @@ of native `Text` runs from `$menubar.spans`, so the document defines it without
 an `acpilot` element. The body is two `HStack` rows of pane elements. The left
 and right columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
 `acpilot.ProjectMap` and `acpilot.Agents`. The centre names the native tab strip,
-`acpilot.Editor` and `acpilot.Terminal`. The document reads the column widths
-from the `$layout` state bindings. gpui-forge 1.1.9 resolves a binding in a
+then `acpilot.Editor` or the active diff (`acpilot.DiffToolbar` with the native
+`Diff`), and `acpilot.Terminal`. The document reads the column widths
+from the `$layout` state bindings. gpui-forge 1.8.0 resolves a binding in a
 style number, so the widths stay in the document.
 
 The status line, the stats bar and the tab strip are native `HStack` rows of
@@ -101,20 +102,29 @@ can share it without borrowing the app across a draw.
 
 ## Widgets the Forge base does not have
 
-The pinned ratatui base has no rich paragraph. `Text` takes one string in one
-style. A multi-span line must be an `HStack` of `Text` runs, and that works only
-on one row. The remaining panes and overlays need these widgets:
+The document first ran on gpui-forge 1.1.9. That release had no rich paragraph,
+no square border, no styled list row, no diff view and no cursor binding. The
+pin is now gpui-forge 1.8.0 at `1bd4559`. That release adds:
 
-- a paragraph with styled spans, wrapping with `trim: false` and a scroll offset
-- a block with square borders and a styled title (Forge `Block` always uses
-  rounded borders)
-- a list with multi-span styled rows, a styled selection row and a scrolled
-  window
-- a terminal grid with per-cell styles, cursor, copy selection and scrollback
-- an editor buffer with a gutter, git and diagnostic markers, syntax runs and
-  selection
-- a diff or hunk view with line backgrounds and a chosen hunk
-- cursor placement for the editor and prompt fields
+- `Text` and `Title` `spans`, `trim` and `offset`
+- `Block`, `Paper` and `Card` `border-type`, `title-style` and `title-spans`
+- `List`, `Select` and `Menu` span rows, `selected-style` and `offset`
+- a `Diff` element with a unified or split view
+- a `cursor` prop on any element
+- `TermGrid` and `Buffer` elements
+- per-crate widget features
+
+The TUI build enables only `base-ratatui` and `ratatui-diff`. AGPL and
+source-available widgets stay out of the graph (gpui-forge#209). The changed
+file tabs use the native `Diff` element. The git panel lists the changed paths.
+A click or `Enter` opens the chosen file in a diff tab. The `acpilot.DiffToolbar`
+element draws a mode button, and `m` toggles split and unified view. The
+tab strip reads `$tab_strip.spans`, and `$diff` holds the active patch, mode
+and scroll offset.
+
+The remaining custom panes are the terminal grid and the editor buffer. Their
+native replacements (`TermGrid` and `Buffer`) exist in Forge 1.8.0, but the
+document has not moved to them yet.
 
 `acpilot.Files`, `acpilot.Outline`, `acpilot.References`, `acpilot.ProjectMap`,
 `acpilot.Agents`, `acpilot.Editor`, `acpilot.Terminal`, `acpilot.About`,
@@ -122,8 +132,8 @@ on one row. The remaining panes and overlays need these widgets:
 `acpilot.TerminalPicker`, `acpilot.KeyHints`, `acpilot.Palette`,
 `acpilot.Snippets`, `acpilot.Grep`, `acpilot.SourceControl`, `acpilot.Held`,
 `acpilot.Permission`, `acpilot.Review`, `acpilot.CommitComposer`, `acpilot.Lab`,
-`acpilot.FirstRun` and `acpilot.Toast` remain in the `acpilot-tui` catalog for
-that reason.
+`acpilot.FirstRun` and `acpilot.Toast` remain in the `acpilot-tui` catalog until
+they move to these elements.
 
 ## Overlays in the pinned runtime
 
@@ -136,12 +146,13 @@ overlays follow.
 
 ## The tree-sitter alignment
 
-The ratatui base pulls `ratatui-code-editor`, which requires `tree-sitter ~0.26`.
-`acpilot-text` used `tree-sitter 0.27`. Both crates link the native `tree-sitter`
-library, so one build cannot hold both versions. The workspace now pins
-`tree-sitter` and `tree-sitter-highlight` at 0.26. The only source change is the
-`QueryMatch` capture access in `acpilot-text`, from the 0.27 method to the 0.26
-field.
+Forge 1.4.0's ratatui base pulled `ratatui-code-editor`, which required
+`tree-sitter ~0.26`. `acpilot-text` used `tree-sitter 0.27`. Both crates link
+the native `tree-sitter` library, so one build could not hold both versions.
+The workspace pins `tree-sitter` and `tree-sitter-highlight` at 0.26. The only
+source change is the `QueryMatch` capture access in `acpilot-text`, from the
+0.27 method to the 0.26 field. Forge 1.8.0's `base-ratatui` feature no longer
+compiles `ratatui-code-editor`. The pin stays at 0.26.
 
 ## What the tests prove
 
@@ -152,7 +163,8 @@ seeded world through `ForgeHost` and through `ui::draw` into `TestBackend`
 buffers. The test asserts the two buffers match cell for cell, styles included.
 It repeats the comparison with an open menu, with the command palette open and
 with the key-hints overlay open. It also compares several window sizes, moved
-panels, resized columns and an empty editor.
+panels, resized columns and an empty editor. One test opens a changed file
+through the native `Diff` and toggles split and unified view.
 
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
 feature. The default TUI build now includes the ratatui base. That base adds no

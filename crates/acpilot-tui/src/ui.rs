@@ -20,7 +20,8 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragr
 
 use crate::app::{
     ActiveTab, App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea,
-    PaneMode, Panel, Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
+    PaneMode, Panel, Side, SourceRow, SourceView, TerminalPane, Toast, Viewports, about_lines,
+    first_visible, menu_title,
 };
 use crate::keymap::Context;
 
@@ -99,9 +100,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     }
     if app.grep.is_some() {
         draw_grep(frame, app, body);
-    }
-    if app.source.is_some() {
-        draw_source_control(frame, app, body);
     }
     if app.held.is_some() {
         draw_held(frame, app, body);
@@ -250,7 +248,7 @@ pub(crate) fn draw_forge_element(
         }
         "SourceControl" => {
             if app.source.is_some() {
-                draw_source_control(frame, app, body);
+                draw_source_control(frame, app, area);
             }
         }
         "DiffToolbar" => {
@@ -409,6 +407,9 @@ pub(crate) fn body_plan(app: &App, area: Rect) -> BodyPlan {
         if wide && app.panels.on(Panel::FileManager, side) {
             width = width.max(files_width);
         }
+        if app.source.is_some() && app.panels.on(Panel::SourceControl, side) {
+            width = width.max(files_width);
+        }
         if wide && app.show_outline && app.panels.on(Panel::Outline, side) {
             width = width.max(OUTLINE_WIDTH);
         }
@@ -460,6 +461,7 @@ fn active_panels(app: &App, side: Side, wide: bool) -> Vec<Panel> {
         .stack(side)
         .into_iter()
         .filter(|panel| wide || *panel != Panel::FileManager)
+        .filter(|panel| app.source.is_some() || *panel != Panel::SourceControl)
         .filter(|panel| app.show_outline || *panel != Panel::Outline)
         .filter(|panel| app.show_references || *panel != Panel::References)
         .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
@@ -541,6 +543,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         for (slot, panel) in panel_slots(column, panels) {
             match panel {
                 Panel::FileManager => files_area = Some(draw_files(frame, app, slot)),
+                Panel::SourceControl => draw_source_control(frame, app, slot),
                 Panel::Outline => {
                     draw_outline(frame, app, slot);
                 }
@@ -2924,6 +2927,7 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
         Focus::Outline
         | Focus::References
         | Focus::ProjectMap
+        | Focus::SourceControl
         | Focus::Transcript
         | Focus::Terminal => None,
     };
@@ -2968,6 +2972,15 @@ fn pane_keys(focus: Focus) -> &'static [(&'static str, &'static str)] {
             ("enter", "read its summary"),
             ("r", "read the map again"),
             ("esc", "back to the buffer"),
+        ],
+        Focus::SourceControl => &[
+            ("j / k", "choose a changed file"),
+            ("enter", "open its diff tab"),
+            ("t", "tree or flat view"),
+            ("s / u", "stage or unstage"),
+            ("d / x", "discard or check out"),
+            ("c", "compose the commit"),
+            ("esc", "close the panel"),
         ],
         Focus::Terminal => &[
             ("ctrl-t", "leave the pane"),
@@ -3133,25 +3146,22 @@ fn permission_hint(request: &PermissionRequest, at: usize, total: usize) -> Stri
     parts.join(" · ")
 }
 
-/// The source-control pane: a modal list of changed paths.
+/// The source-control panel: a docked list of changed paths.
 ///
-/// A click on a path or `Enter` opens the chosen file in an editor tab with the
-/// diff viewer, and closes the panel. Modal because it is about the repository
-/// rather than the buffer. Its writes — moving a path across the index, restoring
-/// the working tree, then committing — are decisions. They should not be one
-/// keystroke away from a pane that edits text. `s`/`u` stage and unstage, `d`/`x`
-/// arm a discard or checkout that `y` accepts, and the composer still accepts
-/// the commit.
+/// Shaped like the file manager: a border, a header row with the view button,
+/// the changed-file rows, and a hint row. The button at the top switches between
+/// the nested tree and the flat list. `t` does the same from the keyboard. A
+/// click on a file or `Enter` opens its diff in a new editor tab and the panel
+/// stays up. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that
+/// `y` accepts, and the composer still accepts the commit.
 fn draw_source_control(frame: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme.clone();
+    let focused = app.focus == Focus::SourceControl;
     let Some(source) = app.source.as_mut() else {
         return;
     };
-    let card = middle(area, 110, 88);
-    if card.width < 50 || card.height < 8 {
-        return;
-    }
-    frame.render_widget(Clear, card);
+    source.files_area = None;
+    source.toggle_area = None;
     let branch = source.status.branch.as_deref().unwrap_or("(detached)");
     let block = Block::default()
         .borders(Borders::ALL)
@@ -3160,14 +3170,47 @@ fn draw_source_control(frame: &mut Frame, app: &mut App, area: Rect) {
             source.status.files.len(),
             source.staged()
         ))
-        .border_style(Style::default().fg(theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
-    let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
-    let files = body;
-    source.files_area = Some(pane_area(files));
-    source.list_first = 0;
+        .border_style(border_style(focused, &theme));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
 
+    let [top, body, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    let label = match source.view {
+        SourceView::Tree => " Tree ",
+        SourceView::Flat => " Flat ",
+    };
+    let button = format!("[{label}]");
+    let width = u16::try_from(button.chars().count()).unwrap_or(u16::MAX);
+    source.toggle_area = Some(PaneArea {
+        x: top.x,
+        y: top.y,
+        width,
+        height: 1,
+    });
+    let header = vec![
+        Span::styled(
+            button,
+            Style::default()
+                .bg(theme.accent())
+                .fg(theme.bg())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            " click or t".to_owned(),
+            Style::default().fg(theme.text_muted()),
+        ),
+    ];
+    frame.render_widget(Paragraph::new(Line::from(header)), top);
+
+    let files = body;
     if let Some(error) = &source.error {
         frame.render_widget(
             Paragraph::new(error.as_str())
@@ -3186,50 +3229,66 @@ fn draw_source_control(frame: &mut Frame, app: &mut App, area: Rect) {
             files,
         );
     } else {
-        let start = first_visible(
-            source.selected,
-            source.status.files.len(),
-            usize::from(files.height),
-        );
+        source.files_area = Some(pane_area(files));
+        let list = source.rows();
+        let height = usize::from(files.height).max(1);
+        let start = first_visible(source.selected_row(), list.len(), height);
         source.list_first = start;
-        let rows: Vec<Line<'static>> = source
-            .status
-            .files
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(usize::from(files.height))
-            .map(|(index, entry)| {
-                let chosen = index == source.selected;
-                let style = if chosen {
-                    Style::default()
-                        .fg(theme.accent_high())
-                        .bg(theme.bg_panel())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(theme.text())
-                };
-                let marks = format!(
-                    "{}{} ",
-                    change_letter(entry.index),
-                    change_letter(entry.worktree)
-                );
-                let mark_style = Style::default()
-                    .fg(change_colour(entry.worktree, &theme))
-                    .bg(if chosen { theme.bg_panel() } else { theme.bg() });
-                Line::from(vec![
-                    Span::styled(marks, mark_style),
-                    Span::styled(entry.path.clone(), style),
-                ])
-            })
-            .collect();
+        let mut rows: Vec<Line<'static>> = Vec::new();
+        for row in list.iter().skip(start).take(height) {
+            match row {
+                SourceRow::Dir { depth, label } => {
+                    let indent = "  ".repeat(usize::from(*depth));
+                    rows.push(Line::from(Span::styled(
+                        format!("  {indent}▾ {label}"),
+                        Style::default().fg(theme.text_muted()),
+                    )));
+                }
+                SourceRow::File {
+                    index,
+                    depth,
+                    label,
+                } => {
+                    let chosen = *index == source.selected;
+                    let style = if chosen {
+                        Style::default()
+                            .fg(theme.accent_high())
+                            .bg(theme.bg_panel())
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(theme.text())
+                    };
+                    let entry = source.status.files.get(*index);
+                    let marks = entry.map_or_else(
+                        || "·· ".to_owned(),
+                        |entry| {
+                            format!(
+                                "{}{} ",
+                                change_letter(entry.index),
+                                change_letter(entry.worktree)
+                            )
+                        },
+                    );
+                    let mark_style = Style::default()
+                        .fg(entry.map_or(theme.text_muted(), |entry| {
+                            change_colour(entry.worktree, &theme)
+                        }))
+                        .bg(if chosen { theme.bg_panel() } else { theme.bg() });
+                    let marker = if chosen { "▸" } else { " " };
+                    let indent = "  ".repeat(usize::from(*depth));
+                    rows.push(Line::from(vec![
+                        Span::styled(format!("{marker}{indent}"), style),
+                        Span::styled(marks, mark_style),
+                        Span::styled(label.clone(), style),
+                    ]));
+                }
+            }
+        }
         frame.render_widget(Paragraph::new(rows), files);
     }
 
     let footer_text = source.pending.as_ref().map_or_else(
-        || {
-            " j/k file · enter open diff · h/l hunk · S stage hunk · s/u index · d discard · x checkout · c compose · g draft · esc ".to_owned()
-        },
+        || " enter diff · t view ".to_owned(),
         |pending| {
             format!(
                 " {} {}? y confirms · n cancels ",
@@ -5421,34 +5480,63 @@ mod tests {
 
     #[test]
     fn the_source_pane_lists_changed_files_and_opens_a_diff_tab() {
-        let mut app = app_with_session();
-        let demo = acpilot_demo::demo();
-        app.source = Some(crate::app::SourceControl::fixture(&demo.diff));
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
 
         let text = render(&mut app);
         assert!(text.contains("Source control"), "{text}");
-        assert!(text.contains("crates/acpilot-tui/src/app.rs"), "{text}");
+        assert!(text.contains("M· app.rs"), "{text}");
+        assert!(
+            !text.contains("M· crates/acpilot-tui/src/app.rs"),
+            "the panel shows file names, not full paths: {text}"
+        );
+        assert!(
+            text.contains("▾ crates"),
+            "the tree nests a directory: {text}"
+        );
+        let rows = app.source.as_ref().expect("the panel is open").rows();
+        assert!(
+            matches!(rows.first(), Some(SourceRow::Dir { label, .. }) if label == "crates"),
+            "the tree starts with its first directory"
+        );
+        assert!(
+            matches!(rows.last(), Some(SourceRow::File { label, .. }) if label == "app.rs"),
+            "the tree ends with the changed file's name"
+        );
+        assert!(
+            text.contains("[ Tree ]"),
+            "the view button is drawn: {text}"
+        );
         assert!(
             !text.contains("diff --git"),
             "the git panel lists files only: {text}"
         );
-        assert!(text.contains("enter open diff"), "{text}");
-        assert!(text.contains("d discard"), "{text}");
-        assert!(text.contains("x checkout"), "{text}");
-        assert!(text.contains("S stage hunk"), "{text}");
+        assert!(text.contains("enter diff"), "{text}");
+        assert!(text.contains("t view"), "{text}");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
+        let text = render(&mut app);
+        assert!(text.contains("[ Flat ]"), "t switches the button: {text}");
+        assert!(text.contains("app.rs"), "{text}");
+        let rows = app.source.as_ref().expect("the panel is open").rows();
+        assert_eq!(rows.len(), 1, "flat view draws one row per changed file");
         assert!(
-            text.contains("c compose"),
-            "the footer names the composer: {text}"
+            matches!(rows.first(), Some(SourceRow::File { depth: 0, label, .. }) if label == "app.rs"),
+            "flat view shows only the file name"
         );
 
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(app.source.is_none(), "the panel closes on the chosen file");
+        assert!(
+            app.source.is_some(),
+            "the panel stays open on the chosen file"
+        );
         assert!(app.active_diff().is_some(), "the diff opens as a tab");
 
         let text = render(&mut app);
         assert!(text.contains("diff --git"), "{text}");
         assert!(text.contains("Unified"), "the mode button is drawn: {text}");
 
+        app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
         app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
         let text = render(&mut app);
         assert!(
@@ -5460,8 +5548,25 @@ mod tests {
     #[test]
     fn a_click_on_a_changed_file_opens_a_diff_tab_and_the_button_switches_the_view() {
         let mut app = App::demo(&acpilot_demo::demo());
-        let demo = acpilot_demo::demo();
-        app.source = Some(crate::app::SourceControl::fixture(&demo.diff));
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
+        let _ = render(&mut app);
+        let toggle = app
+            .source
+            .as_ref()
+            .and_then(|source| source.toggle_area)
+            .expect("the view button is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: toggle.x,
+            row: toggle.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(
+            app.source.as_ref().map(|source| source.view),
+            Some(SourceView::Flat),
+            "the button switches to the flat view"
+        );
+
         let _ = render(&mut app);
         let area = app
             .source
@@ -5474,7 +5579,10 @@ mod tests {
             row: area.y,
             modifiers: KeyModifiers::NONE,
         });
-        assert!(app.source.is_none(), "the panel closes on the chosen file");
+        assert!(
+            app.source.is_some(),
+            "the panel stays open on the chosen file"
+        );
         assert!(
             app.active_diff().is_some_and(|tab| !tab.split),
             "the diff opens unified"

@@ -39,6 +39,8 @@ const PROBLEMS_QUIET: std::time::Duration = std::time::Duration::from_millis(480
 pub enum Focus {
     /// The workspace tree.
     Files,
+    /// The changed-file panel.
+    SourceControl,
     /// The editor pane.
     Editor,
     /// The session list.
@@ -67,6 +69,7 @@ impl Focus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Files => "file manager",
+            Self::SourceControl => "source control",
             Self::Editor => "editor",
             Self::Sessions => "assistant",
             Self::Transcript => "transcript",
@@ -89,6 +92,8 @@ impl Focus {
 pub enum Panel {
     /// The workspace tree, which is also the file finder.
     FileManager,
+    /// The changed files of the repository, opened with `F6`.
+    SourceControl,
     /// The open buffer's definitions, in the order they appear in the file.
     Outline,
     /// Where the name under the caret is used, across the workspace.
@@ -105,6 +110,7 @@ impl Panel {
     pub fn label(self) -> &'static str {
         match self {
             Self::FileManager => "File manager",
+            Self::SourceControl => "Source control",
             Self::Outline => "Outline",
             Self::References => "References",
             Self::ProjectMap => "Project map",
@@ -143,6 +149,8 @@ impl Side {
 pub struct Panels {
     /// Where the file manager is.
     pub files: Side,
+    /// Where the source-control panel is.
+    pub source: Side,
     /// Where the outline is, while it is shown.
     pub outline: Side,
     /// Where the references list is, while it is shown.
@@ -157,6 +165,7 @@ impl Default for Panels {
     fn default() -> Self {
         Self {
             files: Side::Left,
+            source: Side::Left,
             // Beside the tree it describes, and already closed on a first start:
             // `show_outline` is what puts it on screen.
             outline: Side::Left,
@@ -173,6 +182,7 @@ impl Panels {
     pub fn side(&self, panel: Panel) -> Side {
         match panel {
             Panel::FileManager => self.files,
+            Panel::SourceControl => self.source,
             Panel::Outline => self.outline,
             Panel::References => self.references,
             Panel::ProjectMap => self.map,
@@ -190,6 +200,7 @@ impl Panels {
     pub fn move_to(&mut self, panel: Panel, side: Side) {
         match panel {
             Panel::FileManager => self.files = side,
+            Panel::SourceControl => self.source = side,
             Panel::Outline => self.outline = side,
             Panel::References => self.references = side,
             Panel::ProjectMap => self.map = side,
@@ -203,6 +214,7 @@ impl Panels {
     pub fn stack(&self, side: Side) -> Vec<Panel> {
         [
             Panel::FileManager,
+            Panel::SourceControl,
             Panel::Outline,
             Panel::References,
             Panel::ProjectMap,
@@ -421,6 +433,16 @@ pub const MENUS: &[MenuDef] = &[
                 label: "File manager on the right",
                 keys: "",
                 action: MenuAction::MovePanel(Panel::FileManager, Side::Right),
+            },
+            MenuRow {
+                label: "Source control on the left",
+                keys: "",
+                action: MenuAction::MovePanel(Panel::SourceControl, Side::Left),
+            },
+            MenuRow {
+                label: "Source control on the right",
+                keys: "",
+                action: MenuAction::MovePanel(Panel::SourceControl, Side::Right),
             },
             MenuRow {
                 label: "Assistant on the left",
@@ -2310,14 +2332,44 @@ pub struct SourceLine {
     pub selected_hunk: bool,
 }
 
-/// The source-control pane: what changed, and the diff of the selected path.
+/// How the source-control panel draws its changed paths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SourceView {
+    /// One row per changed file, named by its file name only.
+    Flat,
+    /// Changed files nested under their directories.
+    #[default]
+    Tree,
+}
+
+/// One row of the changed-file panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceRow {
+    /// A directory that contains a changed file.
+    Dir {
+        /// How many levels deep the row is drawn.
+        depth: u16,
+        /// The directory's own name.
+        label: String,
+    },
+    /// A changed file.
+    File {
+        /// Index into [`SourceControl::status`]'s files.
+        index: usize,
+        /// How many levels deep the row is drawn.
+        depth: u16,
+        /// The file's own name, without its path.
+        label: String,
+    },
+}
+
+/// The source-control panel: what changed in the repository.
 ///
-/// Modal rather than a panel because it is about the repository rather than the
-/// open buffer, and the writes it can lead to are decisions. It reads status and
-/// both diff halves, and `s`/`u` move a path across the index while `h`/`l` choose
-/// an unstaged hunk and `S` stages it through the daemon. `loading` is what
-/// separates "the index is empty" from "the daemon has not answered yet". That
-/// is the difference between a clean tree and a pane that has not looked.
+/// A docked panel like the file manager. It reads status and both diff halves,
+/// and `s`/`u` move a path across the index while `h`/`l` choose an unstaged
+/// hunk and `S` stages it through the daemon. `loading` is what separates "the
+/// index is empty" from "the daemon has not answered yet". That is the
+/// difference between a clean tree and a pane that has not looked.
 #[derive(Debug)]
 pub struct SourceControl {
     /// Branch state and every changed path.
@@ -2332,6 +2384,8 @@ pub struct SourceControl {
     pub hunk: usize,
     /// The first diff line on screen.
     pub scroll: usize,
+    /// Which way the changed files are drawn.
+    pub view: SourceView,
     /// Whether the daemon's answer has arrived.
     pub loading: bool,
     /// Why there is no answer, when the request failed.
@@ -2340,6 +2394,8 @@ pub struct SourceControl {
     pub pending: Option<PendingRestore>,
     /// Where the changed-file list was drawn, for the mouse.
     pub files_area: Option<PaneArea>,
+    /// Where the view button was drawn, for the mouse.
+    pub toggle_area: Option<PaneArea>,
     /// The first changed-file row on screen.
     pub list_first: usize,
 }
@@ -2397,10 +2453,12 @@ impl SourceControl {
             selected: 0,
             hunk: 0,
             scroll: 0,
+            view: SourceView::Tree,
             loading: true,
             error: None,
             pending: None,
             files_area: None,
+            toggle_area: None,
             list_first: 0,
         }
     }
@@ -2440,10 +2498,12 @@ impl SourceControl {
             selected: 0,
             hunk: 0,
             scroll: 0,
+            view: SourceView::Tree,
             loading: false,
             error: None,
             pending: None,
             files_area: None,
+            toggle_area: None,
             list_first: 0,
         }
     }
@@ -2553,6 +2613,46 @@ impl SourceControl {
             .files
             .get(self.selected)
             .map(|entry| entry.path.as_str())
+    }
+
+    /// The rows the panel draws, in draw order.
+    #[must_use]
+    pub fn rows(&self) -> Vec<SourceRow> {
+        match self.view {
+            SourceView::Flat => self
+                .status
+                .files
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| SourceRow::File {
+                    index,
+                    depth: 0,
+                    label: file_name(&entry.path).to_owned(),
+                })
+                .collect(),
+            SourceView::Tree => tree_rows(&self.status.files),
+        }
+    }
+
+    /// The changed-file indices in the order the rows show them.
+    #[must_use]
+    pub fn file_order(&self) -> Vec<usize> {
+        self.rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                SourceRow::File { index, .. } => Some(index),
+                SourceRow::Dir { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The row position of the selected file.
+    #[must_use]
+    pub fn selected_row(&self) -> usize {
+        self.rows()
+            .iter()
+            .position(|row| matches!(row, SourceRow::File { index, .. } if *index == self.selected))
+            .unwrap_or(0)
     }
 
     /// The selected file's unstaged section, header included.
@@ -2683,6 +2783,50 @@ impl SourceControl {
         }
         lines
     }
+}
+
+/// The last component of a repository-relative path.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The nested tree of changed paths, directories included.
+///
+/// The tree walks the paths in sorted order. Each directory appears once. A
+/// directory row is not selectable: only changed files are targets.
+fn tree_rows(files: &[acpilot_proto::git::GitStatusEntry]) -> Vec<SourceRow> {
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by(|&a, &b| files[a].path.cmp(&files[b].path));
+    let mut rows = Vec::new();
+    let mut open: Vec<String> = Vec::new();
+    for index in order {
+        let path = &files[index].path;
+        let parts: Vec<&str> = path.split('/').collect();
+        let dir_count = parts.len().saturating_sub(1);
+        let mut common = 0;
+        while common < open.len() && common < dir_count {
+            let prefix = parts[..=common].join("/");
+            if open[common] != prefix {
+                break;
+            }
+            common += 1;
+        }
+        open.truncate(common);
+        for depth in common..dir_count {
+            let prefix = parts[..=depth].join("/");
+            rows.push(SourceRow::Dir {
+                depth: u16::try_from(depth).unwrap_or(u16::MAX),
+                label: parts[depth].to_owned(),
+            });
+            open.push(prefix);
+        }
+        rows.push(SourceRow::File {
+            index,
+            depth: u16::try_from(dir_count).unwrap_or(u16::MAX),
+            label: parts.last().copied().unwrap_or(path.as_str()).to_owned(),
+        });
+    }
+    rows
 }
 
 /// Whether the index has something to commit for this kind.
@@ -4862,9 +5006,6 @@ impl App {
         if self.action(Context::App, key) == Some(Action::SourceControl) {
             return self.toggle_source();
         }
-        if self.source.is_some() {
-            return self.source_key(key);
-        }
 
         // Ctrl-T is the way in and out of the terminal pane. It outranks the
         // permission card: a shell that could not be left because an agent was
@@ -5118,7 +5259,10 @@ impl App {
             // is skipped too when there is nothing in it or a terminal covers it,
             // rather than being a step that goes nowhere.
             let next = match self.focus {
+                Focus::Files if self.source.is_some() => Focus::SourceControl,
+                Focus::SourceControl if self.show_outline => Focus::Outline,
                 Focus::Files if self.show_outline => Focus::Outline,
+                Focus::SourceControl => Focus::Editor,
                 Focus::Outline if self.show_references => Focus::References,
                 Focus::References if self.show_map => Focus::ProjectMap,
                 Focus::Files => Focus::Editor,
@@ -5145,6 +5289,7 @@ impl App {
 
         match self.focus {
             Focus::Files => self.files_key(key),
+            Focus::SourceControl => self.source_key(key),
             Focus::Outline => self.outline_key(key),
             Focus::References => self.references_key(key),
             Focus::ProjectMap => self.map_key(key),
@@ -6581,6 +6726,9 @@ impl App {
         if self.scroll_files(column, row, up) {
             return;
         }
+        if self.scroll_source(column, row, up) {
+            return;
+        }
         if self.scroll_diff_under_pointer(column, row, up) {
             return;
         }
@@ -6588,6 +6736,25 @@ impl App {
             return;
         }
         self.scroll_terminal(column, row, up);
+    }
+
+    /// Walk the source-control selection with the wheel.
+    ///
+    /// The panel is a list of rows, so its wheel moves the chosen file the way
+    /// the file manager's wheel moves the chosen row.
+    fn scroll_source(&mut self, column: u16, row: u16, up: i32) -> bool {
+        let Some(source) = &self.source else {
+            return false;
+        };
+        let Some(area) = source.files_area else {
+            return false;
+        };
+        if !area.holds(column, row) {
+            return false;
+        }
+        let step = isize::try_from(up.unsigned_abs()).unwrap_or(1).max(1);
+        self.step_source(if up > 0 { -step } else { step });
+        true
     }
 
     /// Walk the file manager's selection with the wheel.
@@ -7032,7 +7199,7 @@ impl App {
             wider
         };
         match self.focus {
-            Focus::Files | Focus::Editor => {
+            Focus::Files | Focus::SourceControl | Focus::Editor => {
                 self.files_width = if grow {
                     (self.files_width + STEP).min(MAX_FILES)
                 } else {
@@ -7179,8 +7346,7 @@ impl App {
                 if let Some(request) = self.click_menu(event.column, event.row) {
                     return request;
                 }
-                if self.source.is_some() {
-                    self.click_source(event.column, event.row);
+                if self.click_source(event.column, event.row) {
                     return None;
                 }
                 if let Some(area) = self.diff_button_area
@@ -7900,6 +8066,9 @@ impl App {
     fn toggle_source(&mut self) -> Option<Request> {
         if self.source.take().is_some() {
             self.commit = None;
+            if self.focus == Focus::SourceControl {
+                self.set_focus(Focus::Editor);
+            }
             self.notice("source control closed");
             return None;
         }
@@ -7912,12 +8081,30 @@ impl App {
             SourceControl::empty()
         };
         self.source = Some(source);
+        self.set_focus(Focus::SourceControl);
         if self.demo {
             self.status = "design pass · source control · the fixture's change".to_owned();
             return None;
         }
         self.status = "source control · reading the index…".to_owned();
         Some(Request::Git)
+    }
+
+    /// Switch the changed-file panel between the tree and flat views.
+    fn toggle_source_view(&mut self) {
+        let Some(source) = &mut self.source else {
+            return;
+        };
+        source.view = match source.view {
+            SourceView::Flat => SourceView::Tree,
+            SourceView::Tree => SourceView::Flat,
+        };
+        let view = match source.view {
+            SourceView::Flat => "flat",
+            SourceView::Tree => "tree",
+        };
+        source.list_first = 0;
+        self.status = format!("source control · {view} view");
     }
 
     /// The active changed-file diff, when its tab is showing.
@@ -7930,7 +8117,7 @@ impl App {
         }
     }
 
-    /// Open the selected changed path as a diff tab and close the git panel.
+    /// Open the selected changed path as a diff tab. The panel stays open.
     fn open_selected_diff(&mut self) {
         let Some(source) = &self.source else {
             return;
@@ -7940,8 +8127,6 @@ impl App {
             return;
         };
         let patch = source.patch_for(&path);
-        self.source = None;
-        self.commit = None;
         if let Some(index) = self.diff_tabs.iter().position(|tab| tab.path == path) {
             self.diff_tabs[index].patch = patch;
             self.active_tab = ActiveTab::Diff(index);
@@ -7954,7 +8139,6 @@ impl App {
             });
             self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
         }
-        self.set_focus(Focus::Editor);
         self.status = format!("diff · {path} · m toggles split");
     }
 
@@ -8083,25 +8267,39 @@ impl App {
         None
     }
 
-    /// Select and open the changed-file row a click landed on.
-    fn click_source(&mut self, column: u16, row: u16) {
+    /// Handle a click in the source-control panel: the view button or a file row.
+    ///
+    /// A click on a directory row takes the keyboard and opens nothing. A click
+    /// on a changed file selects it and opens its diff tab.
+    fn click_source(&mut self, column: u16, row: u16) -> bool {
         let Some(source) = &self.source else {
-            return;
+            return false;
         };
+        if let Some(area) = source.toggle_area
+            && area.holds(column, row)
+        {
+            self.toggle_source_view();
+            return true;
+        }
         let Some(area) = source.files_area else {
-            return;
+            return false;
         };
         if !area.holds(column, row) {
-            return;
+            return false;
         }
         let index = source.list_first + usize::from(row - area.y);
-        if index >= source.status.files.len() {
-            return;
+        let file = match source.rows().get(index) {
+            Some(SourceRow::File { index, .. }) => Some(*index),
+            _ => None,
+        };
+        self.set_focus(Focus::SourceControl);
+        if let Some(file) = file {
+            if let Some(source) = &mut self.source {
+                source.selected = file;
+            }
+            self.open_selected_diff();
         }
-        if let Some(source) = &mut self.source {
-            source.selected = index;
-        }
-        self.open_selected_diff();
+        true
     }
 
     /// Switch to the centre tab that the user clicked in the strip.
@@ -8167,10 +8365,15 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.source = None;
                 self.commit = None;
+                self.set_focus(Focus::Editor);
                 self.notice("source control closed");
                 None
             }
             KeyCode::Char('r') => Some(Request::Git),
+            KeyCode::Char('t') => {
+                self.toggle_source_view();
+                None
+            }
             KeyCode::Enter | KeyCode::Char('o') => {
                 self.open_selected_diff();
                 None
@@ -8340,17 +8543,28 @@ impl App {
     }
 
     fn step_source(&mut self, delta: isize) {
-        let Some(source) = &mut self.source else {
+        let Some(source) = &self.source else {
             return;
         };
-        let last = source.status.files.len().saturating_sub(1);
-        source.selected = if delta < 0 {
-            source.selected.saturating_sub(delta.unsigned_abs())
+        let order = source.file_order();
+        if order.is_empty() {
+            return;
+        }
+        let at = order
+            .iter()
+            .position(|&index| index == source.selected)
+            .unwrap_or(0);
+        let next = if delta < 0 {
+            at.saturating_sub(delta.unsigned_abs())
         } else {
-            (source.selected + delta as usize).min(last)
+            (at + delta as usize).min(order.len() - 1)
         };
-        source.scroll = 0;
-        source.hunk = 0;
+        let selected = order[next];
+        if let Some(source) = &mut self.source {
+            source.selected = selected;
+            source.scroll = 0;
+            source.hunk = 0;
+        }
     }
 
     /// Open the composer, and optionally ask the session for a first draft.
@@ -11149,6 +11363,7 @@ mod tests {
             app.panels.stack(Side::Left),
             vec![
                 Panel::FileManager,
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap
@@ -11166,6 +11381,7 @@ mod tests {
             app.panels.stack(Side::Left),
             vec![
                 Panel::FileManager,
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap,
@@ -11185,6 +11401,7 @@ mod tests {
         assert_eq!(
             app.panels.stack(Side::Left),
             vec![
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap,

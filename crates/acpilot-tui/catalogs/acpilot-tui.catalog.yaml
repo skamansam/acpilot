@@ -86,7 +86,7 @@ elements:
     children: none
 
   SourceControl:
-    summary: "The source-control pane: changed paths, diff and the staged index."
+    summary: "The source-control panel: changed files in a flat list or nested tree."
     children: none
 
   Held:

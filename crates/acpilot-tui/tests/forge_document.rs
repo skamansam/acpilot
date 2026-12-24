@@ -17,7 +17,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 /// The names the document's root overlays, in draw order.
-const OVERLAYS: [&str; 18] = [
+const OVERLAYS: [&str; 17] = [
     "About",
     "AgentPin",
     "AgentPicker",
@@ -28,7 +28,6 @@ const OVERLAYS: [&str; 18] = [
     "Palette",
     "Snippets",
     "Grep",
-    "SourceControl",
     "Held",
     "Permission",
     "Review",
@@ -188,6 +187,7 @@ fn the_document_places_the_pane_and_tab_elements() {
     let names = element_names(&document.root);
     for name in [
         "Files",
+        "SourceControl",
         "Outline",
         "References",
         "ProjectMap",
@@ -323,6 +323,13 @@ fn the_forge_shell_matches_at_other_sizes_and_panel_arrangements() {
     });
     assert_parity_with(120, 34, |app| {
         app.editor = None;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.handle_key(key(KeyCode::F(6)));
+    });
+    assert_parity_with(120, 34, |app| {
+        app.handle_key(key(KeyCode::F(6)));
+        app.handle_key(key(KeyCode::Char('t')));
     });
 }
 

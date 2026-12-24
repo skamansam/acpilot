@@ -64,6 +64,10 @@ root:
                   if: $layout.left_files
                   style:
                     grow: 1
+                - acpilot.SourceControl:
+                  if: $layout.left_source
+                  style:
+                    grow: 1
                 - acpilot.Outline:
                   if: $layout.left_outline
                   style:
@@ -138,6 +142,10 @@ root:
                   children:
                     - acpilot.Files:
                       if: $layout.right_files
+                      style:
+                        grow: 1
+                    - acpilot.SourceControl:
+                      if: $layout.right_source
                       style:
                         grow: 1
                     - acpilot.Outline:
@@ -271,8 +279,6 @@ root:
       if: $overlay.snippets
     - acpilot.Grep:
       if: $overlay.grep
-    - acpilot.SourceControl:
-      if: $overlay.source_control
     - acpilot.Held:
       if: $overlay.held
     - acpilot.Permission:

@@ -13,6 +13,10 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-23
 
+- **Changed** the TUI source-control view into a docked panel like the file
+  manager. It lists changed files by file name, with a nested tree view and a
+  flat view. A button at the top or `t` switches the views. A click or `Enter`
+  opens the diff in a new editor tab and leaves the panel open.
 - **Changed** the Forge pin to gpui-forge 1.8.0 at `1bd4559`. The TUI build
   enables only the `base-ratatui` and `ratatui-diff` features. AGPL and
   source-available widgets stay out of the graph.

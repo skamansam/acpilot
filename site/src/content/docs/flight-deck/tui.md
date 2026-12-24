@@ -94,13 +94,14 @@ not once one does.
 
 The editor is the middle of the window, and the columns either side hold panels.
 `Alt-P` opens the Panels menu, which says which panel is on which side. A row is a
-place (`File manager on the right`). Two panels on one side share the column, and
-the arrangement is remembered with the divider widths. Five panels are built
+place (`File manager on the right`). Two panels on one side share the column.
+The client remembers the arrangement with the divider widths. Six panels exist
 today.
 
 | Panel | What it answers | State |
 | --- | --- | --- |
 | **File manager** | where the files are, what git says changed about them, and a find over paths and contents | built |
+| **Source control** | which files changed. `F6` opens the panel. A button at the top switches tree and flat view, and `Enter` or a click opens the diff in a new editor tab | built |
 | **Outline** | what the open buffer defines, from the grammar it is highlighted with. `Enter` on a row puts the caret on the definition's line | built |
 | **Assistant** | the sessions, the open transcript and the composer, the agent's half of the window, shown once an agent is chosen | built |
 | **Project map** | what the workspace is *for*: what each area is for, which path it owns, and what it depends on. The area the open file is in is opened under the list | built |

@@ -54,8 +54,9 @@ layers draw over earlier ones. The first layer is a `VStack` with the menu bar,
 the body columns, the status line and the stats bar. The menu bar is an `HStack`
 of native `Text` runs from `$menubar.spans`, so the document defines it without
 an `acpilot` element. The body is two `HStack` rows of pane elements. The left
-and right columns name `acpilot.Files`, `acpilot.Outline`, `acpilot.References`,
-`acpilot.ProjectMap` and `acpilot.Agents`. The centre names the native tab strip,
+and right columns name `acpilot.Files`, `acpilot.SourceControl`,
+`acpilot.Outline`, `acpilot.References`, `acpilot.ProjectMap` and
+`acpilot.Agents`. The centre names the native tab strip,
 then `acpilot.Editor` or the active diff (`acpilot.DiffToolbar` with the native
 `Diff`), and `acpilot.Terminal`. The document reads the column widths
 from the `$layout` state bindings. gpui-forge 1.8.0 resolves a binding in a
@@ -72,8 +73,8 @@ and `$menu.y` with `$menu.width` and `$menu.height`. The rows read `$menu.rows`,
 so the menu bar and the open menu are both native ratatui-base widgets.
 
 The remaining overlays follow in draw order, each behind an `if:` condition. The
-order is the panel cards and the pickers. Then come the palette, the source and
-review cards, the permission card and the review. The composer, the lab, the
+order is the panel cards and the pickers. Then come the palette, the review
+cards, the permission card and the review. The composer, the lab, the
 first-run note and the toast follow.
 
 The catalog declares each `acpilot.*` element the document names.[^catalog] The
@@ -116,9 +117,12 @@ pin is now gpui-forge 1.8.0 at `1bd4559`. That release adds:
 
 The TUI build enables only `base-ratatui` and `ratatui-diff`. AGPL and
 source-available widgets stay out of the graph (gpui-forge#209). The changed
-file tabs use the native `Diff` element. The git panel lists the changed paths.
-A click or `Enter` opens the chosen file in a diff tab. The `acpilot.DiffToolbar`
-element draws a mode button, and `m` toggles split and unified view. The
+file tabs use the native `Diff` element. The source control panel is a column
+panel like the file manager. It lists the changed files by file name in a flat
+list or a nested tree. A button at the top or `t` switches the two views. A
+click or `Enter` opens the chosen file in a diff tab and leaves the panel open.
+The `acpilot.DiffToolbar` element draws a mode button, and `m` toggles split and
+unified view. The
 tab strip reads `$tab_strip.spans`, and `$diff` holds the active patch, mode
 and scroll offset.
 

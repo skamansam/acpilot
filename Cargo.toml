@@ -289,6 +289,14 @@ unsafe_code = "forbid"
 dbg_macro = "warn"
 todo = "warn"
 
+# Development and test builds keep line tables only. Backtraces still name files
+# and lines, and debug artifacts stay small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

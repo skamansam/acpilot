@@ -17,12 +17,13 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 /// The names the document's root overlays, in draw order.
-const OVERLAYS: [&str; 17] = [
+const OVERLAYS: [&str; 18] = [
     "About",
     "AgentPin",
     "AgentPicker",
     "SkillPicker",
     "LspPin",
+    "LspPicker",
     "TerminalPicker",
     "KeyHints",
     "Palette",
@@ -36,6 +37,12 @@ const OVERLAYS: [&str; 17] = [
     "FirstRun",
     "Toast",
 ];
+
+/// The overlays drawn with native ratatui-base layers instead of an alias.
+///
+/// Each needs two root layers: one clears the card rect and the next draws the
+/// `Block` and its `Text` rows.
+const NATIVE_OVERLAYS: [&str; 2] = ["LspPin", "LspPicker"];
 
 fn demo_app() -> App {
     App::demo(&acpilot_demo::demo())
@@ -106,7 +113,11 @@ fn the_document_names_the_shell_layers_and_the_overlay_order() {
         "the root is a control block, so each layer gets the full frame"
     );
     let placed = children(&document.root);
-    assert_eq!(placed.len(), 3 + OVERLAYS.len());
+    assert_eq!(
+        placed.len(),
+        3 + OVERLAYS.len() + NATIVE_OVERLAYS.len(),
+        "each native card adds one extra clear layer"
+    );
     assert_eq!(placed[0].element.name, "VStack");
     assert_eq!(placed[1].element.name, "HStack");
     assert_eq!(placed[2].element.name, "HStack");
@@ -120,7 +131,23 @@ fn the_document_names_the_shell_layers_and_the_overlay_order() {
         placed[1].control.is_some() && placed[2].control.is_some(),
         "the menu layers are conditional on the menu state"
     );
-    for (overlay, name) in placed[3..].iter().zip(OVERLAYS) {
+    let mut layers = placed[3..].iter();
+    for name in OVERLAYS {
+        if NATIVE_OVERLAYS.contains(&name) {
+            for _ in 0..2 {
+                let layer = layers.next().expect("a clear layer and a card layer");
+                assert!(
+                    layer.element.namespace.is_none(),
+                    "{name} is drawn with native Forge elements"
+                );
+                assert!(
+                    layer.control.is_some(),
+                    "{name} must be conditional on its overlay state"
+                );
+            }
+            continue;
+        }
+        let overlay = layers.next().expect("one layer per custom overlay");
         assert_eq!(overlay.element.namespace.as_deref(), Some(forge::ALIAS));
         assert_eq!(overlay.element.name, name);
         assert!(
@@ -128,6 +155,7 @@ fn the_document_names_the_shell_layers_and_the_overlay_order() {
             "{name} must be conditional on its overlay state"
         );
     }
+    assert!(layers.next().is_none(), "no layer is unaccounted for");
 }
 
 /// Apply one key to the hand-drawn app and to the Forge app.
@@ -197,7 +225,15 @@ fn the_document_places_the_pane_and_tab_elements() {
     ] {
         assert!(names.contains(&name), "the document places `{name}`");
     }
-    for name in ["Menubar", "MenuList", "TabStrip", "Status", "Stats"] {
+    for name in [
+        "Menubar",
+        "MenuList",
+        "TabStrip",
+        "Status",
+        "Stats",
+        "LspPin",
+        "LspPicker",
+    ] {
         assert!(
             !names.contains(&name),
             "`{name}` is defined with native ratatui-base elements"
@@ -206,8 +242,10 @@ fn the_document_places_the_pane_and_tab_elements() {
     assert!(
         forge::DOCUMENT.contains("for: $status.spans")
             && forge::DOCUMENT.contains("for: $stats.spans")
-            && forge::DOCUMENT.contains("for: $tab_strip.spans"),
-        "the document renders the status line, stats bar and tab strip from state"
+            && forge::DOCUMENT.contains("for: $tab_strip.spans")
+            && forge::DOCUMENT.contains("for: $lsp_pin.rows")
+            && forge::DOCUMENT.contains("for: $lsp_picker.rows"),
+        "the document renders the status line, stats bar, tab strip and cards from state"
     );
     assert!(
         forge::DOCUMENT.contains("width: $layout.left_width")
@@ -332,6 +370,43 @@ fn the_forge_shell_matches_at_other_sizes_and_panel_arrangements() {
     assert_parity_with(120, 34, |app| {
         app.handle_key(key(KeyCode::F(6)));
         app.handle_key(key(KeyCode::Char('t')));
+    });
+    assert_parity_with(120, 34, |app| {
+        app.lsp_servers = vec![acpilot_proto::lsp::LspServerSummary {
+            id: "rust-analyzer".to_owned(),
+            languages: vec!["rust".to_owned()],
+            command: "rust-analyzer".to_owned(),
+            status: acpilot_proto::lsp::LspServerStatus::Untrusted,
+            installed: true,
+            encoding: None,
+            extension: Some("acpilot.rust-pack".to_owned()),
+            round_trip_ms: None,
+        }];
+        app.lsp_pin = Some("rust".to_owned());
+    });
+    assert_parity_with(120, 34, |app| {
+        app.lsp_picker = Some(acpilot_tui::app::LspPicker {
+            language: "rust".to_owned(),
+            loading: false,
+            error: None,
+            selected: 0,
+            rows: vec![
+                acpilot_tui::app::LspChoice {
+                    id: "rust-analyzer".to_owned(),
+                    name: "rust-analyzer".to_owned(),
+                    languages: vec!["rust".to_owned()],
+                    version: Some("1.0.0".to_owned()),
+                    installed: false,
+                },
+                acpilot_tui::app::LspChoice {
+                    id: "rust-analyzer-nightly".to_owned(),
+                    name: "rust-analyzer nightly".to_owned(),
+                    languages: vec!["rust".to_owned()],
+                    version: None,
+                    installed: true,
+                },
+            ],
+        });
     });
 }
 

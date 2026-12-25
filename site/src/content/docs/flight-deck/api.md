@@ -21,6 +21,8 @@ POST /v1/agents/{id}/trust      # record the current binary as approved
 GET /v1/permissions?status=pending
 POST /v1/permissions/{id}/resolve
 GET /v1/lsp/servers             # one row per language; POST .../{language}/trust pins it
+GET /v1/lsp/catalog             # signed catalog rows for a language; POST /v1/lsp/install downloads one
+POST /v1/lsp/servers/{language}/select   # choose the server that answers a language
 GET /v1/files/references        # scoped references, from a server or the parse tree
 GET /v1/project/map             # the map the agent wrote under .acpilot/
 GET/POST /v1/hosts              # list or add an SSH or WSL host; /test asks it again

@@ -80,6 +80,11 @@ sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
   libwayland-dev libfreetype-dev libfontconfig1-dev pkg-config clang
 ```
 
+On Linux, `scripts/mold-linker.sh` links with `mold` when present and falls back
+to `cc` otherwise. `sudo apt install mold` enables it for local builds. Development
+and test builds keep line tables only, so backtraces name files and lines while
+debug artifacts stay small.
+
 and `libc` held at exactly 0.2.189. The crate manifest names both, and `README.md`
 §5.4 explains why the pin exists. The `xkbcommon-x11` half of that list is not
 avoidable from this workspace. Gpui 0.2.2 asks its `xkbcommon` dependency for `x11`

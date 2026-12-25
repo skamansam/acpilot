@@ -56,6 +56,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     let area = frame.area();
     app.tab_strip_area = None;
     app.diff_button_area = None;
+    app.lsb_area = None;
     // A bar of chrome, the panes, then two footer rows: the status line says where
     // the keyboard is and what happened, and the stats bar says what the turn costs.
     // They are separate because they answer different questions at different rates.
@@ -85,6 +86,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     }
     if app.lsp_pin.is_some() {
         draw_lsp_pin(frame, app, body);
+    }
+    if app.lsp_picker.is_some() {
+        draw_lsp_picker(frame, app, body);
     }
     if app.terminal_picker {
         draw_terminal_picker(frame, app, body);
@@ -151,6 +155,16 @@ fn shell_rows(area: Rect) -> [Rect; 4] {
     .areas(area)
 }
 
+/// The status line's row, for the badge's hit area.
+pub(crate) fn status_area(area: Rect) -> Rect {
+    shell_rows(area)[2]
+}
+
+/// The body's rect, between the menu bar and the status line.
+pub(crate) fn body_area(area: Rect) -> Rect {
+    shell_rows(area)[1]
+}
+
 /// The viewports that do not depend on a pane element: the body edges, the
 /// dividers, the menu row and the terminal's grid size.
 #[cfg(feature = "forge")]
@@ -214,11 +228,6 @@ pub(crate) fn draw_forge_element(
         "SkillPicker" => {
             if app.skill_picker.is_some() {
                 draw_skill_picker(frame, app, body);
-            }
-        }
-        "LspPin" => {
-            if app.lsp_pin.is_some() {
-                draw_lsp_pin(frame, app, body);
             }
         }
         "TerminalPicker" => {
@@ -1136,8 +1145,6 @@ pub(crate) struct TabCell {
     pub tab: ActiveTab,
     /// The tab's label, padding included.
     pub label: String,
-    /// A trailing detail, such as the buffer's language.
-    pub detail: Option<String>,
     /// Whether the tab is a preview.
     pub preview: bool,
 }
@@ -1159,7 +1166,6 @@ pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
                 editor.tab(),
                 if editor.dirty() { " +" } else { "" }
             ),
-            detail: Some(format!(" {} ", editor.language())),
             preview: tab.preview,
         });
     }
@@ -1168,7 +1174,6 @@ pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
         cells.push(TabCell {
             tab: ActiveTab::Diff(index),
             label: format!(" {name} diff "),
-            detail: None,
             preview: tab.preview,
         });
     }
@@ -1227,12 +1232,6 @@ pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
             style = style.add_modifier(Modifier::ITALIC);
         }
         runs.push(ShellSpan::styled(cell.label, style));
-        if let Some(detail) = cell.detail {
-            runs.push(ShellSpan::styled(
-                detail,
-                Style::default().fg(theme.text_muted()),
-            ));
-        }
         let close = if active {
             Style::default().fg(theme.accent_high())
         } else {
@@ -2298,11 +2297,96 @@ pub(crate) fn status_runs(app: &App, width: u16) -> Vec<ShellSpan> {
     if !narrow {
         spans.push(ShellSpan::styled(format!("  {} ", app.daemon), dim));
     }
-    spans
+    let badge = lsb_runs(app);
+    if badge.is_empty() {
+        return spans;
+    }
+    let badge_width = spans_width(&badge);
+    let available = usize::from(width).saturating_sub(badge_width);
+    let mut fitted = clip_runs(spans, available);
+    let used = spans_width(&fitted);
+    if available > used {
+        fitted.push(ShellSpan::styled(
+            " ".repeat(available - used),
+            Style::default(),
+        ));
+    }
+    fitted.extend(badge);
+    fitted
+}
+
+/// The language-server badge: language, server, and whether that server is here.
+///
+/// No tab carries this any more. One badge at the right of the status line names
+/// the open file's language and the server that answers it.
+pub(crate) fn lsb_runs(app: &App) -> Vec<ShellSpan> {
+    let Some(editor) = app.editor.as_ref() else {
+        return Vec::new();
+    };
+    let language = editor.language();
+    let row = app
+        .lsp_servers
+        .iter()
+        .find(|server| server.languages.iter().any(|named| named == language));
+    let (text, colour) = match row {
+        Some(server) if server.installed => (
+            format!(" {language} · {} ", server.id),
+            app.theme.accent_high(),
+        ),
+        Some(server) => (
+            format!(" {language} · {} · not installed ", server.id),
+            app.theme.warning(),
+        ),
+        None => (format!(" {language} · no server "), app.theme.text_muted()),
+    };
+    vec![ShellSpan::styled(
+        text,
+        Style::default().fg(colour).add_modifier(Modifier::BOLD),
+    )]
+}
+
+/// Where the badge sits at the right of the status line.
+pub(crate) fn lsb_area(app: &App, area: Rect) -> Option<PaneArea> {
+    let runs = lsb_runs(app);
+    if runs.is_empty() {
+        return None;
+    }
+    let wanted = u16::try_from(spans_width(&runs)).unwrap_or(u16::MAX);
+    let width = wanted.min(area.width);
+    Some(PaneArea {
+        x: area.x + area.width - width,
+        y: area.y,
+        width,
+        height: 1,
+    })
+}
+
+/// The cells a list of runs takes.
+fn spans_width(runs: &[ShellSpan]) -> usize {
+    runs.iter().map(|run| run.text.chars().count()).sum()
+}
+
+/// Keep the runs that fit in `width` cells, dropping the tail.
+fn clip_runs(runs: Vec<ShellSpan>, width: usize) -> Vec<ShellSpan> {
+    let mut left = width;
+    let mut out = Vec::with_capacity(runs.len());
+    for mut run in runs {
+        if left == 0 {
+            break;
+        }
+        let count = run.text.chars().count();
+        if count > left {
+            run.text = run.text.chars().take(left).collect();
+        }
+        left = left.saturating_sub(run.text.chars().count());
+        out.push(run);
+    }
+    out
 }
 
 /// Draw the status line from its runs.
-fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_status(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.lsb_area = lsb_area(app, area);
     let spans: Vec<Span> = status_runs(app, area.width)
         .iter()
         .map(ShellSpan::span)
@@ -3937,18 +4021,37 @@ fn draw_agent_pin(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), card);
 }
 
-/// The same question about a language server: a program a pack introduced, whose
-/// bytes changed since somebody approved it.
+/// One row of an overlay card: text, colour, and weight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayRow {
+    /// The line's text.
+    pub text: String,
+    /// Its foreground colour.
+    pub fg: Color,
+    /// Whether it is bold.
+    pub bold: bool,
+}
+
+/// One overlay as a title, a border colour and rows.
 ///
-/// A card for the reason the agent's is: the answer decides which program a caret's
-/// questions go to, and a decision taken from a status line is one nobody read.
-fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
-    let card = centred(area);
-    frame.render_widget(Clear, card);
-    let Some(language) = app.lsp_pin.as_deref() else {
-        return;
-    };
-    let mut lines: Vec<Line> = Vec::new();
+/// The hand-drawn shell draws this with ratatui widgets. The Forge document
+/// draws the same rect and rows with native `Clear`, `Block` and `Text`.
+/// The two paths cannot disagree about the words or where the card sits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayCard {
+    /// The title inside the top border.
+    pub title: String,
+    /// The border colour.
+    pub border: Color,
+    /// Top-to-bottom rows.
+    pub rows: Vec<OverlayRow>,
+}
+
+/// The language-server trust question, as card state.
+pub(crate) fn lsp_pin_card(app: &App, area: Rect) -> Option<(Rect, OverlayCard)> {
+    let language = app.lsp_pin.as_deref()?;
+    let theme = &app.theme;
+    let mut rows: Vec<OverlayRow> = Vec::new();
     let row = app.lsp_servers.iter().find(|server| {
         server
             .languages
@@ -3957,42 +4060,179 @@ fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
     });
     match row {
         Some(server) => {
-            lines.push(Line::from(Span::styled(
-                match &server.extension {
+            rows.push(OverlayRow {
+                text: match &server.extension {
                     Some(pack) => format!("Trust {} from {pack}?", server.command),
                     None => format!("Trust {}?", server.command),
                 },
-                Style::default()
-                    .fg(app.theme.text())
-                    .add_modifier(Modifier::BOLD),
-            )));
-            lines.push(Line::from(Span::styled(
-                "its program changed since it was approved",
-                Style::default().fg(app.theme.text_muted()),
-            )));
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                format!("for {language}"),
-                Style::default().fg(app.theme.accent_high()),
-            )));
+                fg: theme.text(),
+                bold: true,
+            });
+            rows.push(OverlayRow {
+                text: "its program changed since it was approved".to_owned(),
+                fg: theme.text_muted(),
+                bold: false,
+            });
+            rows.push(OverlayRow {
+                text: String::new(),
+                fg: theme.text(),
+                bold: false,
+            });
+            rows.push(OverlayRow {
+                text: format!("for {language}"),
+                fg: theme.accent_high(),
+                bold: false,
+            });
         }
         // The list moved under the question; naming the gap is better than a card
         // whose `y` would approve a row that is not listed any more.
-        None => lines.push(Line::from(Span::styled(
-            format!("no language server is listed for {language} any more"),
-            Style::default().fg(app.theme.danger()),
-        ))),
+        None => rows.push(OverlayRow {
+            text: format!("no language server is listed for {language} any more"),
+            fg: theme.danger(),
+            bold: false,
+        }),
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "y approves · n leaves it unapproved",
-        Style::default().fg(app.theme.accent()),
-    )));
+    rows.push(OverlayRow {
+        text: String::new(),
+        fg: theme.text(),
+        bold: false,
+    });
+    rows.push(OverlayRow {
+        text: "y approves · n leaves it unapproved".to_owned(),
+        fg: theme.accent(),
+        bold: false,
+    });
+    Some((
+        centred(area),
+        OverlayCard {
+            title: "Approve a language server".to_owned(),
+            border: theme.warning(),
+            rows,
+        },
+    ))
+}
+
+/// The language-server badge picker, as card state.
+pub(crate) fn lsp_picker_card(app: &App, area: Rect) -> Option<(Rect, OverlayCard)> {
+    let picker = app.lsp_picker.as_ref()?;
+    let theme = &app.theme;
+    let mut rows = vec![
+        OverlayRow {
+            text: format!("for {}", picker.language),
+            fg: theme.accent_high(),
+            bold: false,
+        },
+        OverlayRow {
+            text: String::new(),
+            fg: theme.text(),
+            bold: false,
+        },
+    ];
+    if picker.loading {
+        rows.push(OverlayRow {
+            text: "reading the signed catalog…".to_owned(),
+            fg: theme.text_muted(),
+            bold: false,
+        });
+    }
+    if let Some(error) = &picker.error {
+        rows.push(OverlayRow {
+            text: error.clone(),
+            fg: theme.danger(),
+            bold: false,
+        });
+    }
+    if picker.rows.is_empty() && !picker.loading {
+        rows.push(OverlayRow {
+            text: format!("no server in the catalog answers {}", picker.language),
+            fg: theme.text_muted(),
+            bold: false,
+        });
+    }
+    for (index, row) in picker.rows.iter().enumerate() {
+        let chosen = index == picker.selected;
+        let version = row
+            .version
+            .as_deref()
+            .map(|version| format!(" · {version}"))
+            .unwrap_or_default();
+        let state = if row.installed {
+            " · ready"
+        } else {
+            " · downloads on Enter"
+        };
+        rows.push(OverlayRow {
+            text: format!(
+                "{}{}{version}{state}",
+                if chosen { "▸ " } else { "  " },
+                row.name
+            ),
+            fg: if chosen {
+                theme.accent_high()
+            } else {
+                theme.text()
+            },
+            bold: chosen,
+        });
+    }
+    rows.push(OverlayRow {
+        text: String::new(),
+        fg: theme.text(),
+        bold: false,
+    });
+    rows.push(OverlayRow {
+        text: "Enter selects or downloads · Esc closes".to_owned(),
+        fg: theme.accent(),
+        bold: false,
+    });
+    Some((
+        centred(area),
+        OverlayCard {
+            title: "Choose a language server".to_owned(),
+            border: theme.accent(),
+            rows,
+        },
+    ))
+}
+
+/// Draw an overlay card with the hand-drawn ratatui widgets.
+fn draw_overlay_card(frame: &mut Frame, card: Rect, overlay: &OverlayCard) {
+    frame.render_widget(Clear, card);
+    let lines: Vec<Line> = overlay
+        .rows
+        .iter()
+        .map(|row| {
+            let mut style = Style::default().fg(row.fg);
+            if row.bold {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            Line::from(Span::styled(row.text.clone(), style))
+        })
+        .collect();
     let block = Block::default()
         .borders(Borders::ALL)
-        .title(" Approve a language server ")
-        .border_style(Style::default().fg(app.theme.warning()));
+        .title(format!(" {} ", overlay.title))
+        .border_style(Style::default().fg(overlay.border));
     frame.render_widget(Paragraph::new(lines).block(block), card);
+}
+
+/// The same question about a language server: a program a pack introduced, whose
+/// bytes changed since somebody approved it.
+///
+/// A card for the reason the agent's is: the answer decides which program a
+/// caret's questions go to. A decision taken from a status line is one nobody
+/// read.
+fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some((card, overlay)) = lsp_pin_card(app, area) {
+        draw_overlay_card(frame, card, &overlay);
+    }
+}
+
+/// The language-server badge picker in the hand-drawn shell.
+fn draw_lsp_picker(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some((card, overlay)) = lsp_picker_card(app, area) {
+        draw_overlay_card(frame, card, &overlay);
+    }
 }
 
 /// The middle of the screen, two thirds across and half as tall.
@@ -4219,6 +4459,39 @@ mod tests {
     }
 
     #[test]
+    fn the_language_badge_lives_at_the_right_of_the_status_line_and_not_in_the_tabs() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.lsp_servers = vec![acpilot_proto::lsp::LspServerSummary {
+            id: "rust-analyzer".to_owned(),
+            languages: vec!["rust".to_owned()],
+            command: "rust-analyzer".to_owned(),
+            status: acpilot_proto::lsp::LspServerStatus::Stopped,
+            installed: true,
+            encoding: None,
+            extension: None,
+            round_trip_ms: None,
+        }];
+        let _ = render(&mut app);
+        let strip: String = tab_strip_runs(&app)
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
+        assert!(
+            !strip.contains("rust"),
+            "the tab no longer carries the language: {strip}"
+        );
+        let runs = status_runs(&app, 120);
+        let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+        assert!(
+            text.ends_with(" rust · rust-analyzer "),
+            "the badge sits at the right end of the status line: {text}"
+        );
+        let badge = app.lsb_area.expect("the badge was drawn");
+        assert_eq!(badge.y, 32, "the status row, above the stats bar");
+        assert_eq!(badge.x + badge.width, 120, "flush with the right edge");
+    }
+
+    #[test]
     fn the_language_server_question_names_the_pack_the_program_and_the_language() {
         let mut app = App::new("http://127.0.0.1:7777");
         app.lsp_servers = vec![acpilot_proto::lsp::LspServerSummary {
@@ -4226,6 +4499,7 @@ mod tests {
             languages: vec!["rust".to_owned()],
             command: "rust-analyzer".to_owned(),
             status: acpilot_proto::lsp::LspServerStatus::Untrusted,
+            installed: true,
             encoding: None,
             extension: Some("acpilot.rust-pack".to_owned()),
             round_trip_ms: None,
@@ -5731,13 +6005,8 @@ mod tests {
         let _ = render(&mut app);
         let strip = app.tab_strip_area.expect("the strip is drawn");
         let cells = tab_cells(&app);
-        let width = |index: usize| {
-            u16::try_from(cells[index].label.chars().count()).expect("a width")
-                + cells[index].detail.as_ref().map_or(0, |detail| {
-                    u16::try_from(detail.chars().count()).expect("a width")
-                })
-                + 2
-        };
+        let width =
+            |index: usize| u16::try_from(cells[index].label.chars().count()).expect("a width") + 2;
         let first = width(0);
         let second = width(1);
         let tab_click = |app: &mut App, column: u16| {

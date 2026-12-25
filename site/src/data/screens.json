@@ -85,11 +85,6 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
-          },
-          {
-            "column": 40,
             "text": "× ",
             "style": 5
           },
@@ -1642,8 +1637,13 @@
           },
           {
             "column": 90,
-            "text": "  demo · seeded ",
+            "text": "  demo · see",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -1655,7 +1655,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -1665,7 +1665,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -1675,7 +1675,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -1685,7 +1685,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -1700,7 +1700,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -1806,11 +1806,6 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
-          },
-          {
-            "column": 40,
             "text": "× ",
             "style": 5
           },
@@ -2910,6 +2905,11 @@
             "column": 86,
             "text": "  demo · seeded ",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -2921,7 +2921,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -2931,7 +2931,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -2941,7 +2941,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -2951,7 +2951,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -2966,7 +2966,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -3072,11 +3072,6 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
-          },
-          {
-            "column": 40,
             "text": "× ",
             "style": 5
           },
@@ -4519,8 +4514,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -4532,7 +4532,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -4542,7 +4542,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -4552,7 +4552,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -4562,7 +4562,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -4577,7 +4577,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -4622,7 +4622,7 @@
           {
             "column": 10,
             "text": "F",
-            "style": 27
+            "style": 28
           },
           {
             "column": 11,
@@ -4685,16 +4685,6 @@
             "column": 9,
             "text": "╭ File ────────────────────╮",
             "style": 14
-          },
-          {
-            "column": 37,
-            "text": "st ",
-            "style": 3
-          },
-          {
-            "column": 40,
-            "text": "× ",
-            "style": 5
           },
           {
             "column": 76,
@@ -6280,8 +6270,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -6293,7 +6288,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -6303,7 +6298,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -6313,7 +6308,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -6323,7 +6318,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -6338,7 +6333,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -6444,11 +6439,6 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
-          },
-          {
-            "column": 40,
             "text": "× ",
             "style": 5
           },
@@ -6655,7 +6645,7 @@
           {
             "column": 11,
             "text": "file write · s1 · Write crates/acpilot-tui/src/app.rs",
-            "style": 28
+            "style": 29
           },
           {
             "column": 109,
@@ -7145,7 +7135,7 @@
           {
             "column": 11,
             "text": "- ",
-            "style": 29
+            "style": 30
           },
           {
             "column": 13,
@@ -7416,8 +7406,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -7429,7 +7424,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -7439,7 +7434,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -7449,7 +7444,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -7459,7 +7454,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -7474,7 +7469,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -7580,11 +7575,6 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
-          },
-          {
-            "column": 40,
             "text": "× ",
             "style": 5
           },
@@ -7974,7 +7964,7 @@
           {
             "column": 42,
             "text": "  agent-terminal-1",
-            "style": 25
+            "style": 26
           },
           {
             "column": 101,
@@ -8637,13 +8627,13 @@
           },
           {
             "column": 61,
-            "text": "2 terminals · Enter opens · n starts one · Esc closes",
+            "text": "2 terminals · Enter opens · n starts one ",
             "style": 1
           },
           {
-            "column": 114,
-            "text": "  demo",
-            "style": 3
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -8655,7 +8645,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -8665,7 +8655,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -8675,7 +8665,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -8685,7 +8675,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -8700,7 +8690,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -9031,7 +9021,7 @@
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9105,7 +9095,7 @@
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9174,7 +9164,7 @@
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9280,7 +9270,7 @@
           {
             "column": 32,
             "text": "Summary",
-            "style": 28
+            "style": 29
           },
           {
             "column": 39,
@@ -9673,13 +9663,13 @@
           },
           {
             "column": 60,
-            "text": "/bin/sh -c make check attached · 525 bytes of screen",
+            "text": "/bin/sh -c make check attached · 525 bytes",
             "style": 1
           },
           {
-            "column": 112,
-            "text": "  demo ·",
-            "style": 3
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -9691,7 +9681,7 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
@@ -9701,7 +9691,7 @@
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -9711,7 +9701,7 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
@@ -9721,7 +9711,7 @@
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -9736,7 +9726,7 @@
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -9877,6 +9867,13 @@
     {
       "fg": "token:variable",
       "bg": "token:bg_panel"
+    },
+    {
+      "fg": "token:text_muted",
+      "bg": "default",
+      "modifiers": [
+        "bold"
+      ]
     },
     {
       "fg": "token:text",

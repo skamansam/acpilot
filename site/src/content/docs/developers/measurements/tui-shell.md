@@ -63,7 +63,7 @@ keys. The picker is closed by the time commands go into it.
 ├─────────────────────┴──────────────────────────────┼─────────────────────────────┤
 │                                                     │ Prompt · Enter sends       │
 └─────────────────────────────────────────────────────┴─────────────────────────────┘
- ● profile · focus · 17:9 · status                                       daemon
+ ● profile · focus · 17:9 · status                 rust · rust-analyzer  daemon
  ● lmstudio · qwen2.5-coder-7b  21 620 tok · $0.000 │ ● anthropic … 7 060 tok
 ```
 
@@ -88,8 +88,9 @@ point of the split.
   below 100 columns rather than squeezing the editor. - **Text** is a tab strip
   and the buffer. It has a gutter for line numbers and git markers, the current
   line highlighted, and the cursor at the position the status line reports. The
-  buffer is a real document (P6-4). The rows are built from the viewport, so it
-  draws only the lines that fit and only the cells the horizontal scroll left.
+  tab strip carries no language detail. The buffer is a real document (P6-4).
+  The rows are built from the viewport, so it draws only the lines that fit and
+  only the cells the horizontal scroll left.
   Their colours are the highlighter's tokens resolved through the theme. -
   **Agents** is the session list, the transcript and the composer, in that
   order. They answer what you can open, what it said, and what you want to say.
@@ -101,13 +102,17 @@ point of the split.
   line and the title says `streaming`. The composer is multiline, and `@` opens
   a path completion the daemon walks. - The **status line** is connection,
   profile, focused pane, cursor, last message, and the daemon address when there
-  is room for it. - The **stats bar** is one row per integration: provider,
+  is room for it. The language badge (LSB) sits at the right end. It names the
+  open file's language and server, and a click opens the server picker. -
+  The **stats bar** is one row per integration: provider,
   model, tokens both ways, money, latency. A provider that stopped answering is
   drawn hollow, not hidden.
 
-Overlays, back to front: the agent picker, the terminal picker, the key list and
-the palette. Then the content search's jump list, the permission card, the diff
-review that answers it, the commit composer and the toast.
+Overlays, back to front: the agent pin, the agent picker, the skill picker, the
+language-server trust card, the language-server picker and the terminal picker.
+Then the key list and the palette. Then the content search's jump list, the
+permission card, the diff review that answers it, the commit composer and the
+toast.
 
 The assistant's overlays and panes are absent when the window opens. It opens in the
 editor, and only **Session → Select Agent…** (or the palette's **Select agent…**)

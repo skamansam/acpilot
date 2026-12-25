@@ -64,7 +64,9 @@ style number, so the widths stay in the document.
 
 The status line, the stats bar and the tab strip are native `HStack` rows of
 `Text` runs. They read `$status.spans`, `$stats.spans` and `$tab_strip.spans`.
-The `Status`, `Stats` and `TabStrip` elements leave the `acpilot-tui` catalog.
+The status line ends with the language badge from `ui::lsb_runs`. The tabs no
+longer carry the language detail. The `Status`, `Stats` and `TabStrip` elements
+leave the `acpilot-tui` catalog.
 
 The next two layers draw the open menu when `$menu.open` is true. A native
 `Clear` clears the card, then a native `Block` draws the border and title around
@@ -72,8 +74,14 @@ a `for` list of native `HStack` rows. Spacer stacks place the card at `$menu.x`
 and `$menu.y` with `$menu.width` and `$menu.height`. The rows read `$menu.rows`,
 so the menu bar and the open menu are both native ratatui-base widgets.
 
+The next four layers draw the language-server trust card and the language-server
+picker when their flags are true. Each card has a native `Clear` layer and a
+native `Block` layer with `Text` rows. `ui::lsp_pin_card` and
+`ui::lsp_picker_card` give the hand-drawn shell and the Forge projection the same
+geometry, title and rows.
+
 The remaining overlays follow in draw order, each behind an `if:` condition. The
-order is the panel cards and the pickers. Then come the palette, the review
+order is the panel cards and the other pickers. Then come the palette, the review
 cards, the permission card and the review. The composer, the lab, the
 first-run note and the toast follow.
 
@@ -88,8 +96,9 @@ the menu bar runs, the open menu card and the open-overlay flags.
 `ui::body_plan` chooses the column widths and the active panes.
 `ui::menubar_spans` gives the bar's runs. `ui::menu_card` gives the open card's
 geometry and rows. The hand-drawn shell and the projection both call those
-functions. The two therefore cannot drift apart. The `if:` and `width:`
-bindings in the document read that state.
+functions. They also share `ui::lsp_pin_card` and `ui::lsp_picker_card` for the
+language-server cards. The two therefore cannot drift apart. The `if:` and
+`width:` bindings in the document read that state.
 
 `TuiLibrary` implements `ForgeLibrary` for the `acpilot` alias. Its `render`
 method dispatches each remaining custom element name into
@@ -133,12 +142,13 @@ document has not moved to them yet.
 
 `acpilot.Files`, `acpilot.Outline`, `acpilot.References`, `acpilot.ProjectMap`,
 `acpilot.Agents`, `acpilot.Editor`, `acpilot.Terminal`, `acpilot.About`,
-`acpilot.AgentPin`, `acpilot.AgentPicker`, `acpilot.SkillPicker`, `acpilot.LspPin`,
+`acpilot.AgentPin`, `acpilot.AgentPicker`, `acpilot.SkillPicker`,
 `acpilot.TerminalPicker`, `acpilot.KeyHints`, `acpilot.Palette`,
 `acpilot.Snippets`, `acpilot.Grep`, `acpilot.SourceControl`, `acpilot.Held`,
 `acpilot.Permission`, `acpilot.Review`, `acpilot.CommitComposer`, `acpilot.Lab`,
 `acpilot.FirstRun` and `acpilot.Toast` remain in the `acpilot-tui` catalog until
-they move to these elements.
+they move to these elements. The language-server trust card and picker are
+native Forge layers now, so `LspPin` and `LspPicker` are not catalog elements.
 
 ## Overlays in the pinned runtime
 
@@ -147,7 +157,8 @@ splits its area into non-overlapping chunks. The root control block works
 around that: each child becomes a root, and each root gets the full frame
 area. Document order therefore fixes z-order. The shell is the first
 root, the menu card's `Clear` and `Block` are the next roots, and the other
-overlays follow.
+overlays follow. The language-server trust card and picker each add a `Clear`
+root and a `Block` root in their draw order.
 
 ## The tree-sitter alignment
 

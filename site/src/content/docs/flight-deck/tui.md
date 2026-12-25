@@ -27,7 +27,7 @@ colours you pick.
 flowchart LR
     files["files<br/>tree + git state"] -->|open| editor["editor<br/>rope + tree-sitter"]
     agents["agents<br/>sessions · transcript · composer"] -->|proposed diffs| editor
-    editor --> status["status line<br/>mode · position · profile · LSP"]
+    editor --> status["status line<br/>mode · position · profile · LSB"]
 ```
 
 Panels are the same three in every UI: files, text, agents. The mental model
@@ -112,6 +112,13 @@ A single click on a file or a changed path opens the preview tab. Only one
 preview tab exists. The next single click replaces it, and its name is italic.
 The first edit, a double click on the file or tab, or `Ctrl-Enter` makes it a
 normal tab. Every tab has a close button, and `Ctrl-W` closes the active tab.
+
+The language badge (LSB) is at the right end of the status line. It names the
+open file's language and its server. A click on the badge opens the
+language-server picker for that language. `j`/`k` or the arrows choose a row.
+`Enter` selects an installed server, or downloads a missing one from the signed
+catalog and then selects it. `Esc` closes the picker. The badge is a second path
+to the same action, so every stop has a key.
 
 The one still in the hangar is a panel rather than a screen for the same reason the
 others are. It answers a question about *this* workspace while a file is open. It

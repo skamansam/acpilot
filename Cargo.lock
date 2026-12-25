@@ -138,6 +138,7 @@ dependencies = [
  "acpilot-demo",
  "acpilot-extensions",
  "acpilot-host",
+ "acpilot-lsp",
  "acpilot-profile",
  "acpilot-proto",
  "acpilot-store",
@@ -264,12 +265,20 @@ dependencies = [
 name = "acpilot-lsp"
 version = "0.1.0"
 dependencies = [
+ "acpilot-host",
+ "ed25519-dalek",
+ "flate2",
  "proptest",
+ "reqwest",
+ "serde",
  "serde_json",
+ "sha2 0.11.1",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "zip",
 ]
 
 [[package]]

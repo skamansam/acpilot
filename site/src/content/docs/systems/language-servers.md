@@ -110,6 +110,21 @@ answered by the parse tree already said. The TUI prints those rows on its status
 line from the palette's **LSP status** row. That frontend has no `:` command line
 yet. The palette's own query is where `lsp status` sits.
 
+### The language badge and picker
+
+The TUI status line ends with the language badge (LSB). It names the open file's
+language and its server, or says `no server` or `not installed`. A click on the
+badge opens the language-server picker for that language. The picker reads
+`GET /v1/lsp/catalog?language=` and lists the signed catalog's matching servers.
+`j`/`k` or the arrows choose a row, and `Enter` picks it. An installed server
+calls `POST /v1/lsp/servers/{language}/select`. A missing server calls
+`POST /v1/lsp/install` with the language, and the daemon verifies, unpacks and
+selects it. `Esc` closes the picker.
+
+The click is an explicit user action, so the download follows ADR 0014. The
+daemon never starts a catalog download on its own. The keyboard reaches the same
+action through the picker rows, and no badge state is mouse-only.
+
 ### Trusting a pack's server
 
 A row that came from a pack can also be a question. The daemon pins a language
@@ -147,7 +162,10 @@ fetches `index-v1.json` from `https://rudeboy.dev/acpilot/lsp/`. It checks the
 detached signature with the built-in `acpilot-lsp` key (or
 `ACPILOT_LSP_INDEX_PUBKEY` for a mirror). It verifies the archive's size and sha256,
 unpacks only regular files, and records the executable's digest under
-`<data>/lsp/<id>/<version>/<target>/`.
+`<data>/lsp/<id>/<version>/<target>/`. The CLI and the daemon share
+`acpilot-lsp::install`, so there is one verified installer. The daemon serves
+the catalog through `GET /v1/lsp/catalog`, installs through
+`POST /v1/lsp/install`, and stores the per-language choice from the picker.
 
 The first reviewed entry is rust-analyzer's 2026-11-16 Linux builds. `lsp/*.toml` is
 the source and `cargo xtask lsp-index` regenerates the signed JSON.

@@ -13,6 +13,19 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-24
 
+- **Changed** Linux builds to link with `mold` through `scripts/mold-linker.sh`
+  when the machine has it, with a fallback to `cc`. Development and test builds
+  now keep line tables only for smaller debug artifacts and faster links.
+- **Changed** the TUI language badge (LSB) from the tab strip to the right end of
+  the status line. A click opens a language-server picker for the open file's
+  language. `Enter` selects an installed server or downloads a missing one from
+  the signed catalog and then selects it. The daemon gains
+  `GET /v1/lsp/catalog`, `POST /v1/lsp/install` and
+  `POST /v1/lsp/servers/{language}/select`, and shares
+  `acpilot-lsp::install` with the CLI.
+- **Changed** the language-server trust card and the new language-server picker
+  to native Forge `Clear`, `Block` and `Text` layers. `LspPin` leaves the
+  `acpilot-tui` catalog.
 - **Added** preview editor tabs for the file manager and source control
   panels. A single click opens a view-only preview tab whose name is italic.
   Single clicks reuse one preview tab. The first edit, a double click on the

@@ -1893,6 +1893,36 @@ fn diff_rows(disk: &str, queued: &str) -> Vec<String> {
     rows
 }
 
+/// One language server the badge picker can choose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspChoice {
+    /// Catalog id, or the daemon row's id.
+    pub id: String,
+    /// The name the picker shows.
+    pub name: String,
+    /// LSP languages it answers.
+    pub languages: Vec<String>,
+    /// Version the catalog would install.
+    pub version: Option<String>,
+    /// Whether this host already has it.
+    pub installed: bool,
+}
+
+/// The language-server badge picker: one list for the open file's language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspPicker {
+    /// The LSP language the list is for.
+    pub language: String,
+    /// Whether the catalog read is still in flight.
+    pub loading: bool,
+    /// Why the catalog could not be read, when it failed.
+    pub error: Option<String>,
+    /// Rows to choose from.
+    pub rows: Vec<LspChoice>,
+    /// Which row `Enter` picks.
+    pub selected: usize,
+}
+
 /// Everything the terminal draws, plus the state the keys act on.
 #[derive(Debug)]
 pub struct App {
@@ -1969,6 +1999,10 @@ pub struct App {
     /// A language id rather than a row: the question has to survive the list being
     /// read again. An index would answer about whatever moved into that place.
     pub lsp_pin: Option<String>,
+    /// The language-server picker, when the badge opened it.
+    pub lsp_picker: Option<LspPicker>,
+    /// Where the language-server badge was drawn, for the mouse.
+    pub lsb_area: Option<PaneArea>,
     /// Whether the outline panel is on screen.
     ///
     /// Apart from the side it is on: a panel that is put away has not moved. The
@@ -3199,6 +3233,8 @@ impl App {
             agent_pin: None,
             lsp_servers: Vec::new(),
             lsp_pin: None,
+            lsp_picker: None,
+            lsb_area: None,
             show_outline: false,
             outline: Vec::new(),
             outline_selected: 0,
@@ -4658,6 +4694,56 @@ impl App {
                     }
                 }
             }
+            Update::LspStatusList(servers) => {
+                self.lsp_servers = servers;
+            }
+            Update::LspCatalog {
+                language,
+                servers,
+                error,
+            } => {
+                let Some(picker) = self
+                    .lsp_picker
+                    .as_mut()
+                    .filter(|picker| picker.language == language)
+                else {
+                    return;
+                };
+                let mut rows: Vec<LspChoice> = servers
+                    .into_iter()
+                    .filter(|server| server.languages.iter().any(|named| named == &language))
+                    .map(|server| LspChoice {
+                        id: server.id,
+                        name: server.name,
+                        languages: server.languages,
+                        version: server.version,
+                        installed: server.installed,
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    rows = self
+                        .lsp_servers
+                        .iter()
+                        .filter(|row| row.languages.iter().any(|named| named == &language))
+                        .map(|row| LspChoice {
+                            id: row.id.clone(),
+                            name: row.command.clone(),
+                            languages: row.languages.clone(),
+                            version: None,
+                            installed: row.installed,
+                        })
+                        .collect();
+                }
+                picker.rows = rows;
+                picker.loading = false;
+                picker.selected = 0;
+                picker.error = error;
+                self.status = if picker.rows.is_empty() {
+                    format!("no language server answers {language}")
+                } else {
+                    format!("choose a language server for {language}")
+                };
+            }
             Update::Status(message) => self.status = message,
             Update::HeldConflict {
                 path,
@@ -5058,6 +5144,11 @@ impl App {
         // not going to start, so the answer owns the keyboard first.
         if self.lsp_pin.is_some() {
             return self.lsp_pin_key(key);
+        }
+
+        // The badge picker is a list: every key belongs to choosing a row.
+        if self.lsp_picker.is_some() {
+            return self.lsp_picker_key(key);
         }
 
         // `Ctrl-D` is the review. The review is how the diff behind a card is
@@ -7427,6 +7518,9 @@ impl App {
                 if self.click_tab(event.column, event.row, double) {
                     return None;
                 }
+                if let Some(request) = self.click_lsb(event.column, event.row) {
+                    return request;
+                }
                 if self.press_editor(
                     event.column,
                     event.row,
@@ -8593,11 +8687,7 @@ impl App {
         }
         let mut x = strip.x;
         for cell in crate::ui::tab_cells(self) {
-            let width = u16::try_from(cell.label.chars().count()).unwrap_or(u16::MAX)
-                + cell.detail.as_ref().map_or(0, |detail| {
-                    u16::try_from(detail.chars().count()).unwrap_or(u16::MAX)
-                })
-                + 2;
+            let width = u16::try_from(cell.label.chars().count()).unwrap_or(u16::MAX) + 2;
             if column >= x && column < x.saturating_add(width) {
                 if column >= x.saturating_add(width.saturating_sub(2)) {
                     self.close_tab(cell.tab);
@@ -9583,6 +9673,80 @@ impl App {
         None
     }
 
+    /// Open the language-server picker from a click on the badge.
+    ///
+    /// `None` means the click was not on the badge. `Some(None)` means it was
+    /// and needs no request, for a toggle or a missing file.
+    fn click_lsb(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
+        let area = self.lsb_area?;
+        if !area.holds(column, row) {
+            return None;
+        }
+        if self.lsp_picker.is_some() {
+            self.lsp_picker = None;
+            self.status = "never mind".to_owned();
+            return Some(None);
+        }
+        let Some(editor) = self.editor.as_ref() else {
+            self.status = "open a file to choose its language server".to_owned();
+            return Some(None);
+        };
+        let language = editor.language().to_owned();
+        self.lsp_picker = Some(LspPicker {
+            language: language.clone(),
+            loading: true,
+            error: None,
+            rows: Vec::new(),
+            selected: 0,
+        });
+        self.status = format!("reading the language-server catalog for {language}…");
+        Some(Some(Request::LspCatalog {
+            language: Some(language),
+        }))
+    }
+
+    /// The keys the language-server badge picker answers to.
+    fn lsp_picker_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let picker = self.lsp_picker.as_mut()?;
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.lsp_picker = None;
+                self.status = "never mind".to_owned();
+                None
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                picker.selected = picker.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if picker.selected + 1 < picker.rows.len() {
+                    picker.selected += 1;
+                }
+                None
+            }
+            KeyCode::Enter => {
+                let row = picker.rows.get(picker.selected).cloned()?;
+                let language = picker.language.clone();
+                self.lsp_picker = None;
+                if row.installed {
+                    self.status = format!("selecting {} for {language}…", row.name);
+                    Some(Request::SelectLspServer {
+                        language,
+                        id: row.id,
+                    })
+                } else {
+                    self.status = format!("downloading {} for {language}…", row.name);
+                    Some(Request::InstallLspServer {
+                        language,
+                        id: row.id,
+                        version: row.version,
+                    })
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// The keys the terminal picker answers to.
     ///
     /// `j`/`k` as well as the arrows, because the picker is a list and the TUI's
@@ -10071,6 +10235,7 @@ mod tests {
                 languages: vec!["rust".to_owned()],
                 command: "rust-analyzer".to_owned(),
                 status: acpilot_proto::lsp::LspServerStatus::Untrusted,
+                installed: true,
                 encoding: None,
                 extension: Some("acpilot.rust-pack".to_owned()),
                 round_trip_ms: None,
@@ -10097,6 +10262,100 @@ mod tests {
         assert_eq!(app.handle_key(key(KeyCode::Esc)), None);
         assert_eq!(app.lsp_pin, None, "the question is closed either way");
         assert!(app.status.contains("will not start"), "{}", app.status);
+    }
+
+    fn catalog_server(
+        id: &str,
+        name: &str,
+        version: Option<&str>,
+        installed: bool,
+    ) -> acpilot_proto::lsp::LspCatalogServer {
+        acpilot_proto::lsp::LspCatalogServer {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            languages: vec!["rust".to_owned()],
+            license: "MIT".to_owned(),
+            redistributable: true,
+            version: version.map(str::to_owned),
+            installed,
+        }
+    }
+
+    #[test]
+    fn the_language_badge_click_opens_the_picker_and_enter_downloads_or_selects() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        let badge = PaneArea {
+            x: 100,
+            y: 20,
+            width: 20,
+            height: 1,
+        };
+        app.lsb_area = Some(badge);
+        let click = |app: &mut App| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: badge.x,
+                row: badge.y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        assert_eq!(
+            click(&mut app),
+            Some(Request::LspCatalog {
+                language: Some("rust".to_owned())
+            }),
+            "clicking the badge asks for the current language's catalog"
+        );
+        assert!(
+            app.lsp_picker.as_ref().is_some_and(|picker| picker.loading),
+            "the picker opens while the catalog is read"
+        );
+        app.apply(Update::LspCatalog {
+            language: "rust".to_owned(),
+            error: None,
+            servers: vec![
+                catalog_server("rust-analyzer", "Rust Analyzer", Some("1.0.0"), false),
+                catalog_server("rust-alt", "Rust Alt", None, true),
+            ],
+        });
+        assert_eq!(
+            app.lsp_picker.as_ref().map(|picker| picker.rows.len()),
+            Some(2)
+        );
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Some(Request::InstallLspServer {
+                language: "rust".to_owned(),
+                id: "rust-analyzer".to_owned(),
+                version: Some("1.0.0".to_owned()),
+            }),
+            "Enter on an uninstalled row asks the daemon to download it"
+        );
+        assert!(app.lsp_picker.is_none(), "the picker closes on the choice");
+
+        assert_eq!(
+            click(&mut app),
+            Some(Request::LspCatalog {
+                language: Some("rust".to_owned())
+            })
+        );
+        app.apply(Update::LspCatalog {
+            language: "rust".to_owned(),
+            error: None,
+            servers: vec![
+                catalog_server("rust-analyzer", "Rust Analyzer", Some("1.0.0"), false),
+                catalog_server("rust-alt", "Rust Alt", None, true),
+            ],
+        });
+        assert_eq!(app.handle_key(key(KeyCode::Down)), None);
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Some(Request::SelectLspServer {
+                language: "rust".to_owned(),
+                id: "rust-alt".to_owned(),
+            }),
+            "Enter on an installed row selects it without a download"
+        );
     }
 
     #[test]

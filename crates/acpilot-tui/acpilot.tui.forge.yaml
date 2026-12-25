@@ -267,8 +267,119 @@ root:
       if: $overlay.agent_picker
     - acpilot.SkillPicker:
       if: $overlay.skill_picker
-    - acpilot.LspPin:
+    # Language-server cards: pin then picker, each a clear layer and a card layer.
+    - HStack:
       if: $overlay.lsp_pin
+      children:
+        - VStack:
+          style:
+            width: $lsp_pin.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $lsp_pin.y
+            - HStack:
+              style:
+                height: $lsp_pin.height
+              children:
+                - VStack:
+                  style:
+                    width: $lsp_pin.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $overlay.lsp_pin
+      children:
+        - VStack:
+          style:
+            width: $lsp_pin.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $lsp_pin.y
+            - HStack:
+              style:
+                height: $lsp_pin.height
+              children:
+                - VStack:
+                  style:
+                    width: $lsp_pin.width
+                  children:
+                    - Block:
+                      title: $lsp_pin.title
+                      border-type: plain
+                      style:
+                        border-color: $lsp_pin.border
+                      children:
+                        - HStack:
+                          for: $lsp_pin.rows
+                          each: row
+                          style:
+                            height: 1
+                          children:
+                            - Text: "{$row.text}"
+                              wrap: false
+                              style:
+                                color: $row.fg
+                                weight: $row.weight
+    - HStack:
+      if: $overlay.lsp_picker
+      children:
+        - VStack:
+          style:
+            width: $lsp_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $lsp_picker.y
+            - HStack:
+              style:
+                height: $lsp_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $lsp_picker.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $overlay.lsp_picker
+      children:
+        - VStack:
+          style:
+            width: $lsp_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $lsp_picker.y
+            - HStack:
+              style:
+                height: $lsp_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $lsp_picker.width
+                  children:
+                    - Block:
+                      title: $lsp_picker.title
+                      border-type: plain
+                      style:
+                        border-color: $lsp_picker.border
+                      children:
+                        - HStack:
+                          for: $lsp_picker.rows
+                          each: row
+                          style:
+                            height: 1
+                          children:
+                            - Text: "{$row.text}"
+                              wrap: false
+                              style:
+                                color: $row.fg
+                                weight: $row.weight
     - acpilot.TerminalPicker:
       if: $overlay.terminal_picker
     - acpilot.KeyHints:

@@ -133,6 +133,8 @@ GET    /v1/providers                      POST   /v1/providers
 
 GET    /v1/lsp/servers                    POST   /v1/lsp/servers/{id}/restart
                                           POST   /v1/lsp/servers/{language}/trust
+                                          POST   /v1/lsp/servers/{language}/select
+GET    /v1/lsp/catalog                    POST   /v1/lsp/install
 GET    /v1/lsp/servers/{id}/logs
 GET    /v1/lsp/diagnostics                POST   /v1/lsp/request
 

@@ -61,10 +61,6 @@ elements:
     summary: "The skill picker: choose the skills a new session receives."
     children: none
 
-  LspPin:
-    summary: "The language server pin: what the buffer's server is doing."
-    children: none
-
   TerminalPicker:
     summary: "The terminal picker: the session's terminals."
     children: none

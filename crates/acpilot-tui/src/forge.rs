@@ -145,6 +145,8 @@ impl ForgeHost {
         self.app.borrow_mut().diff_button_area = None;
         let tab_strip = ui::tab_strip_area(&self.app.borrow(), area);
         self.app.borrow_mut().tab_strip_area = tab_strip;
+        let lsb = ui::lsb_area(&self.app.borrow(), ui::status_area(area));
+        self.app.borrow_mut().lsb_area = lsb;
         self.viewports
             .set(ui::base_viewports(&self.app.borrow(), area));
         let cursor = ui::prompt_cursor(&self.app.borrow(), area);
@@ -221,6 +223,9 @@ fn projection(app: &App, area: Rect) -> Value {
             "rows": [],
         }),
     };
+    let body = ui::body_area(area);
+    let lsp_pin = card_json(ui::lsp_pin_card(app, body));
+    let lsp_picker = card_json(ui::lsp_picker_card(app, body));
     json!({
         "shell": {"ready": true},
         "menubar": {"spans": spans},
@@ -229,6 +234,8 @@ fn projection(app: &App, area: Rect) -> Value {
         "tab_strip": {"spans": tab_strip},
         "diff": diff,
         "menu": menu,
+        "lsp_pin": lsp_pin,
+        "lsp_picker": lsp_picker,
         "layout": {
             "left": plan.left_width > 0,
             "left_width": plan.left_width,
@@ -256,6 +263,7 @@ fn projection(app: &App, area: Rect) -> Value {
             "agent_picker": app.agent_pin.is_none() && app.agent_picker,
             "skill_picker": app.skill_picker.is_some(),
             "lsp_pin": app.lsp_pin.is_some(),
+            "lsp_picker": app.lsp_picker.is_some(),
             "terminal_picker": app.terminal_picker,
             "key_hints": app.which_key,
             "palette": app.palette.is_some(),
@@ -271,6 +279,36 @@ fn projection(app: &App, area: Rect) -> Value {
             "toast": app.toast.is_some(),
         }
     })
+}
+
+/// One shared overlay card as Forge state, or a closed placeholder.
+fn card_json(card: Option<(Rect, ui::OverlayCard)>) -> Value {
+    match card {
+        Some((rect, card)) => json!({
+            "open": true,
+            "x": rect.x,
+            "y": rect.y,
+            "width": rect.width,
+            "height": rect.height,
+            "title": format!(" {} ", card.title),
+            "border": color_json(card.border),
+            "rows": card.rows.iter().map(|row| json!({
+                "text": row.text,
+                "fg": color_json(row.fg),
+                "weight": if row.bold { "bold" } else { "normal" },
+            })).collect::<Vec<_>>(),
+        }),
+        None => json!({
+            "open": false,
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "title": "",
+            "border": Value::Null,
+            "rows": [],
+        }),
+    }
 }
 
 /// Styled runs as native Forge `Text` items, clipped at the frame edge.

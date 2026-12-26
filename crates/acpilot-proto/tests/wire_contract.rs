@@ -394,6 +394,7 @@ fn lsp_documents() {
         "languages": ["rust"],
         "command": "rust-analyzer",
         "status": "ready",
+        "installed": true,
         "encoding": "utf8",
         "extension": "acpilot.rust-pack"
     }));
@@ -404,7 +405,28 @@ fn lsp_documents() {
         "id": "pyright",
         "languages": ["python"],
         "command": "pyright-langserver --stdio",
-        "status": "starting"
+        "status": "starting",
+        "installed": false
+    }));
+
+    round_trip::<acpilot_proto::lsp::LspCatalogServer>(json!({
+        "id": "rust-analyzer",
+        "name": "rust-analyzer",
+        "languages": ["rust"],
+        "license": "MIT OR Apache-2.0",
+        "redistributable": true,
+        "version": "2026-11-16",
+        "installed": false
+    }));
+
+    round_trip::<acpilot_proto::lsp::LspInstallRequest>(json!({
+        "id": "rust-analyzer",
+        "version": "2026-11-16",
+        "language": "rust"
+    }));
+
+    round_trip::<acpilot_proto::lsp::LspSelectRequest>(json!({
+        "id": "rust-analyzer"
     }));
 }
 

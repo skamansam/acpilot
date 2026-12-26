@@ -7,10 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+acpilot-host = { workspace = true }
+ed25519-dalek = { workspace = true }
+flate2 = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
+zip = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

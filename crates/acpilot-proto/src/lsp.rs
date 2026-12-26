@@ -57,6 +57,9 @@ pub struct LspServerSummary {
     pub command: String,
     /// Current state.
     pub status: LspServerStatus,
+    /// Whether this host has the row's program on `PATH` or in a managed catalog
+    /// install.
+    pub installed: bool,
     /// Encoding agreed during `initialize`, absent before the handshake.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encoding: Option<PositionEncoding>,
@@ -74,4 +77,46 @@ pub struct LspServerSummary {
     /// read as slow when only the first question was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub round_trip_ms: Option<u64>,
+}
+
+/// One language server the signed catalog offers, as `GET /v1/lsp/catalog`
+/// reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LspCatalogServer {
+    /// Catalog id, the argument to `POST /v1/lsp/install`.
+    pub id: String,
+    /// Human name.
+    pub name: String,
+    /// LSP language ids this server answers.
+    pub languages: Vec<String>,
+    /// SPDX expression or a short licence name.
+    pub license: String,
+    /// Whether the project's licence permits redistributing a build.
+    pub redistributable: bool,
+    /// Newest published version, absent when the catalog publishes no version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether this host already has a managed install or the executable on
+    /// `PATH`.
+    pub installed: bool,
+}
+
+/// Request body for `POST /v1/lsp/install`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LspInstallRequest {
+    /// Catalog id to install.
+    pub id: String,
+    /// Version to install. The newest published when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Language to select for after the install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+/// Request body for `POST /v1/lsp/servers/{language}/select`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LspSelectRequest {
+    /// Catalog id or program-backed server id to select for the language.
+    pub id: String,
 }

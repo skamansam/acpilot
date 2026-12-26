@@ -91,6 +91,62 @@ async fn the_contract_lists_the_route() {
         body["components"]["schemas"]["LspServerSummary"].is_object(),
         "the row type is in the document"
     );
+    for (path, method) in [
+        ("/v1/lsp/catalog", "get"),
+        ("/v1/lsp/install", "post"),
+        ("/v1/lsp/servers/{language}/select", "post"),
+    ] {
+        assert!(
+            body["paths"][path][method].is_object(),
+            "{method} {path} is in the served document: {body}"
+        );
+    }
+    for schema in ["LspCatalogServer", "LspInstallRequest", "LspSelectRequest"] {
+        assert!(
+            body["components"]["schemas"][schema].is_object(),
+            "{schema} is in the document"
+        );
+    }
+}
+
+#[tokio::test]
+async fn selecting_a_server_records_the_choice_and_rejects_unknown_ones() {
+    let app = acpilotd::router_with(AppState::new());
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/lsp/servers/rust/select",
+        Some(serde_json::json!({"id": "rust-analyzer"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["command"], "rust-analyzer", "{body}");
+    assert!(
+        body["installed"].is_boolean(),
+        "the row says whether it is installed: {body}"
+    );
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/lsp/servers/rust/select",
+        Some(serde_json::json!({"id": "no-such-server"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+#[tokio::test]
+async fn an_install_request_with_a_bad_id_is_refused_before_any_network_read() {
+    let app = acpilotd::router_with(AppState::new());
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/v1/lsp/install",
+        Some(serde_json::json!({"id": "../escape"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
 /// A crate whose two modules both define and call `dup`.

@@ -8,12 +8,18 @@ use ratatui::backend::TestBackend;
 fn a_file_with_no_grammar_says_so_in_the_badge() {
     let mut app = App::editor_first("http://127.0.0.1:7777");
     app.focus = Focus::Editor;
-    app.editor = Some(EditorPane::from_text(
+    let pane = EditorPane::from_text(
         "Makefile",
         "all:\n\techo hi",
         LineChanges::default(),
         &mut app.grammars,
-    ));
+    );
+    app.buffer_tabs.push(acpilot_tui::app::BufferTab {
+        pane: None,
+        preview: false,
+    });
+    app.active_buffer = Some(0);
+    app.editor = Some(pane);
 
     let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a test terminal");
     terminal

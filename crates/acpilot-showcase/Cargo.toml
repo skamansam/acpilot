@@ -9,6 +9,12 @@ license.workspace = true
 # test behind it describe the same capture.
 publish = false
 
+[features]
+default = []
+# Capture through the TUI's Forge document. The drift test then proves the Forge
+# path paints the committed screens.
+forge = ["acpilot-tui/forge"]
+
 [dependencies]
 # The seeded world: the screens on the site are the design pass, not a mock of it.
 acpilot-demo = { workspace = true }

@@ -85,8 +85,8 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
+            "text": "× ",
+            "style": 5
           },
           {
             "column": 76,
@@ -108,7 +108,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -123,7 +123,7 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
@@ -150,7 +150,7 @@
           {
             "column": 33,
             "text": "use",
-            "style": 7
+            "style": 8
           },
           {
             "column": 36,
@@ -160,7 +160,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -170,12 +170,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -190,7 +190,7 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
@@ -254,7 +254,7 @@
           {
             "column": 33,
             "text": "/// How many lines of history a pane keeps",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -281,22 +281,22 @@
           {
             "column": 33,
             "text": "const",
-            "style": 7
+            "style": 8
           },
           {
             "column": 39,
             "text": "SCROLLBACK",
-            "style": 9
+            "style": 10
           },
           {
             "column": 49,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 51,
             "text": "usize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 56,
@@ -306,12 +306,12 @@
           {
             "column": 59,
             "text": "10_000",
-            "style": 12
+            "style": 13
           },
           {
             "column": 65,
             "text": ";",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -333,7 +333,7 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -348,7 +348,7 @@
           {
             "column": 77,
             "text": "Attach the TUI to a terminal an agent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -370,7 +370,7 @@
           {
             "column": 20,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -380,7 +380,7 @@
           {
             "column": 33,
             "text": "/// Whether a pane is following the progra",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -390,7 +390,7 @@
           {
             "column": 77,
             "text": "opened.",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -412,7 +412,7 @@
           {
             "column": 15,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -422,67 +422,67 @@
           {
             "column": 33,
             "text": "#",
-            "style": 14
+            "style": 15
           },
           {
             "column": 34,
             "text": "[",
-            "style": 8
+            "style": 9
           },
           {
             "column": 35,
             "text": "derive",
-            "style": 14
+            "style": 15
           },
           {
             "column": 41,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 42,
             "text": "Debug",
-            "style": 9
+            "style": 10
           },
           {
             "column": 47,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 49,
             "text": "Clone",
-            "style": 9
+            "style": 10
           },
           {
             "column": 54,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
             "text": "Copy",
-            "style": 9
+            "style": 10
           },
           {
             "column": 60,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 62,
             "text": "PartialEq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 71,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
             "text": "Eq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -492,7 +492,7 @@
           {
             "column": 77,
             "text": "The client already speaks the frames; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -519,22 +519,22 @@
           {
             "column": 33,
             "text": "pub",
-            "style": 7
+            "style": 8
           },
           {
             "column": 37,
             "text": "enum",
-            "style": 7
+            "style": 8
           },
           {
             "column": 42,
             "text": "PaneMode",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -544,7 +544,7 @@
           {
             "column": 77,
             "text": "pane needs a screen and a keyboard, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -571,17 +571,17 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 37,
             "text": "Live",
-            "style": 9
+            "style": 10
           },
           {
             "column": 41,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -591,7 +591,7 @@
           {
             "column": 77,
             "text": "neither belongs in the worker.",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -618,17 +618,17 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 37,
             "text": "Copy",
-            "style": 9
+            "style": 10
           },
           {
             "column": 41,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -638,7 +638,7 @@
           {
             "column": 77,
             "text": "[completed] Edit",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -665,12 +665,12 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -680,7 +680,7 @@
           {
             "column": 77,
             "text": "crates/acpilot-tui/src/app.rs",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -707,7 +707,7 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 75,
@@ -717,7 +717,7 @@
           {
             "column": 77,
             "text": "plan",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -739,7 +739,7 @@
           {
             "column": 11,
             "text": " ?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 25,
@@ -749,17 +749,17 @@
           {
             "column": 33,
             "text": "impl",
-            "style": 7
+            "style": 8
           },
           {
             "column": 38,
             "text": "TerminalPane",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -769,7 +769,7 @@
           {
             "column": 77,
             "text": "  parse the screen in the app, not in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -791,7 +791,7 @@
           {
             "column": 37,
             "text": "/// Move the copy cursor, scrolling wh",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -801,7 +801,7 @@
           {
             "column": 77,
             "text": "worker",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -823,17 +823,17 @@
           {
             "column": 37,
             "text": "fn",
-            "style": 7
+            "style": 8
           },
           {
             "column": 40,
             "text": "copy_move",
-            "style": 14
+            "style": 15
           },
           {
             "column": 49,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
@@ -843,7 +843,7 @@
           {
             "column": 51,
             "text": "mut",
-            "style": 7
+            "style": 8
           },
           {
             "column": 55,
@@ -853,7 +853,7 @@
           {
             "column": 59,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -863,17 +863,17 @@
           {
             "column": 65,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 67,
             "text": "i32",
-            "style": 9
+            "style": 10
           },
           {
             "column": 70,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 72,
@@ -888,7 +888,7 @@
           {
             "column": 77,
             "text": "  map keys to bytes, Ctrl-C included",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -910,12 +910,12 @@
           {
             "column": 41,
             "text": "let",
-            "style": 7
+            "style": 8
           },
           {
             "column": 45,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 46,
@@ -925,7 +925,7 @@
           {
             "column": 52,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 53,
@@ -935,7 +935,7 @@
           {
             "column": 59,
             "text": ")",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
@@ -950,12 +950,12 @@
           {
             "column": 67,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 68,
             "text": "grid_si",
-            "style": 14
+            "style": 15
           },
           {
             "column": 75,
@@ -965,7 +965,7 @@
           {
             "column": 77,
             "text": "  tell the program the pane's size",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -1099,7 +1099,7 @@
           {
             "column": 41,
             "text": "if",
-            "style": 7
+            "style": 8
           },
           {
             "column": 43,
@@ -1109,7 +1109,7 @@
           {
             "column": 51,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 52,
@@ -1119,7 +1119,7 @@
           {
             "column": 63,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 64,
@@ -1134,7 +1134,7 @@
           {
             "column": 72,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
@@ -1176,17 +1176,17 @@
           {
             "column": 49,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
             "text": "set_scroll",
-            "style": 14
+            "style": 15
           },
           {
             "column": 60,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -1196,7 +1196,7 @@
           {
             "column": 65,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 66,
@@ -1238,17 +1238,17 @@
           {
             "column": 41,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 43,
             "text": "else",
-            "style": 7
+            "style": 8
           },
           {
             "column": 48,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1263,7 +1263,7 @@
           {
             "column": 93,
             "text": "Ctrl-C",
-            "style": 16
+            "style": 5
           },
           {
             "column": 99,
@@ -1295,27 +1295,27 @@
           {
             "column": 54,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 55,
             "text": "saturating_sub",
-            "style": 14
+            "style": 15
           },
           {
             "column": 69,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 70,
             "text": "1",
-            "style": 12
+            "style": 13
           },
           {
             "column": 71,
             "text": ");",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1330,7 +1330,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -1357,7 +1357,7 @@
           {
             "column": 41,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1394,7 +1394,7 @@
           {
             "column": 45,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 46,
@@ -1409,7 +1409,7 @@
           {
             "column": 55,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
@@ -1419,17 +1419,17 @@
           {
             "column": 59,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
             "text": "min",
-            "style": 14
+            "style": 15
           },
           {
             "column": 63,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 64,
@@ -1439,7 +1439,7 @@
           {
             "column": 72,
             "text": "),",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1449,7 +1449,7 @@
           {
             "column": 77,
             "text": "Turn complete",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -1471,7 +1471,7 @@
           {
             "column": 37,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1481,7 +1481,7 @@
           {
             "column": 77,
             "text": "3 files changed, 41 tests passing",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -1503,7 +1503,7 @@
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -1513,7 +1513,7 @@
           {
             "column": 77,
             "text": "Does copy mode need OSC 52?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -1557,7 +1557,7 @@
           {
             "column": 76,
             "text": "┌ Prompt · Enter sends · Alt-Enter a line ·┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -1579,7 +1579,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -1589,7 +1589,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -1601,19 +1601,19 @@
           {
             "column": 76,
             "text": "└──────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -1623,7 +1623,7 @@
           {
             "column": 26,
             "text": "prompt ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 33,
@@ -1637,8 +1637,13 @@
           },
           {
             "column": 90,
-            "text": "  demo · seeded ",
+            "text": "  demo · see",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -1650,17 +1655,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -1670,17 +1675,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -1690,12 +1695,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -1705,7 +1710,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -1801,8 +1806,8 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
+            "text": "× ",
+            "style": 5
           },
           {
             "column": 76,
@@ -1824,7 +1829,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -1839,7 +1844,7 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
@@ -1866,7 +1871,7 @@
           {
             "column": 33,
             "text": "use",
-            "style": 7
+            "style": 8
           },
           {
             "column": 36,
@@ -1876,7 +1881,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -1886,12 +1891,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -1906,7 +1911,7 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
@@ -1970,7 +1975,7 @@
           {
             "column": 33,
             "text": "/// How many lines of history a pane keeps",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -1992,7 +1997,7 @@
           {
             "column": 18,
             "text": "┌ Commands · 23 ───────────────────────────────────────────────────────────────────┐",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2014,12 +2019,12 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 18,
             "text": "│> ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 21,
@@ -2029,7 +2034,7 @@
           {
             "column": 101,
             "text": "│nal an agent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2051,7 +2056,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2066,7 +2071,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2088,12 +2093,12 @@
           {
             "column": 15,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2103,12 +2108,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " the frames; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -2130,7 +2135,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2145,12 +2150,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " keyboard, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -2172,7 +2177,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2187,12 +2192,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "rker.",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -2214,7 +2219,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2229,7 +2234,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2251,7 +2256,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2266,12 +2271,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "p.rs",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -2293,7 +2298,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2308,7 +2313,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2330,12 +2335,12 @@
           {
             "column": 11,
             "text": " ?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2350,12 +2355,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " app, not in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -2372,7 +2377,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2387,7 +2392,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2404,7 +2409,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2419,12 +2424,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "-C included",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -2441,7 +2446,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2456,12 +2461,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "ne's size",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -2478,7 +2483,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2493,7 +2498,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2515,7 +2520,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2530,7 +2535,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2552,7 +2557,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2567,7 +2572,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2589,7 +2594,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2604,7 +2609,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2626,7 +2631,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2641,7 +2646,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -2651,7 +2656,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -2673,7 +2678,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2683,7 +2688,7 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2700,7 +2705,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -2715,12 +2720,12 @@
           {
             "column": 40,
             "text": "  · P7-4",
-            "style": 6
+            "style": 7
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2737,12 +2742,12 @@
           {
             "column": 18,
             "text": "└──────────────────────────────────────────────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " passing",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -2764,7 +2769,7 @@
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -2774,7 +2779,7 @@
           {
             "column": 77,
             "text": "Does copy mode need OSC 52?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -2818,7 +2823,7 @@
           {
             "column": 76,
             "text": "┌ Prompt · Enter sends · Alt-Enter a line ·┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -2840,7 +2845,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -2850,7 +2855,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -2862,19 +2867,19 @@
           {
             "column": 76,
             "text": "└──────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -2884,7 +2889,7 @@
           {
             "column": 26,
             "text": "prompt ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 33,
@@ -2900,6 +2905,11 @@
             "column": 86,
             "text": "  demo · seeded ",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -2911,17 +2921,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -2931,17 +2941,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -2951,12 +2961,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -2966,7 +2976,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -3062,13 +3072,13 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
+            "text": "× ",
+            "style": 5
           },
           {
             "column": 76,
             "text": "┌ Assistant · 3 ───────────────────────────┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -3085,7 +3095,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -3095,7 +3105,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -3105,12 +3115,12 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -3132,7 +3142,7 @@
           {
             "column": 33,
             "text": "use",
-            "style": 7
+            "style": 8
           },
           {
             "column": 36,
@@ -3142,7 +3152,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -3152,12 +3162,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -3167,7 +3177,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -3177,12 +3187,12 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -3209,7 +3219,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -3224,7 +3234,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -3246,7 +3256,7 @@
           {
             "column": 33,
             "text": "/// How many lines of history a pane keeps",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -3256,7 +3266,7 @@
           {
             "column": 76,
             "text": "└──────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -3278,22 +3288,22 @@
           {
             "column": 33,
             "text": "const",
-            "style": 7
+            "style": 8
           },
           {
             "column": 39,
             "text": "SCROLLBACK",
-            "style": 9
+            "style": 10
           },
           {
             "column": 49,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 51,
             "text": "usize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 56,
@@ -3303,12 +3313,12 @@
           {
             "column": 59,
             "text": "10_000",
-            "style": 12
+            "style": 13
           },
           {
             "column": 65,
             "text": ";",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -3330,7 +3340,7 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -3345,7 +3355,7 @@
           {
             "column": 77,
             "text": "Attach the TUI to a terminal an agent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -3357,12 +3367,12 @@
           {
             "column": 0,
             "text": "┌ assistant keys · any key closes ───────────┐",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": " pane is following the progra",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -3372,7 +3382,7 @@
           {
             "column": 77,
             "text": "opened.",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -3384,7 +3394,7 @@
           {
             "column": 0,
             "text": "│enter     ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3394,52 +3404,52 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "g",
-            "style": 9
+            "style": 10
           },
           {
             "column": 47,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 49,
             "text": "Clone",
-            "style": 9
+            "style": 10
           },
           {
             "column": 54,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
             "text": "Copy",
-            "style": 9
+            "style": 10
           },
           {
             "column": 60,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 62,
             "text": "PartialEq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 71,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
             "text": "Eq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -3449,7 +3459,7 @@
           {
             "column": 77,
             "text": "The client already speaks the frames; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -3461,7 +3471,7 @@
           {
             "column": 0,
             "text": "│i         ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3471,17 +3481,17 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "Mode",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -3491,7 +3501,7 @@
           {
             "column": 77,
             "text": "pane needs a screen and a keyboard, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -3503,7 +3513,7 @@
           {
             "column": 0,
             "text": "│n         ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3513,7 +3523,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -3523,7 +3533,7 @@
           {
             "column": 77,
             "text": "neither belongs in the worker.",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -3535,7 +3545,7 @@
           {
             "column": 0,
             "text": "│d         ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3545,7 +3555,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -3555,7 +3565,7 @@
           {
             "column": 77,
             "text": "[completed] Edit",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -3567,7 +3577,7 @@
           {
             "column": 0,
             "text": "│c         ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3577,7 +3587,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -3587,7 +3597,7 @@
           {
             "column": 77,
             "text": "crates/acpilot-tui/src/app.rs",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -3599,7 +3609,7 @@
           {
             "column": 0,
             "text": "│up / k    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3609,7 +3619,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -3619,7 +3629,7 @@
           {
             "column": 77,
             "text": "plan",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -3631,7 +3641,7 @@
           {
             "column": 0,
             "text": "│down / j  ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3641,17 +3651,17 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "Pane",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -3661,7 +3671,7 @@
           {
             "column": 77,
             "text": "  parse the screen in the app, not in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -3673,7 +3683,7 @@
           {
             "column": 0,
             "text": "│ctrl-p    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3683,12 +3693,12 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "the copy cursor, scrolling wh",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -3698,7 +3708,7 @@
           {
             "column": 77,
             "text": "worker",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -3710,7 +3720,7 @@
           {
             "column": 0,
             "text": "│?         ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3720,17 +3730,17 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "ove",
-            "style": 14
+            "style": 15
           },
           {
             "column": 49,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
@@ -3740,7 +3750,7 @@
           {
             "column": 51,
             "text": "mut",
-            "style": 7
+            "style": 8
           },
           {
             "column": 55,
@@ -3750,7 +3760,7 @@
           {
             "column": 59,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -3760,17 +3770,17 @@
           {
             "column": 65,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 67,
             "text": "i32",
-            "style": 9
+            "style": 10
           },
           {
             "column": 70,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 72,
@@ -3785,7 +3795,7 @@
           {
             "column": 77,
             "text": "  map keys to bytes, Ctrl-C included",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -3797,7 +3807,7 @@
           {
             "column": 0,
             "text": "│tab       ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3807,7 +3817,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -3817,7 +3827,7 @@
           {
             "column": 52,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 53,
@@ -3827,7 +3837,7 @@
           {
             "column": 59,
             "text": ")",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
@@ -3842,12 +3852,12 @@
           {
             "column": 67,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 68,
             "text": "grid_si",
-            "style": 14
+            "style": 15
           },
           {
             "column": 75,
@@ -3857,7 +3867,7 @@
           {
             "column": 77,
             "text": "  tell the program the pane's size",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -3869,7 +3879,7 @@
           {
             "column": 0,
             "text": "│f9        ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3879,7 +3889,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -3956,7 +3966,7 @@
           {
             "column": 0,
             "text": "│ctrl-t    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -3966,7 +3976,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -3976,7 +3986,7 @@
           {
             "column": 51,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 52,
@@ -3986,7 +3996,7 @@
           {
             "column": 63,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 64,
@@ -4001,7 +4011,7 @@
           {
             "column": 72,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
@@ -4028,7 +4038,7 @@
           {
             "column": 0,
             "text": "│ctrl-d    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4038,7 +4048,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -4048,17 +4058,17 @@
           {
             "column": 49,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
             "text": "set_scroll",
-            "style": 14
+            "style": 15
           },
           {
             "column": 60,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -4068,7 +4078,7 @@
           {
             "column": 65,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 66,
@@ -4100,7 +4110,7 @@
           {
             "column": 0,
             "text": "│f3        ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4110,17 +4120,17 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
             "text": "e",
-            "style": 7
+            "style": 8
           },
           {
             "column": 48,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -4135,7 +4145,7 @@
           {
             "column": 93,
             "text": "Ctrl-C",
-            "style": 16
+            "style": 5
           },
           {
             "column": 99,
@@ -4152,7 +4162,7 @@
           {
             "column": 0,
             "text": "│f4        ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4162,7 +4172,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -4172,27 +4182,27 @@
           {
             "column": 54,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 55,
             "text": "saturating_sub",
-            "style": 14
+            "style": 15
           },
           {
             "column": 69,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 70,
             "text": "1",
-            "style": 12
+            "style": 13
           },
           {
             "column": 71,
             "text": ");",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -4207,7 +4217,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -4224,7 +4234,7 @@
           {
             "column": 0,
             "text": "│ctrl-shift-f",
-            "style": 13
+            "style": 14
           },
           {
             "column": 13,
@@ -4234,7 +4244,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4256,7 +4266,7 @@
           {
             "column": 0,
             "text": "│f6        ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4266,7 +4276,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -4281,7 +4291,7 @@
           {
             "column": 55,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
@@ -4291,17 +4301,17 @@
           {
             "column": 59,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
             "text": "min",
-            "style": 14
+            "style": 15
           },
           {
             "column": 63,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 64,
@@ -4311,7 +4321,7 @@
           {
             "column": 72,
             "text": "),",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -4321,7 +4331,7 @@
           {
             "column": 77,
             "text": "Turn complete",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -4333,7 +4343,7 @@
           {
             "column": 0,
             "text": "│ctrl-r    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4343,7 +4353,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4353,7 +4363,7 @@
           {
             "column": 77,
             "text": "3 files changed, 41 tests passing",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -4365,7 +4375,7 @@
           {
             "column": 0,
             "text": "│ctrl-c / ctrl-q",
-            "style": 13
+            "style": 14
           },
           {
             "column": 16,
@@ -4375,7 +4385,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4385,7 +4395,7 @@
           {
             "column": 77,
             "text": "Does copy mode need OSC 52?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -4397,7 +4407,7 @@
           {
             "column": 0,
             "text": "│ctrl-left ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4407,7 +4417,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4419,7 +4429,7 @@
           {
             "column": 0,
             "text": "│ctrl-right",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4429,7 +4439,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4441,7 +4451,7 @@
           {
             "column": 0,
             "text": "│ctrl-s    ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 11,
@@ -4451,7 +4461,7 @@
           {
             "column": 45,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4463,7 +4473,7 @@
           {
             "column": 0,
             "text": "└────────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           },
           {
             "column": 46,
@@ -4475,12 +4485,12 @@
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -4490,7 +4500,7 @@
           {
             "column": 26,
             "text": "assistant ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 36,
@@ -4504,8 +4514,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -4517,17 +4532,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -4537,17 +4552,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -4557,12 +4572,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -4572,7 +4587,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -4607,7 +4622,7 @@
           {
             "column": 10,
             "text": "F",
-            "style": 27
+            "style": 28
           },
           {
             "column": 11,
@@ -4668,18 +4683,13 @@
           },
           {
             "column": 9,
-            "text": "┌ File ────────────────────┐",
-            "style": 13
-          },
-          {
-            "column": 37,
-            "text": "st ",
-            "style": 3
+            "text": "╭ File ────────────────────╮",
+            "style": 14
           },
           {
             "column": 76,
             "text": "┌ Assistant · 3 ───────────────────────────┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -4696,7 +4706,7 @@
           {
             "column": 9,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 10,
@@ -4711,7 +4721,7 @@
           {
             "column": 36,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 37,
@@ -4721,7 +4731,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -4731,12 +4741,12 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -4753,7 +4763,7 @@
           {
             "column": 9,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 10,
@@ -4768,7 +4778,7 @@
           {
             "column": 36,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 37,
@@ -4778,7 +4788,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -4788,12 +4798,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -4803,7 +4813,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -4813,12 +4823,12 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -4835,7 +4845,7 @@
           {
             "column": 9,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 10,
@@ -4850,7 +4860,7 @@
           {
             "column": 36,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 75,
@@ -4860,7 +4870,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -4875,7 +4885,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -4891,13 +4901,13 @@
           },
           {
             "column": 9,
-            "text": "└──────────────────────────┘",
-            "style": 13
+            "text": "╰──────────────────────────╯",
+            "style": 14
           },
           {
             "column": 37,
             "text": "How many lines of history a pane keeps",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -4907,7 +4917,7 @@
           {
             "column": 76,
             "text": "└──────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -4929,22 +4939,22 @@
           {
             "column": 33,
             "text": "const",
-            "style": 7
+            "style": 8
           },
           {
             "column": 39,
             "text": "SCROLLBACK",
-            "style": 9
+            "style": 10
           },
           {
             "column": 49,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 51,
             "text": "usize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 56,
@@ -4954,12 +4964,12 @@
           {
             "column": 59,
             "text": "10_000",
-            "style": 12
+            "style": 13
           },
           {
             "column": 65,
             "text": ";",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -4981,7 +4991,7 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -4996,7 +5006,7 @@
           {
             "column": 77,
             "text": "Attach the TUI to a terminal an agent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -5018,7 +5028,7 @@
           {
             "column": 20,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -5028,7 +5038,7 @@
           {
             "column": 33,
             "text": "/// Whether a pane is following the progra",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -5038,7 +5048,7 @@
           {
             "column": 77,
             "text": "opened.",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -5060,7 +5070,7 @@
           {
             "column": 15,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -5070,67 +5080,67 @@
           {
             "column": 33,
             "text": "#",
-            "style": 14
+            "style": 15
           },
           {
             "column": 34,
             "text": "[",
-            "style": 8
+            "style": 9
           },
           {
             "column": 35,
             "text": "derive",
-            "style": 14
+            "style": 15
           },
           {
             "column": 41,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 42,
             "text": "Debug",
-            "style": 9
+            "style": 10
           },
           {
             "column": 47,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 49,
             "text": "Clone",
-            "style": 9
+            "style": 10
           },
           {
             "column": 54,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
             "text": "Copy",
-            "style": 9
+            "style": 10
           },
           {
             "column": 60,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 62,
             "text": "PartialEq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 71,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
             "text": "Eq",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -5140,7 +5150,7 @@
           {
             "column": 77,
             "text": "The client already speaks the frames; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -5167,22 +5177,22 @@
           {
             "column": 33,
             "text": "pub",
-            "style": 7
+            "style": 8
           },
           {
             "column": 37,
             "text": "enum",
-            "style": 7
+            "style": 8
           },
           {
             "column": 42,
             "text": "PaneMode",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5192,7 +5202,7 @@
           {
             "column": 77,
             "text": "pane needs a screen and a keyboard, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -5219,17 +5229,17 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 37,
             "text": "Live",
-            "style": 9
+            "style": 10
           },
           {
             "column": 41,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5239,7 +5249,7 @@
           {
             "column": 77,
             "text": "neither belongs in the worker.",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -5266,17 +5276,17 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 37,
             "text": "Copy",
-            "style": 9
+            "style": 10
           },
           {
             "column": 41,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5286,7 +5296,7 @@
           {
             "column": 77,
             "text": "[completed] Edit",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -5313,12 +5323,12 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5328,7 +5338,7 @@
           {
             "column": 77,
             "text": "crates/acpilot-tui/src/app.rs",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -5355,7 +5365,7 @@
           {
             "column": 31,
             "text": "+ ",
-            "style": 6
+            "style": 7
           },
           {
             "column": 75,
@@ -5365,7 +5375,7 @@
           {
             "column": 77,
             "text": "plan",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -5387,7 +5397,7 @@
           {
             "column": 11,
             "text": " ?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 25,
@@ -5397,17 +5407,17 @@
           {
             "column": 33,
             "text": "impl",
-            "style": 7
+            "style": 8
           },
           {
             "column": 38,
             "text": "TerminalPane",
-            "style": 9
+            "style": 10
           },
           {
             "column": 51,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5417,7 +5427,7 @@
           {
             "column": 77,
             "text": "  parse the screen in the app, not in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -5439,7 +5449,7 @@
           {
             "column": 37,
             "text": "/// Move the copy cursor, scrolling wh",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -5449,7 +5459,7 @@
           {
             "column": 77,
             "text": "worker",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -5471,17 +5481,17 @@
           {
             "column": 37,
             "text": "fn",
-            "style": 7
+            "style": 8
           },
           {
             "column": 40,
             "text": "copy_move",
-            "style": 14
+            "style": 15
           },
           {
             "column": 49,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
@@ -5491,7 +5501,7 @@
           {
             "column": 51,
             "text": "mut",
-            "style": 7
+            "style": 8
           },
           {
             "column": 55,
@@ -5501,7 +5511,7 @@
           {
             "column": 59,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -5511,17 +5521,17 @@
           {
             "column": 65,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 67,
             "text": "i32",
-            "style": 9
+            "style": 10
           },
           {
             "column": 70,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 72,
@@ -5536,7 +5546,7 @@
           {
             "column": 77,
             "text": "  map keys to bytes, Ctrl-C included",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -5558,12 +5568,12 @@
           {
             "column": 41,
             "text": "let",
-            "style": 7
+            "style": 8
           },
           {
             "column": 45,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 46,
@@ -5573,7 +5583,7 @@
           {
             "column": 52,
             "text": ",",
-            "style": 8
+            "style": 9
           },
           {
             "column": 53,
@@ -5583,7 +5593,7 @@
           {
             "column": 59,
             "text": ")",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
@@ -5598,12 +5608,12 @@
           {
             "column": 67,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 68,
             "text": "grid_si",
-            "style": 14
+            "style": 15
           },
           {
             "column": 75,
@@ -5613,7 +5623,7 @@
           {
             "column": 77,
             "text": "  tell the program the pane's size",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -5747,7 +5757,7 @@
           {
             "column": 41,
             "text": "if",
-            "style": 7
+            "style": 8
           },
           {
             "column": 43,
@@ -5757,7 +5767,7 @@
           {
             "column": 51,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 52,
@@ -5767,7 +5777,7 @@
           {
             "column": 63,
             "text": "0",
-            "style": 12
+            "style": 13
           },
           {
             "column": 64,
@@ -5782,7 +5792,7 @@
           {
             "column": 72,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 73,
@@ -5824,17 +5834,17 @@
           {
             "column": 49,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 50,
             "text": "set_scroll",
-            "style": 14
+            "style": 15
           },
           {
             "column": 60,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 61,
@@ -5844,7 +5854,7 @@
           {
             "column": 65,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 66,
@@ -5886,17 +5896,17 @@
           {
             "column": 41,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 43,
             "text": "else",
-            "style": 7
+            "style": 8
           },
           {
             "column": 48,
             "text": "{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5911,7 +5921,7 @@
           {
             "column": 93,
             "text": "Ctrl-C",
-            "style": 16
+            "style": 5
           },
           {
             "column": 99,
@@ -5943,27 +5953,27 @@
           {
             "column": 54,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 55,
             "text": "saturating_sub",
-            "style": 14
+            "style": 15
           },
           {
             "column": 69,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 70,
             "text": "1",
-            "style": 12
+            "style": 13
           },
           {
             "column": 71,
             "text": ");",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -5978,7 +5988,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -6005,7 +6015,7 @@
           {
             "column": 41,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -6042,7 +6052,7 @@
           {
             "column": 45,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 46,
@@ -6057,7 +6067,7 @@
           {
             "column": 55,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
@@ -6067,17 +6077,17 @@
           {
             "column": 59,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
             "text": "min",
-            "style": 14
+            "style": 15
           },
           {
             "column": 63,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 64,
@@ -6087,7 +6097,7 @@
           {
             "column": 72,
             "text": "),",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -6097,7 +6107,7 @@
           {
             "column": 77,
             "text": "Turn complete",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -6119,7 +6129,7 @@
           {
             "column": 37,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -6129,7 +6139,7 @@
           {
             "column": 77,
             "text": "3 files changed, 41 tests passing",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -6151,7 +6161,7 @@
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -6161,7 +6171,7 @@
           {
             "column": 77,
             "text": "Does copy mode need OSC 52?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -6231,12 +6241,12 @@
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -6246,7 +6256,7 @@
           {
             "column": 26,
             "text": "assistant ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 36,
@@ -6260,8 +6270,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -6273,17 +6288,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -6293,17 +6308,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -6313,12 +6328,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -6328,7 +6343,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -6424,13 +6439,13 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
+            "text": "× ",
+            "style": 5
           },
           {
             "column": 76,
             "text": "┌ Assistant · 3 ───────────────────────────┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -6447,7 +6462,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -6457,7 +6472,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -6467,12 +6482,12 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -6494,7 +6509,7 @@
           {
             "column": 33,
             "text": "use",
-            "style": 7
+            "style": 8
           },
           {
             "column": 36,
@@ -6504,7 +6519,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -6514,12 +6529,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -6529,7 +6544,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -6539,12 +6554,12 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -6571,7 +6586,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -6586,7 +6601,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -6603,12 +6618,12 @@
           {
             "column": 10,
             "text": "┌ Permission needed ───────────────────────────────────────────────────────────────────────────────┐",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "─────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -6625,17 +6640,17 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "file write · s1 · Write crates/acpilot-tui/src/app.rs",
-            "style": 28
+            "style": 29
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -6652,7 +6667,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
@@ -6662,12 +6677,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "gent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -6684,7 +6699,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
@@ -6694,7 +6709,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6711,7 +6726,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
@@ -6721,12 +6736,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "mes; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -6748,7 +6763,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
@@ -6758,12 +6773,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "d, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -6785,12 +6800,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6812,17 +6827,17 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
-            "text": "@@ -8,6 +8,12 @@ pub struct TerminalPane {",
-            "style": 13
+            "text": "@@ -8,2 +8,6 @@ pub struct TerminalPane {",
+            "style": 14
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6844,7 +6859,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 13,
@@ -6854,7 +6869,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6876,12 +6891,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "+ ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 13,
@@ -6891,7 +6906,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6913,12 +6928,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "+ ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 13,
@@ -6928,12 +6943,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "t in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -6950,12 +6965,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "+ ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 13,
@@ -6965,7 +6980,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -6982,12 +6997,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "+ ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 13,
@@ -6997,12 +7012,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "ded",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -7019,7 +7034,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 13,
@@ -7029,12 +7044,12 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
             "text": "e",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -7051,17 +7066,17 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
-            "text": "@@ -126,7 +132,9 @@ impl TerminalPane {",
-            "style": 13
+            "text": "@@ -126,3 +132,4 @@ impl TerminalPane {",
+            "style": 14
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -7083,7 +7098,7 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 13,
@@ -7093,7 +7108,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -7115,12 +7130,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "- ",
-            "style": 29
+            "style": 30
           },
           {
             "column": 13,
@@ -7130,7 +7145,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -7152,12 +7167,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 11,
             "text": "+ ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 13,
@@ -7167,7 +7182,7 @@
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -7189,12 +7204,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 110,
@@ -7204,7 +7219,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -7226,12 +7241,12 @@
           {
             "column": 10,
             "text": "│y allow once · a allow always · this session · n deny · Esc later · every answer is audited",
-            "style": 6
+            "style": 7
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -7248,12 +7263,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -7270,12 +7285,12 @@
           {
             "column": 10,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 109,
             "text": "│",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -7292,7 +7307,7 @@
           {
             "column": 10,
             "text": "└──────────────────────────────────────────────────────────────────────────────────────────────────┘",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -7362,12 +7377,12 @@
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -7377,7 +7392,7 @@
           {
             "column": 26,
             "text": "assistant ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 36,
@@ -7391,8 +7406,13 @@
           },
           {
             "column": 89,
-            "text": "  demo · seeded ",
+            "text": "  demo · seed",
             "style": 3
+          },
+          {
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -7404,17 +7424,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -7424,17 +7444,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -7444,12 +7464,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -7459,7 +7479,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -7555,13 +7575,13 @@
           },
           {
             "column": 34,
-            "text": " rust ",
-            "style": 3
+            "text": "× ",
+            "style": 5
           },
           {
             "column": 76,
             "text": "┌ Assistant · 3 ───────────────────────────┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -7578,7 +7598,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -7588,7 +7608,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -7598,12 +7618,12 @@
           {
             "column": 101,
             "text": "  busy",
-            "style": 5
+            "style": 6
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -7625,7 +7645,7 @@
           {
             "column": 33,
             "text": "use",
-            "style": 7
+            "style": 8
           },
           {
             "column": 36,
@@ -7635,7 +7655,7 @@
           {
             "column": 50,
             "text": "::",
-            "style": 8
+            "style": 9
           },
           {
             "column": 52,
@@ -7645,12 +7665,12 @@
           {
             "column": 60,
             "text": "::{",
-            "style": 8
+            "style": 9
           },
           {
             "column": 63,
             "text": "TerminalSize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 75,
@@ -7660,7 +7680,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -7670,12 +7690,12 @@
           {
             "column": 95,
             "text": "  idle",
-            "style": 10
+            "style": 11
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -7702,7 +7722,7 @@
           {
             "column": 76,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 77,
@@ -7717,7 +7737,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -7739,7 +7759,7 @@
           {
             "column": 33,
             "text": "/// How many lines of history a pane keeps",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -7749,7 +7769,7 @@
           {
             "column": 76,
             "text": "└──────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -7771,22 +7791,22 @@
           {
             "column": 33,
             "text": "const",
-            "style": 7
+            "style": 8
           },
           {
             "column": 39,
             "text": "SCROLLBACK",
-            "style": 9
+            "style": 10
           },
           {
             "column": 49,
             "text": ":",
-            "style": 8
+            "style": 9
           },
           {
             "column": 51,
             "text": "usize",
-            "style": 9
+            "style": 10
           },
           {
             "column": 56,
@@ -7796,12 +7816,12 @@
           {
             "column": 59,
             "text": "10_000",
-            "style": 12
+            "style": 13
           },
           {
             "column": 65,
             "text": ";",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -7823,7 +7843,7 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -7838,7 +7858,7 @@
           {
             "column": 77,
             "text": "Attach the TUI to a terminal an agent",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -7860,7 +7880,7 @@
           {
             "column": 20,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -7870,7 +7890,7 @@
           {
             "column": 33,
             "text": "/// Whether a pane is following the progra",
-            "style": 11
+            "style": 12
           },
           {
             "column": 75,
@@ -7880,7 +7900,7 @@
           {
             "column": 77,
             "text": "opened.",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -7902,17 +7922,17 @@
           {
             "column": 15,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 18,
             "text": "┌ Terminals · 2 ───────────────────────────────────────────────────────────────────┐",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " the frames; the",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -7934,7 +7954,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -7944,17 +7964,17 @@
           {
             "column": 42,
             "text": "  agent-terminal-1",
-            "style": 25
+            "style": 26
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " keyboard, and",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -7976,7 +7996,7 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 19,
@@ -7991,12 +8011,12 @@
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "rker.",
-            "style": 15
+            "style": 16
           },
           {
             "column": 119,
@@ -8018,12 +8038,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -8045,17 +8065,17 @@
           {
             "column": 18,
             "text": "│Enter opens · j/k choose · n starts a shell · Esc closes",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "p.rs",
-            "style": 6
+            "style": 7
           },
           {
             "column": 119,
@@ -8077,12 +8097,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -8104,22 +8124,22 @@
           {
             "column": 11,
             "text": " ?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": " app, not in the",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -8136,12 +8156,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -8158,17 +8178,17 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "-C included",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -8185,17 +8205,17 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
             "text": "ne's size",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -8212,12 +8232,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -8239,12 +8259,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -8266,12 +8286,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -8293,12 +8313,12 @@
           {
             "column": 18,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 101,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -8320,7 +8340,7 @@
           {
             "column": 18,
             "text": "└──────────────────────────────────────────────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           },
           {
             "column": 102,
@@ -8330,7 +8350,7 @@
           {
             "column": 112,
             "text": "Ctrl-T",
-            "style": 16
+            "style": 5
           },
           {
             "column": 118,
@@ -8357,7 +8377,7 @@
           {
             "column": 41,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -8394,7 +8414,7 @@
           {
             "column": 45,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 46,
@@ -8409,7 +8429,7 @@
           {
             "column": 55,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 56,
@@ -8419,17 +8439,17 @@
           {
             "column": 59,
             "text": ".",
-            "style": 8
+            "style": 9
           },
           {
             "column": 60,
             "text": "min",
-            "style": 14
+            "style": 15
           },
           {
             "column": 63,
             "text": "(",
-            "style": 8
+            "style": 9
           },
           {
             "column": 64,
@@ -8439,7 +8459,7 @@
           {
             "column": 72,
             "text": "),",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -8449,7 +8469,7 @@
           {
             "column": 77,
             "text": "Turn complete",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -8471,7 +8491,7 @@
           {
             "column": 37,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -8481,7 +8501,7 @@
           {
             "column": 77,
             "text": "3 files changed, 41 tests passing",
-            "style": 16
+            "style": 5
           },
           {
             "column": 119,
@@ -8503,7 +8523,7 @@
           {
             "column": 33,
             "text": "}",
-            "style": 8
+            "style": 9
           },
           {
             "column": 75,
@@ -8513,7 +8533,7 @@
           {
             "column": 77,
             "text": "Does copy mode need OSC 52?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
@@ -8583,12 +8603,12 @@
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -8598,7 +8618,7 @@
           {
             "column": 26,
             "text": "assistant ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 36,
@@ -8607,13 +8627,13 @@
           },
           {
             "column": 61,
-            "text": "2 terminals · Enter opens · n starts one · Esc closes",
+            "text": "2 terminals · Enter opens · n starts one ",
             "style": 1
           },
           {
-            "column": 114,
-            "text": "  demo",
-            "style": 3
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -8625,17 +8645,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -8645,17 +8665,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -8665,12 +8685,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -8680,7 +8700,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -8772,7 +8792,7 @@
           {
             "column": 26,
             "text": "┌ /bin/sh -c make check · agent-terminal-1 · F2 copy · ctrl-t leaves ────────────────────────┐",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8789,7 +8809,7 @@
           {
             "column": 14,
             "text": " M",
-            "style": 5
+            "style": 6
           },
           {
             "column": 25,
@@ -8799,7 +8819,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -8809,7 +8829,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8831,7 +8851,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -8841,7 +8861,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8863,7 +8883,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -8873,7 +8893,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8895,7 +8915,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -8905,7 +8925,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8927,7 +8947,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -8937,7 +8957,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8954,7 +8974,7 @@
           {
             "column": 16,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -8964,12 +8984,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -8986,7 +9006,7 @@
           {
             "column": 20,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -8996,12 +9016,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9011,7 +9031,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9028,7 +9048,7 @@
           {
             "column": 15,
             "text": " M",
-            "style": 6
+            "style": 7
           },
           {
             "column": 25,
@@ -9038,7 +9058,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9048,7 +9068,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9070,12 +9090,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9085,7 +9105,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9107,7 +9127,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9117,7 +9137,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9139,12 +9159,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 35,
             "text": "PASS",
-            "style": 30
+            "style": 31
           },
           {
             "column": 39,
@@ -9154,7 +9174,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9176,7 +9196,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9186,7 +9206,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9208,7 +9228,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9218,7 +9238,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9235,7 +9255,7 @@
           {
             "column": 11,
             "text": " ?",
-            "style": 13
+            "style": 14
           },
           {
             "column": 25,
@@ -9245,12 +9265,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 32,
             "text": "Summary",
-            "style": 28
+            "style": 29
           },
           {
             "column": 39,
@@ -9260,7 +9280,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9277,7 +9297,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9287,7 +9307,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9304,12 +9324,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9326,7 +9346,7 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 27,
@@ -9336,7 +9356,7 @@
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9353,12 +9373,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9375,12 +9395,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9397,12 +9417,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9419,12 +9439,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9441,12 +9461,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9463,12 +9483,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9485,12 +9505,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9507,12 +9527,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9529,12 +9549,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9551,12 +9571,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9573,12 +9593,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9595,12 +9615,12 @@
           {
             "column": 26,
             "text": "│",
-            "style": 13
+            "style": 14
           },
           {
             "column": 119,
             "text": "│",
-            "style": 13
+            "style": 14
           }
         ],
         [
@@ -9612,19 +9632,19 @@
           {
             "column": 26,
             "text": "└────────────────────────────────────────────────────────────────────────────────────────────┘",
-            "style": 13
+            "style": 14
           }
         ],
         [
           {
             "column": 0,
             "text": " ● ",
-            "style": 10
+            "style": 11
           },
           {
             "column": 3,
             "text": "acpilot.night-flight ",
-            "style": 16
+            "style": 5
           },
           {
             "column": 24,
@@ -9634,7 +9654,7 @@
           {
             "column": 26,
             "text": "terminal ",
-            "style": 13
+            "style": 14
           },
           {
             "column": 35,
@@ -9643,13 +9663,13 @@
           },
           {
             "column": 60,
-            "text": "/bin/sh -c make check attached · 525 bytes of screen",
+            "text": "/bin/sh -c make check attached · 525 bytes",
             "style": 1
           },
           {
-            "column": 112,
-            "text": "  demo ·",
-            "style": 3
+            "column": 102,
+            "text": " rust · no server ",
+            "style": 25
           }
         ],
         [
@@ -9661,17 +9681,17 @@
           {
             "column": 3,
             "text": "lmstudio",
-            "style": 25
+            "style": 26
           },
           {
             "column": 12,
             "text": "████",
-            "style": 10
+            "style": 11
           },
           {
             "column": 16,
             "text": "░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 20,
@@ -9681,17 +9701,17 @@
           {
             "column": 26,
             "text": "anthropic",
-            "style": 25
+            "style": 26
           },
           {
             "column": 36,
             "text": "█",
-            "style": 10
+            "style": 11
           },
           {
             "column": 37,
             "text": "░░░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 44,
@@ -9701,12 +9721,12 @@
           {
             "column": 49,
             "text": "███",
-            "style": 13
+            "style": 14
           },
           {
             "column": 52,
             "text": "░░░░░",
-            "style": 26
+            "style": 27
           },
           {
             "column": 57,
@@ -9716,7 +9736,7 @@
           {
             "column": 63,
             "text": "Claude Code",
-            "style": 15
+            "style": 16
           },
           {
             "column": 74,
@@ -9761,6 +9781,10 @@
       "modifiers": [
         "bold"
       ]
+    },
+    {
+      "fg": "token:accent_high",
+      "bg": "default"
     },
     {
       "fg": "token:warning",
@@ -9813,10 +9837,6 @@
       ]
     },
     {
-      "fg": "token:accent_high",
-      "bg": "default"
-    },
-    {
       "fg": "token:operator",
       "bg": "default"
     },
@@ -9847,6 +9867,13 @@
     {
       "fg": "token:variable",
       "bg": "token:bg_panel"
+    },
+    {
+      "fg": "token:text_muted",
+      "bg": "default",
+      "modifiers": [
+        "bold"
+      ]
     },
     {
       "fg": "token:text",

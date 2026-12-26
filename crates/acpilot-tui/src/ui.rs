@@ -16,11 +16,12 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::app::{
-    App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, MenuState, PaneArea,
-    PaneMode, Panel, Side, TerminalPane, Toast, Viewports, about_lines, first_visible, menu_title,
+    ActiveTab, App, Dividers, EditorArea, Focus, Kind, MENUS, MenuAreas, MenuList, PaneArea,
+    PaneMode, Panel, Side, SourceRow, SourceView, TerminalPane, Toast, Viewports, about_lines,
+    first_visible, menu_title,
 };
 use crate::keymap::Context;
 
@@ -53,16 +54,13 @@ use crate::theme::Theme;
 /// 78-column box wraps every long command.
 pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     let area = frame.area();
+    app.tab_strip_area = None;
+    app.diff_button_area = None;
+    app.lsb_area = None;
     // A bar of chrome, the panes, then two footer rows: the status line says where
     // the keyboard is and what happened, and the stats bar says what the turn costs.
     // They are separate because they answer different questions at different rates.
-    let [bar, body, status, stats] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(6),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [bar, body, status, stats] = shell_rows(area);
 
     draw_menubar(frame, app, bar);
     let mut viewports = draw_body(frame, app, body);
@@ -73,10 +71,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     // is an interruption, the review covers the card it answers, and the toast is
     // a note about the last key. The menu's list is drawn first because a bar with
     // a list open is still the lowest thing over the panes.
-    let list = app
-        .menu
-        .filter(|state| state.items)
-        .and_then(|state| draw_menu_list(frame, state, bar, body, &app.theme));
+    let list = draw_menu_list(frame, app, area);
     viewports.menu = MenuAreas { row: bar.y, list };
     if app.about {
         draw_about(frame, app, body);
@@ -92,6 +87,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     if app.lsp_pin.is_some() {
         draw_lsp_pin(frame, app, body);
     }
+    if app.lsp_picker.is_some() {
+        draw_lsp_picker(frame, app, body);
+    }
     if app.terminal_picker {
         draw_terminal_picker(frame, app, body);
     }
@@ -106,9 +104,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     }
     if app.grep.is_some() {
         draw_grep(frame, app, body);
-    }
-    if app.source.is_some() {
-        draw_source_control(frame, app, body);
     }
     if app.held.is_some() {
         draw_held(frame, app, body);
@@ -144,6 +139,221 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 
     viewports
 }
+
+/// The shell's four fixed rows: the menu bar, the body, the status line and the
+/// stats bar.
+///
+/// Both shells use this split. The Forge document draws the same four rows, and
+/// the hand-drawn path keeps its overlays over the body rect.
+fn shell_rows(area: Rect) -> [Rect; 4] {
+    Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(6),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
+
+/// The status line's row, for the badge's hit area.
+pub(crate) fn status_area(area: Rect) -> Rect {
+    shell_rows(area)[2]
+}
+
+/// The body's rect, between the menu bar and the status line.
+pub(crate) fn body_area(area: Rect) -> Rect {
+    shell_rows(area)[1]
+}
+
+/// The viewports that do not depend on a pane element: the body edges, the
+/// dividers, the menu row and the terminal's grid size.
+#[cfg(feature = "forge")]
+pub(crate) fn base_viewports(app: &App, area: Rect) -> Viewports {
+    let rows = shell_rows(area);
+    let body = rows[1];
+    let plan = body_plan(app, body);
+    let (left, centre, right) = split_body(body, &plan);
+    let list = menu_card(app, area).map(|card| MenuList {
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
+    });
+    Viewports {
+        terminal: inner_size(centre),
+        transcript: None,
+        dividers: body_dividers(app, body, left, right),
+        menu: MenuAreas {
+            row: rows[0].y,
+            list,
+        },
+        editor: None,
+        files: None,
+        sessions: None,
+        terminal_area: None,
+    }
+}
+
+/// One shell element from `acpilot.tui.forge.yaml`, drawn by the element the
+/// document names (P17-5, ADR 0018).
+///
+/// The document owns the composition and the overlay order. This function keeps
+/// the drawing in the module that draws every pane. A Forge element and the
+/// hand-drawn fallback therefore share one implementation.
+#[cfg(feature = "forge")]
+pub(crate) fn draw_forge_element(
+    frame: &mut Frame,
+    app: &mut App,
+    element: &str,
+    area: Rect,
+    viewports: &std::cell::Cell<Viewports>,
+) {
+    let body = shell_rows(frame.area())[1];
+    match element {
+        "About" => {
+            if app.about {
+                draw_about(frame, app, body);
+            }
+        }
+        "AgentPin" => {
+            if app.agent_pin.is_some() {
+                draw_agent_pin(frame, app, body);
+            }
+        }
+        "AgentPicker" => {
+            if app.agent_picker {
+                draw_agent_picker(frame, app, body);
+            }
+        }
+        "SkillPicker" => {
+            if app.skill_picker.is_some() {
+                draw_skill_picker(frame, app, body);
+            }
+        }
+        "TerminalPicker" => {
+            if app.terminal_picker {
+                draw_terminal_picker(frame, app, body);
+            }
+        }
+        "KeyHints" => {
+            if app.which_key {
+                draw_key_list(frame, app, body);
+            }
+        }
+        "Palette" => {
+            if app.palette.is_some() {
+                draw_palette(frame, app, body);
+            }
+        }
+        "Snippets" => {
+            if app.snippet_picker.is_some() {
+                draw_snippets(frame, app, body);
+            }
+        }
+        "Grep" => {
+            if app.grep.is_some() {
+                draw_grep(frame, app, body);
+            }
+        }
+        "SourceControl" => {
+            if app.source.is_some() {
+                draw_source_control(frame, app, area);
+            }
+        }
+        "DiffToolbar" => {
+            if app.active_diff().is_some() {
+                draw_diff_toolbar(frame, app, area);
+            }
+        }
+        "Held" => {
+            if app.held.is_some() {
+                draw_held(frame, app, body);
+            }
+        }
+        "Permission" => {
+            if app.permission_card
+                && let Some(request) = app.permissions.get(app.permission_at)
+            {
+                draw_permission(
+                    frame,
+                    request,
+                    app.permission_at + 1,
+                    app.permissions.len(),
+                    app.diff.as_ref(),
+                    body,
+                    &app.theme,
+                );
+            }
+        }
+        "Review" => {
+            if app.review.is_some() {
+                draw_review(frame, app, body);
+            }
+        }
+        "CommitComposer" => {
+            if app.commit.is_some() {
+                draw_commit_composer(frame, app, body);
+            }
+        }
+        "Lab" => {
+            if let Some(lab) = &app.lab {
+                crate::lab::draw(frame, lab, &app.theme, body);
+            }
+        }
+        "FirstRun" => {
+            if app.first_run {
+                draw_first_run(frame, &app.theme, body);
+            }
+        }
+        "Toast" => {
+            if let Some(toast) = &app.toast {
+                draw_toast(frame, toast, body, &app.theme);
+            }
+        }
+        "Files" => {
+            let pane = draw_files(frame, app, area);
+            let mut next = viewports.get();
+            next.files = Some(pane);
+            viewports.set(next);
+        }
+        "Outline" => {
+            draw_outline(frame, app, area);
+        }
+        "References" => {
+            draw_references(frame, app, area);
+        }
+        "ProjectMap" => {
+            draw_map(frame, app, area);
+        }
+        "Agents" => {
+            let (size, sessions) = draw_agents(frame, app, area);
+            let mut next = viewports.get();
+            next.transcript = Some(size);
+            next.sessions = Some(sessions);
+            viewports.set(next);
+        }
+        "Editor" => {
+            let editor = if app.editor.is_some() {
+                draw_editor_body(frame, app, area)
+            } else {
+                draw_editor_empty(frame, app, area)
+            };
+            let mut next = viewports.get();
+            next.editor = editor;
+            viewports.set(next);
+        }
+        "Terminal" => {
+            if let Some(pane) = &app.terminal {
+                let terminal_area = draw_terminal(frame, pane, area, &app.theme);
+                let mut next = viewports.get();
+                next.terminal_area = Some(terminal_area);
+                next.transcript = None;
+                viewports.set(next);
+            }
+        }
+        _ => {}
+    }
+}
 /// The panels, or the terminal in place of the editor.
 ///
 /// Three panels is the product's mental model — the workspace, the text, the agent —
@@ -159,7 +369,34 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
 /// Returns the size a program in the pane should be told, and the transcript's own
 /// when it is the pane on screen: the cells inside each, because that is what the
 /// next attach uses and what a copy cursor walks.
-fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+/// Where the body's columns and active panes go, shared by the hand-drawn and
+/// Forge paths so the two cannot drift apart.
+#[derive(Debug, Clone)]
+pub(crate) struct BodyPlan {
+    pub(crate) left_width: u16,
+    pub(crate) right_width: u16,
+    pub(crate) left_panels: Vec<Panel>,
+    pub(crate) right_panels: Vec<Panel>,
+}
+
+impl BodyPlan {
+    #[cfg(feature = "forge")]
+    pub(crate) fn left(&self, panel: Panel) -> bool {
+        self.left_panels.contains(&panel)
+    }
+
+    #[cfg(feature = "forge")]
+    pub(crate) fn right(&self, panel: Panel) -> bool {
+        self.right_panels.contains(&panel)
+    }
+}
+
+/// The body's column widths and the panes on each side.
+///
+/// The width is a function of the window's width and the active panes. The
+/// Forge document reads the width from state, and the hand-drawn path uses the
+/// same plan, so both shells clamp a column the same way.
+pub(crate) fn body_plan(app: &App, area: Rect) -> BodyPlan {
     let wide = area.width >= 100;
     // Each side's column is as wide as the widest panel on it, both widths clamped to
     // what the editor beside them can spare. A layout that obeyed the number instead
@@ -179,6 +416,9 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         if wide && app.panels.on(Panel::FileManager, side) {
             width = width.max(files_width);
         }
+        if app.source.is_some() && app.panels.on(Panel::SourceControl, side) {
+            width = width.max(files_width);
+        }
         if wide && app.show_outline && app.panels.on(Panel::Outline, side) {
             width = width.max(OUTLINE_WIDTH);
         }
@@ -195,40 +435,124 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
         width
     };
-    let (left, rest) = if column(Side::Left) > 0 {
+    let left_width = column(Side::Left);
+    // A terminal is a keyboard. A shell at forty columns is a shell nobody can
+    // use. It takes the editor's place and the column beside it. The right column
+    // is not split off while one is up. The session panes stay behind it until it
+    // closes.
+    let right_width = if app.terminal.is_none() {
+        column(Side::Right)
+    } else {
+        0
+    };
+    let left_panels = if left_width > 0 {
+        active_panels(app, Side::Left, wide)
+    } else {
+        Vec::new()
+    };
+    let right_panels = if right_width > 0 {
+        active_panels(app, Side::Right, wide)
+    } else {
+        Vec::new()
+    };
+    BodyPlan {
+        left_width,
+        right_width,
+        left_panels,
+        right_panels,
+    }
+}
+
+/// The panes actually on a side, in stack order, after the narrow and hidden
+/// filters.
+fn active_panels(app: &App, side: Side, wide: bool) -> Vec<Panel> {
+    app.panels
+        .stack(side)
+        .into_iter()
+        .filter(|panel| wide || *panel != Panel::FileManager)
+        .filter(|panel| app.source.is_some() || *panel != Panel::SourceControl)
+        .filter(|panel| app.show_outline || *panel != Panel::Outline)
+        .filter(|panel| app.show_references || *panel != Panel::References)
+        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
+        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
+        .collect()
+}
+
+/// Splits the body into the left column, the centre, and the right column.
+fn split_body(area: Rect, plan: &BodyPlan) -> (Option<Rect>, Rect, Option<Rect>) {
+    let (left, rest) = if plan.left_width > 0 {
         let [left, rest] =
-            Layout::horizontal([Constraint::Length(column(Side::Left)), Constraint::Min(40)])
+            Layout::horizontal([Constraint::Length(plan.left_width), Constraint::Min(40)])
                 .areas(area);
         (Some(left), rest)
     } else {
         (None, area)
     };
-    // A terminal is a keyboard, and a shell at forty columns is a shell nobody can
-    // use: it takes the editor's place and the column beside it, so the right column
-    // is not split off while one is up. The session panes are behind it until it
-    // closes, which is the trade the pane has always made.
-    let (centre, right) = if app.terminal.is_none() && column(Side::Right) > 0 {
+    let (centre, right) = if plan.right_width > 0 {
         let [centre, right] =
-            Layout::horizontal([Constraint::Min(20), Constraint::Length(column(Side::Right))])
+            Layout::horizontal([Constraint::Min(20), Constraint::Length(plan.right_width)])
                 .areas(rest);
         (centre, Some(right))
     } else {
         (rest, None)
     };
+    (left, centre, right)
+}
+
+/// Where the dividers and the body edges sit.
+fn body_dividers(app: &App, area: Rect, left: Option<Rect>, right: Option<Rect>) -> Dividers {
+    Dividers {
+        // A person can grab a column only where the shell has always put it. A panel
+        // that moved to the far side resizes with the arrow keys instead. A divider
+        // whose meaning depended on the day would be one nobody could learn.
+        tree: left
+            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
+            .map(|left| left.x + left.width.saturating_sub(1)),
+        // While a terminal is up, it covers the assistant. There is no divider to
+        // grab there either.
+        sidebar: right
+            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
+            .map(|right| right.x),
+        left: area.x,
+        right: area.right(),
+    }
+}
+
+/// One column's panes, each with the cells it may fill.
+fn panel_slots(column: Rect, panels: &[Panel]) -> Vec<(Rect, Panel)> {
+    if panels.is_empty() {
+        return Vec::new();
+    }
+    // Each pane on a side takes an equal share. A pane on screen gets a third of
+    // the column rather than nothing.
+    let count = u32::try_from(panels.len()).unwrap_or(1);
+    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
+        Constraint::Ratio(1, count),
+        panels.len(),
+    ))
+    .split(column)
+    .to_vec();
+    slots.into_iter().zip(panels.iter().copied()).collect()
+}
+
+fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
+    let plan = body_plan(app, area);
+    let (left, centre, right) = split_body(area, &plan);
 
     let mut files_area = None;
     let mut sessions_area = None;
     let mut transcript = None;
-    for (column, side) in [(left, Side::Left), (right, Side::Right)] {
+    for (column, panels) in [(left, &plan.left_panels), (right, &plan.right_panels)] {
         // Nothing on the right while a terminal is up: `right` is already `None` for
         // the default arrangement, and an assistant moved to the left is drawn beside
         // the shell rather than hidden under it.
         let Some(column) = column else {
             continue;
         };
-        for (slot, panel) in panels_on(app, column, side, wide) {
+        for (slot, panel) in panel_slots(column, panels) {
             match panel {
                 Panel::FileManager => files_area = Some(draw_files(frame, app, slot)),
+                Panel::SourceControl => draw_source_control(frame, app, slot),
                 Panel::Outline => {
                     draw_outline(frame, app, slot);
                 }
@@ -247,21 +571,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
         }
     }
 
-    let dividers = Dividers {
-        // A column is grabbable only where the shell has always put it. A panel that
-        // moved to the far side is resized with the arrow keys instead, because a
-        // divider whose meaning depended on the day would be one nobody could learn.
-        tree: left
-            .filter(|_| app.panels.on(Panel::FileManager, Side::Left))
-            .map(|left| left.x + left.width.saturating_sub(1)),
-        // The assistant is behind the terminal when one is attached, so there is no
-        // divider to grab there either.
-        sidebar: right
-            .filter(|_| app.panels.on(Panel::Assistant, Side::Right) && app.terminal.is_none())
-            .map(|right| right.x),
-        left: area.x,
-        right: area.right(),
-    };
+    let dividers = body_dividers(app, area, left, right);
 
     let mut editor_area = None;
     let mut terminal_area = None;
@@ -289,27 +599,90 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect) -> Viewports {
     }
 }
 
-/// The menu bar: the product's name, then one title per menu.
+/// One run of styled text and the style it draws with.
 ///
-/// It is chrome, not a modal: the bar is always drawn, so the menus are discoverable
-/// without a key list, and `F9` is only how the keyboard gets into it.
-fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
-    let dim = Style::default().fg(app.theme.text_muted());
-    let mut spans = vec![Span::styled(
-        " Acpilot ",
-        Style::default()
-            .fg(app.theme.accent())
-            .add_modifier(Modifier::BOLD),
-    )];
+/// Both shells read these runs: the hand-drawn path turns them into ratatui
+/// spans, and the Forge projection hands them to native `Text` elements.
+pub(crate) struct ShellSpan {
+    /// The cells the run covers.
+    pub text: String,
+    /// Foreground colour, or `Reset` for the terminal default.
+    pub fg: Color,
+    /// Background colour, or `Reset` for the terminal default.
+    pub bg: Color,
+    /// Whether the run is bold.
+    pub bold: bool,
+    /// Whether the run is italic.
+    pub italic: bool,
+    /// Whether to underline the run.
+    pub underline: bool,
+}
+
+impl ShellSpan {
+    /// A run for text and a ratatui style.
+    pub(crate) fn styled(text: impl Into<String>, style: Style) -> Self {
+        Self {
+            text: text.into(),
+            fg: style.fg.unwrap_or(Color::Reset),
+            bg: style.bg.unwrap_or(Color::Reset),
+            bold: style.add_modifier.contains(Modifier::BOLD),
+            italic: style.add_modifier.contains(Modifier::ITALIC),
+            underline: style.add_modifier.contains(Modifier::UNDERLINED),
+        }
+    }
+
+    /// A run from a ratatui span.
+    fn from_span(span: &Span<'_>) -> Self {
+        Self::styled(span.content.to_string(), span.style)
+    }
+
+    /// The run as a ratatui style.
+    fn style(&self) -> Style {
+        let mut style = Style::default();
+        if self.fg != Color::Reset {
+            style = style.fg(self.fg);
+        }
+        if self.bg != Color::Reset {
+            style = style.bg(self.bg);
+        }
+        if self.bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if self.italic {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
+        if self.underline {
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
+        style
+    }
+
+    /// The run as a ratatui span.
+    fn span(&self) -> Span<'static> {
+        Span::styled(self.text.clone(), self.style())
+    }
+}
+
+/// The menu bar's runs: the product name, the menu titles and the profile.
+///
+/// This is the one definition of the bar's text and style. The hand-drawn shell
+/// and the Forge projection both call it, so the two cannot drift apart.
+pub(crate) fn menubar_spans(app: &App) -> Vec<ShellSpan> {
+    let dim = app.theme.text_muted();
+    let mut spans = vec![ShellSpan {
+        text: " Acpilot ".to_owned(),
+        fg: app.theme.accent(),
+        bg: Color::Reset,
+        bold: true,
+        italic: false,
+        underline: false,
+    }];
     for (index, menu) in MENUS.iter().enumerate() {
         let chosen = app.menu.is_some_and(|state| state.open == index);
-        let style = if chosen {
-            Style::default()
-                .bg(app.theme.bg_panel())
-                .fg(app.theme.accent_high())
-                .add_modifier(Modifier::BOLD)
+        let (fg, bg, bold) = if chosen {
+            (app.theme.accent_high(), app.theme.bg_panel(), true)
         } else {
-            Style::default()
+            (Color::Reset, Color::Reset, false)
         };
         // The letter `Alt` opens it with is underlined in the title, which is how a
         // menu bar has named its own accelerators since before a terminal could
@@ -320,42 +693,85 @@ fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
             .iter()
             .position(|character| character.eq_ignore_ascii_case(&menu.mnemonic))
             .unwrap_or(0);
-        let (before, after): (String, String) = (
-            letters[..at].iter().collect(),
-            letters[at + 1..].iter().collect(),
-        );
-        spans.push(Span::styled(" ", style));
-        spans.push(Span::styled(before, style));
+        let before: String = letters[..at].iter().collect();
+        let after: String = letters[at + 1..].iter().collect();
+        let mut push = |text: String, underline: bool| {
+            if !text.is_empty() {
+                spans.push(ShellSpan {
+                    text,
+                    fg,
+                    bg,
+                    bold,
+                    italic: false,
+                    underline,
+                });
+            }
+        };
+        push(" ".to_owned(), false);
+        push(before, false);
         // The title's own character, not the mnemonic field: the bar keeps the label's
         // capital letter and only says which one `Alt` answers to.
-        spans.push(Span::styled(
-            letters[at].to_string(),
-            style.add_modifier(Modifier::UNDERLINED),
-        ));
-        spans.push(Span::styled(format!("{after} "), style));
-        spans.push(Span::styled(" ", dim));
+        push(letters[at].to_string(), true);
+        push(format!("{after} "), false);
+        spans.push(ShellSpan {
+            text: " ".to_owned(),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            italic: false,
+            underline: false,
+        });
     }
     // The right end of the bar is the one place the profile is always named: it is
     // what the daemon is serving, and a session is read in its terms.
-    spans.push(Span::styled("  f9 menus", dim));
+    spans.push(ShellSpan {
+        text: "  f9 menus".to_owned(),
+        fg: dim,
+        bg: Color::Reset,
+        bold: false,
+        italic: false,
+        underline: false,
+    });
     if !app.profile.is_empty() {
-        spans.push(Span::styled(format!(" · {} ", app.profile), dim));
+        spans.push(ShellSpan {
+            text: format!(" · {} ", app.profile),
+            fg: dim,
+            bg: Color::Reset,
+            bold: false,
+            italic: false,
+            underline: false,
+        });
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    spans
 }
 
-/// The list under an open menu, over the panes.
+/// One row of the open menu list, padded and styled for its two cells.
+pub(crate) struct MenuCardRow {
+    /// The label with its leading space and padding.
+    pub label: String,
+    /// The chord with its trailing space.
+    pub keys: String,
+    /// Whether this is the highlighted row.
+    pub chosen: bool,
+}
+
+/// The open menu list's geometry, title and rows.
 ///
-/// Returns where it landed, because the mouse needs to know what it can hit and the
-/// drawing is the only thing that knows.
-fn draw_menu_list(
-    frame: &mut Frame,
-    state: MenuState,
-    bar: Rect,
-    body: Rect,
-    theme: &Theme,
-) -> Option<MenuList> {
+/// The drawing, the Forge projection and the mouse all read this one answer.
+pub(crate) struct MenuCard {
+    /// The card's cells, border included.
+    pub rect: Rect,
+    /// The title, with the spaces around it.
+    pub title: String,
+    /// The rows the card has room for.
+    pub rows: Vec<MenuCardRow>,
+}
+
+/// The list under an open menu, or `None` when no list fits.
+pub(crate) fn menu_card(app: &App, area: Rect) -> Option<MenuCard> {
+    let state = app.menu.filter(|state| state.items)?;
     let menu = MENUS.get(state.open)?;
+    let [bar, body, _, _] = shell_rows(area);
     // Each row is a label and its chord, so the list is wide enough for the longest
     // pair and the gap between them: a shortcut clipped at the edge is a shortcut
     // nobody can read, which is the one thing a menu is for.
@@ -375,7 +791,7 @@ fn draw_menu_list(
     if height < 3 || bar.width < width {
         return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: bar.x
             + menu_title(state.open)
                 .0
@@ -384,19 +800,57 @@ fn draw_menu_list(
         width,
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" {} ", menu.title))
-        .border_style(Style::default().fg(theme.accent()));
     let inner = usize::from(width.saturating_sub(2));
-    let rows: Vec<Line> = menu
+    let rows = menu
         .items
         .iter()
+        .take(usize::from(height.saturating_sub(2)))
         .enumerate()
         .map(|(index, row)| {
-            let chosen = index == state.at;
-            let style = if chosen {
+            // The drawing pads the label rather than aligning the keys after it,
+            // because a person reads the chord column down.
+            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
+            MenuCardRow {
+                label: format!(" {:<label_width$}", row.label),
+                keys: format!("{} ", row.keys),
+                chosen: index == state.at,
+            }
+        })
+        .collect();
+    Some(MenuCard {
+        rect,
+        title: format!(" {} ", menu.title),
+        rows,
+    })
+}
+
+/// The menu bar: the product's name, then one title per menu.
+///
+/// It is chrome, not a modal. The shell always draws the bar, so the menus stay
+/// discoverable without a key list. `F9` is only how the keyboard gets into it.
+fn draw_menubar(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = menubar_spans(app).iter().map(ShellSpan::span).collect();
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The list under an open menu, over the panes.
+///
+/// Returns where it landed, because the mouse needs to know what it can hit and the
+/// drawing is the only thing that knows.
+fn draw_menu_list(frame: &mut Frame, app: &App, area: Rect) -> Option<MenuList> {
+    let card = menu_card(app, area)?;
+    let theme = &app.theme;
+    frame.render_widget(Clear, card.rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .title(card.title)
+        .border_style(Style::default().fg(theme.accent()));
+    let rows: Vec<Line> = card
+        .rows
+        .iter()
+        .map(|row| {
+            let style = if row.chosen {
                 Style::default()
                     .bg(theme.bg_panel())
                     .fg(theme.accent_high())
@@ -404,24 +858,18 @@ fn draw_menu_list(
             } else {
                 Style::default()
             };
-            // The label is padded rather than the keys aligned after it, because the
-            // chord column is what a person reads down.
-            let label_width = inner.saturating_sub(1 + row.keys.chars().count() + 1);
             Line::from(vec![
-                Span::styled(format!(" {:<label_width$}", row.label), style),
-                Span::styled(
-                    format!("{} ", row.keys),
-                    Style::default().fg(theme.text_muted()),
-                ),
+                Span::styled(row.label.clone(), style),
+                Span::styled(row.keys.clone(), Style::default().fg(theme.text_muted())),
             ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(rows).block(block), card);
+    frame.render_widget(Paragraph::new(rows).block(block), card.rect);
     Some(MenuList {
-        x: card.x,
-        y: card.y,
-        width: card.width,
-        rows: height.saturating_sub(2),
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        rows: card.rect.height.saturating_sub(2),
     })
 }
 
@@ -599,83 +1047,258 @@ fn pane_area(inner: Rect) -> PaneArea {
 /// furniture — the numbers, the git markers, the current line, where the caret
 /// is — and nothing that the desktop app would have to decide again.
 fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorArea> {
+    if app.buffer_tabs.is_empty() && app.diff_tabs.is_empty() {
+        return draw_editor_empty(frame, app, area);
+    }
     let [strip, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+    draw_tab_strip(frame, app, strip);
+    app.tab_strip_area = Some(pane_area(strip));
+    if app.active_diff().is_some() {
+        draw_diff_tab(frame, app, body);
+        return None;
+    }
+    if app.editor.is_none() {
+        return draw_editor_empty(frame, app, body);
+    }
+    draw_editor_body(frame, app, body)
+}
+
+/// The active changed-file diff in the hand-drawn shell.
+fn draw_diff_tab(frame: &mut Frame, app: &mut App, area: Rect) {
+    let [toolbar, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+    draw_diff_toolbar(frame, app, toolbar);
+    let theme = app.theme.clone();
+    let Some(tab) = app.active_diff() else {
+        return;
+    };
+    if tab.patch.trim().is_empty() {
+        frame.render_widget(
+            Paragraph::new("no diff for this path yet · s stages it")
+                .style(Style::default().fg(theme.text_muted())),
+            body,
+        );
+        return;
+    }
+    let lines: Vec<Line<'static>> = tab
+        .patch
+        .lines()
+        .skip(tab.offset)
+        .take(usize::from(body.height))
+        .map(|line| diff_line(line, &theme))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), body);
+}
+
+/// The diff toolbar: the view-mode button and the path.
+fn draw_diff_toolbar(frame: &mut Frame, app: &mut App, area: Rect) {
+    let Some(tab) = app.active_diff() else {
+        return;
+    };
+    let split = tab.split;
+    let path = tab.path.clone();
+    let theme = app.theme.clone();
+    let label = if split { " Split " } else { " Unified " };
+    let button = format!("[{label}]");
+    let width = u16::try_from(button.chars().count()).unwrap_or(u16::MAX);
+    app.diff_button_area = Some(PaneArea {
+        x: area.x,
+        y: area.y,
+        width,
+        height: 1,
+    });
+    let spans = vec![
+        Span::styled(
+            button,
+            Style::default()
+                .bg(theme.accent())
+                .fg(theme.bg())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {path} · click the mode button or press m"),
+            Style::default().fg(theme.text_muted()),
+        ),
+    ];
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The editor pane before a buffer opens.
+fn draw_editor_empty(frame: &mut Frame, app: &App, area: Rect) -> Option<EditorArea> {
     let theme = app.theme.clone();
     let focused = app.focus == Focus::Editor;
-    let Some(editor) = app.editor.as_mut() else {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title(" Editor ")
-            .border_style(border_style(focused, &theme));
-        frame.render_widget(
-            Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
-                .style(Style::default().fg(theme.text_muted()))
-                .block(block),
-            area,
-        );
-        return None;
-    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Editor ")
+        .border_style(border_style(focused, &theme));
+    frame.render_widget(
+        Paragraph::new("no buffer is open\nthe tree opens one — P6-6")
+            .style(Style::default().fg(theme.text_muted()))
+            .block(block),
+        area,
+    );
+    None
+}
 
+/// One centre tab's label and detail, for the strip and the mouse.
+pub(crate) struct TabCell {
+    /// Which tab the cells switch to.
+    pub tab: ActiveTab,
+    /// The tab's label, padding included.
+    pub label: String,
+    /// Whether the tab is a preview.
+    pub preview: bool,
+}
+
+/// The centre tabs in strip order: each file, then each changed-file diff.
+pub(crate) fn tab_cells(app: &App) -> Vec<TabCell> {
+    let mut cells = Vec::new();
+    for (index, tab) in app.buffer_tabs.iter().enumerate() {
+        let Some(editor) = app.buffer_pane(index) else {
+            continue;
+        };
+        cells.push(TabCell {
+            tab: ActiveTab::Buffer(index),
+            // A `+` marks edits that are not in the file. The undo history
+            // holds that answer, not a flag. Undo back to the loaded text
+            // and the mark goes away.
+            label: format!(
+                " {}{} ",
+                editor.tab(),
+                if editor.dirty() { " +" } else { "" }
+            ),
+            preview: tab.preview,
+        });
+    }
+    for (index, tab) in app.diff_tabs.iter().enumerate() {
+        let name = tab.path.rsplit('/').next().unwrap_or(&tab.path);
+        cells.push(TabCell {
+            tab: ActiveTab::Diff(index),
+            label: format!(" {name} diff "),
+            preview: tab.preview,
+        });
+    }
+    cells
+}
+
+/// The tab strip's runs, or the prompt that replaces it.
+///
+/// Both shells read these runs: the hand-drawn path turns them into ratatui
+/// spans, and the Forge projection hands them to native `Text` elements.
+pub(crate) fn tab_strip_runs(app: &App) -> Vec<ShellSpan> {
+    let theme = &app.theme;
     // A prompt replaces the tab strip rather than covering the buffer: the query
     // is a question about the text, and the text it is about has to stay visible
     // while it is typed.
-    match editor.prompt() {
-        Some(prompt) => {
-            let (sigil, rest) = match prompt.kind {
-                PromptKind::Find => ('/', ""),
-                PromptKind::Line => (':', "line"),
-                PromptKind::Command => (':', ""),
-            };
-            let hint = if rest.is_empty() {
-                String::new()
-            } else {
-                format!(" ({rest})")
-            };
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled(
-                        format!(" {sigil}"),
-                        Style::default()
-                            .bg(theme.bg_panel())
-                            .fg(theme.accent_high())
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        format!("{}{hint}", prompt.text),
-                        Style::default().bg(theme.bg_panel()),
-                    ),
-                ])),
-                strip,
-            );
-            if focused {
-                let column = u16::try_from(2 + prompt.text.chars().count()).unwrap_or(u16::MAX);
-                frame.set_cursor_position((strip.x + column, strip.y));
-            }
-        }
-        None => {
-            let tab = Line::from(vec![
-                Span::styled(
-                    // A `+` while the buffer holds edits that are not in the file,
-                    // which is the history's answer rather than a flag's: undo back
-                    // to what was opened and the mark goes away by itself.
-                    format!(
-                        " {}{} ",
-                        editor.tab(),
-                        if editor.dirty() { " +" } else { "" }
-                    ),
-                    Style::default()
-                        .bg(theme.bg_panel())
-                        .fg(theme.accent_high())
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    format!(" {} ", editor.language()),
-                    Style::default().fg(theme.text_muted()),
-                ),
-            ]);
-            frame.render_widget(Paragraph::new(tab), strip);
-        }
+    if matches!(app.active_tab, ActiveTab::Buffer(_))
+        && let Some(editor) = app.editor.as_ref()
+        && let Some(prompt) = editor.prompt()
+    {
+        let (sigil, rest) = match prompt.kind {
+            PromptKind::Find => ('/', ""),
+            PromptKind::Line => (':', "line"),
+            PromptKind::Command => (':', ""),
+        };
+        let hint = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" ({rest})")
+        };
+        return vec![
+            ShellSpan::styled(
+                format!(" {sigil}"),
+                Style::default()
+                    .bg(theme.bg_panel())
+                    .fg(theme.accent_high())
+                    .add_modifier(Modifier::BOLD),
+            ),
+            ShellSpan::styled(
+                format!("{}{hint}", prompt.text),
+                Style::default().bg(theme.bg_panel()),
+            ),
+        ];
     }
+    let mut runs = Vec::new();
+    for cell in tab_cells(app) {
+        let active = cell.tab == app.active_tab;
+        let mut style = if active {
+            Style::default()
+                .bg(theme.bg_panel())
+                .fg(theme.accent_high())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_muted())
+        };
+        if cell.preview {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
+        runs.push(ShellSpan::styled(cell.label, style));
+        let close = if active {
+            Style::default().fg(theme.accent_high())
+        } else {
+            Style::default().fg(theme.text_muted())
+        };
+        runs.push(ShellSpan::styled("× ", close));
+    }
+    runs
+}
+
+/// Where the centre tab strip was drawn, when the centre is showing.
+#[cfg(feature = "forge")]
+pub(crate) fn tab_strip_area(app: &App, area: Rect) -> Option<PaneArea> {
+    if app.terminal.is_some() || (app.buffer_tabs.is_empty() && app.diff_tabs.is_empty()) {
+        return None;
+    }
+    let centre = editor_centre(app, area);
+    Some(PaneArea {
+        x: centre.x,
+        y: centre.y,
+        width: centre.width,
+        height: 1,
+    })
+}
+
+/// The editor's column of the body in the shell's layout.
+#[cfg(feature = "forge")]
+pub(crate) fn editor_centre(app: &App, area: Rect) -> Rect {
+    let body = shell_rows(area)[1];
+    let plan = body_plan(app, body);
+    split_body(body, &plan).1
+}
+
+/// Where the tab strip's query caret sits, when an editor prompt has the keys.
+#[cfg(feature = "forge")]
+pub(crate) fn prompt_cursor(app: &App, area: Rect) -> Option<(u16, u16)> {
+    let editor = app.editor.as_ref()?;
+    let prompt = editor.prompt()?;
+    if app.terminal.is_some() || app.focus != Focus::Editor {
+        return None;
+    }
+    let centre = editor_centre(app, area);
+    let column = u16::try_from(2 + prompt.text.chars().count()).unwrap_or(u16::MAX);
+    Some((centre.x + column, centre.y))
+}
+
+/// The editor's tab strip, or the prompt that replaces it.
+fn draw_tab_strip(frame: &mut Frame, app: &mut App, strip: Rect) {
+    let focused = app.focus == Focus::Editor;
+    let prompt = app
+        .editor
+        .as_ref()
+        .and_then(|editor| editor.prompt())
+        .map(|prompt| prompt.text.chars().count());
+    let spans: Vec<Span> = tab_strip_runs(app).iter().map(ShellSpan::span).collect();
+    frame.render_widget(Paragraph::new(Line::from(spans)), strip);
+    if focused && let Some(typed) = prompt {
+        let column = u16::try_from(2 + typed).unwrap_or(u16::MAX);
+        frame.set_cursor_position((strip.x + column, strip.y));
+    }
+}
+
+/// The editor buffer under its tab strip.
+fn draw_editor_body(frame: &mut Frame, app: &mut App, body: Rect) -> Option<EditorArea> {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::Editor;
+    let editor = app.editor.as_mut()?;
 
     let title = if editor.find().is_empty() {
         String::new()
@@ -699,9 +1322,9 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
     let inner = block.inner(body);
     frame.render_widget(block, body);
 
-    // The pane learns its size here and answers with the cells it built for it:
-    // this is the one place a viewport is measured, so a resize cannot leave the
-    // gutter and the text disagreeing about where the text begins.
+    // The pane learns its size here and answers with the cells it built for it.
+    // The pane measures its viewport in this one place. A resize cannot leave the gutter
+    // and the text disagreeing about where the text's first column sits.
     editor.resize(usize::from(inner.height), usize::from(inner.width));
     let gutter = editor.gutter();
     let current = editor.current_line();
@@ -777,8 +1400,8 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         frame.set_cursor_position((x.max(inner.x), y.min(inner.bottom().saturating_sub(1))));
     }
 
-    // The pane is the only thing that knows where its text begins, so it says,
-    // rather than the mouse repeating the border and the gutter arithmetic.
+    // The pane is the only thing that knows where its text's first column sits,
+    // so it says. The mouse does not repeat the border and the gutter arithmetic.
     Some(EditorArea {
         pane: PaneArea {
             x: inner.x,
@@ -788,40 +1411,6 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) -> Option<EditorAre
         },
         gutter: u16::try_from(gutter).unwrap_or(u16::MAX),
     })
-}
-
-/// The panels drawn in one column, each with the cells it may fill.
-///
-/// A column with one panel gives it everything. A column with two halves it: the
-/// workspace above the agent, because a person opens a file to show it to the agent,
-/// and the two have different jobs — a tree is scanned a row at a time, a transcript
-/// is read in paragraphs, and neither wants the other's room.
-fn panels_on(app: &App, column: Rect, side: Side, wide: bool) -> Vec<(Rect, Panel)> {
-    // A narrow window is the file manager's exception, not the assistant's: the tree
-    // folds away and the agent keeps its column.
-    let stack: Vec<Panel> = app
-        .panels
-        .stack(side)
-        .into_iter()
-        .filter(|panel| wide || *panel != Panel::FileManager)
-        .filter(|panel| app.show_outline || *panel != Panel::Outline)
-        .filter(|panel| app.show_references || *panel != Panel::References)
-        .filter(|panel| app.show_map || *panel != Panel::ProjectMap)
-        .filter(|panel| app.show_assistant || *panel != Panel::Assistant)
-        .collect();
-    if stack.is_empty() {
-        return Vec::new();
-    }
-    // Equal shares however many panels are on the side: a column is a place, and a
-    // pane that is on screen gets a third of it rather than nothing.
-    let count = u32::try_from(stack.len()).unwrap_or(1);
-    let slots: Vec<Rect> = Layout::vertical(std::iter::repeat_n(
-        Constraint::Ratio(1, count),
-        stack.len(),
-    ))
-    .split(column)
-    .to_vec();
-    slots.into_iter().zip(stack).collect()
 }
 
 /// The outline panel: one row per definition in the open buffer.
@@ -1604,18 +2193,19 @@ fn pane_origin(terminal: &acpilot_proto::terminal::TerminalSummary) -> Option<St
     Some(format!("{workspace} on {host}"))
 }
 
-/// The status line: connection, profile, which pane has the keys and where it runs,
-/// the cursor, and what just happened.
+/// The status line's runs: connection, profile, which pane has the keys and where
+/// it runs, the cursor, and what just happened.
 ///
-/// The order is the order a person reads it — is it alive, what am I in, where am I,
-/// what did it say — and the address is last because it is the thing that is almost
-/// always the same.
-fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+/// People read it in one order: is it alive, what am I in, where am I, and what
+/// did it say. The address comes last because it is almost always the same. The
+/// hand-drawn shell and the Forge projection both call this, so the two cannot
+/// drift apart.
+pub(crate) fn status_runs(app: &App, width: u16) -> Vec<ShellSpan> {
     use acpilot_proto::host::TransportState;
 
     let dim = Style::default().fg(app.theme.text_muted());
-    let narrow = area.width < 100;
-    let mut spans = vec![Span::styled(
+    let narrow = width < 100;
+    let mut spans = vec![ShellSpan::styled(
         if app.connected { " ● " } else { " ○ " },
         Style::default().fg(if app.connected {
             app.theme.success()
@@ -1634,17 +2224,17 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             TransportState::Reconciling => Some(("reconnecting ", app.theme.accent_high())),
         };
         if let Some((word, colour)) = badge {
-            spans.push(Span::styled(word, Style::default().fg(colour)));
+            spans.push(ShellSpan::styled(word, Style::default().fg(colour)));
         }
     }
     if !app.profile.is_empty() {
-        spans.push(Span::styled(
+        spans.push(ShellSpan::styled(
             format!("{} ", app.profile),
             Style::default().fg(app.theme.accent_high()),
         ));
-        spans.push(Span::styled("· ", dim));
+        spans.push(ShellSpan::styled("· ", dim));
     }
-    spans.push(Span::styled(
+    spans.push(ShellSpan::styled(
         format!("{} ", app.focus.label()),
         Style::default().fg(app.theme.accent()),
     ));
@@ -1656,11 +2246,11 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         .as_ref()
         .and_then(|pane| pane_origin(&pane.summary))
     {
-        spans.push(Span::styled(format!("· no session · {origin} "), dim));
+        spans.push(ShellSpan::styled(format!("· no session · {origin} "), dim));
     }
     if let Some(editor) = &app.editor {
         let (line, column) = editor.position();
-        spans.push(Span::styled(format!("· {line}:{column} "), dim));
+        spans.push(ShellSpan::styled(format!("· {line}:{column} "), dim));
         // What the language server says about this file, counted the way the gutter
         // marks it. Silence when there is nothing wrong, and silence when nothing was
         // asked: this line has no room to say "unchecked" in a way that reads.
@@ -1674,7 +2264,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             .filter(|problem| problem.severity == acpilot_proto::file::DiagnosticSeverity::Warning)
             .count();
         if errors + warnings > 0 {
-            spans.push(Span::styled(
+            spans.push(ShellSpan::styled(
                 format!("· {errors}E {warnings}W "),
                 Style::default().fg(if errors > 0 {
                     app.theme.danger()
@@ -1687,7 +2277,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         // being started and an index being built, which is seconds, and a gutter that
         // has not moved in seconds must not read as a clean file.
         if app.diagnostics_pending {
-            spans.push(Span::styled("· checking ", dim));
+            spans.push(ShellSpan::styled("· checking ", dim));
         }
     }
     // What the sessions hold, from the same readings the bar draws. A `~` is the
@@ -1695,22 +2285,116 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     // silence instead of a zero nobody measured.
     if let Some(tokens) = app.used_tokens {
         let mark = if app.tokens_estimated { "~" } else { "" };
-        spans.push(Span::styled(
+        spans.push(ShellSpan::styled(
             format!("· {mark}{} tokens ", acpilot_stats::tokens(tokens)),
             dim,
         ));
     }
-    spans.push(Span::styled("· ", dim));
-    spans.push(Span::raw(app.status.clone()));
+    spans.push(ShellSpan::styled("· ", dim));
+    spans.push(ShellSpan::styled(app.status.clone(), Style::default()));
     // The address is the one thing on the bar that rarely changes, so a narrow
     // terminal spends its width on the status instead.
     if !narrow {
-        spans.push(Span::styled(format!("  {} ", app.daemon), dim));
+        spans.push(ShellSpan::styled(format!("  {} ", app.daemon), dim));
     }
+    let badge = lsb_runs(app);
+    if badge.is_empty() {
+        return spans;
+    }
+    let badge_width = spans_width(&badge);
+    let available = usize::from(width).saturating_sub(badge_width);
+    let mut fitted = clip_runs(spans, available);
+    let used = spans_width(&fitted);
+    if available > used {
+        fitted.push(ShellSpan::styled(
+            " ".repeat(available - used),
+            Style::default(),
+        ));
+    }
+    fitted.extend(badge);
+    fitted
+}
+
+/// The language-server badge: language, server, and whether that server is here.
+///
+/// No tab carries this any more. One badge at the right of the status line names
+/// the open file's language and the server that answers it.
+pub(crate) fn lsb_runs(app: &App) -> Vec<ShellSpan> {
+    let Some(editor) = app.editor.as_ref() else {
+        return Vec::new();
+    };
+    let language = editor.language();
+    let row = app
+        .lsp_servers
+        .iter()
+        .find(|server| server.languages.iter().any(|named| named == language));
+    let (text, colour) = match row {
+        Some(server) if server.installed => (
+            format!(" {language} · {} ", server.id),
+            app.theme.accent_high(),
+        ),
+        Some(server) => (
+            format!(" {language} · {} · not installed ", server.id),
+            app.theme.warning(),
+        ),
+        None => (format!(" {language} · no server "), app.theme.text_muted()),
+    };
+    vec![ShellSpan::styled(
+        text,
+        Style::default().fg(colour).add_modifier(Modifier::BOLD),
+    )]
+}
+
+/// Where the badge sits at the right of the status line.
+pub(crate) fn lsb_area(app: &App, area: Rect) -> Option<PaneArea> {
+    let runs = lsb_runs(app);
+    if runs.is_empty() {
+        return None;
+    }
+    let wanted = u16::try_from(spans_width(&runs)).unwrap_or(u16::MAX);
+    let width = wanted.min(area.width);
+    Some(PaneArea {
+        x: area.x + area.width - width,
+        y: area.y,
+        width,
+        height: 1,
+    })
+}
+
+/// The cells a list of runs takes.
+fn spans_width(runs: &[ShellSpan]) -> usize {
+    runs.iter().map(|run| run.text.chars().count()).sum()
+}
+
+/// Keep the runs that fit in `width` cells, dropping the tail.
+fn clip_runs(runs: Vec<ShellSpan>, width: usize) -> Vec<ShellSpan> {
+    let mut left = width;
+    let mut out = Vec::with_capacity(runs.len());
+    for mut run in runs {
+        if left == 0 {
+            break;
+        }
+        let count = run.text.chars().count();
+        if count > left {
+            run.text = run.text.chars().take(left).collect();
+        }
+        left = left.saturating_sub(run.text.chars().count());
+        out.push(run);
+    }
+    out
+}
+
+/// Draw the status line from its runs.
+fn draw_status(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.lsb_area = lsb_area(app, area);
+    let spans: Vec<Span> = status_runs(app, area.width)
+        .iter()
+        .map(ShellSpan::span)
+        .collect();
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// The stats bar: one segment per integration, in the daemon's order.
+/// The stats bar's runs: one segment per integration, in the daemon's order.
 ///
 /// The rows arrive already measured — `acpilot_stats::Row`, the same value the
 /// desktop app and the page draw — so this function is cells and colours, not
@@ -1720,20 +2404,18 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
 ///
 /// `F4` swaps every number for the source behind it: a bar has no room for
 /// provenance, and provenance is the difference between a measurement and a guess.
-fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
+/// The hand-drawn shell and the Forge projection both call this, so the two
+/// cannot drift apart.
+pub(crate) fn stats_runs(app: &App, width: u16) -> Vec<ShellSpan> {
     let dim = Style::default().fg(app.theme.text_muted());
     if app.integrations.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Span::styled(" stats · no integrations ", dim)),
-            area,
-        );
-        return;
+        return vec![ShellSpan::styled(" stats · no integrations ", dim)];
     }
     // The bar shrinks before it drops a row: a row that vanished because a window
     // narrowed is a row a person cannot check, and listing quiet integrations is
     // only worth doing if the list is stable. Even the last level can run out of
     // room, so whatever still does not fit is counted rather than silently gone.
-    let width = usize::from(area.width);
+    let width = usize::from(width);
     let room = [Room::Full, Room::Figures, Room::Tracks]
         .into_iter()
         .find(|room| bar_width(&app.integrations, app, *room) <= width)
@@ -1763,6 +2445,15 @@ fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
     if hidden > 0 {
         spans.push(Span::styled(format!(" │ +{hidden} "), dim));
     }
+    spans.iter().map(ShellSpan::from_span).collect()
+}
+
+/// Draw the stats bar from its runs.
+fn draw_stats(frame: &mut Frame, app: &App, area: Rect) {
+    let spans: Vec<Span> = stats_runs(app, area.width)
+        .iter()
+        .map(ShellSpan::span)
+        .collect();
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -2336,6 +3027,7 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
         Focus::Outline
         | Focus::References
         | Focus::ProjectMap
+        | Focus::SourceControl
         | Focus::Transcript
         | Focus::Terminal => None,
     };
@@ -2347,6 +3039,11 @@ fn keys_for(app: &App) -> (&'static str, Vec<(String, &'static str)>) {
             // the one that plans is not a verb a person should be able to bind.
             rows.push(("f12".to_owned(), "go to definition"));
             rows.push(("shift-f12".to_owned(), "find references"));
+            rows.push(("ctrl-enter".to_owned(), "promote preview"));
+            rows.push(("ctrl-w".to_owned(), "close tab"));
+        }
+        if context == Context::Files {
+            rows.push(("ctrl-enter".to_owned(), "open normal tab"));
         }
         return (app.focus.label(), rows);
     }
@@ -2380,6 +3077,16 @@ fn pane_keys(focus: Focus) -> &'static [(&'static str, &'static str)] {
             ("enter", "read its summary"),
             ("r", "read the map again"),
             ("esc", "back to the buffer"),
+        ],
+        Focus::SourceControl => &[
+            ("j / k", "choose a changed file"),
+            ("enter", "preview its diff"),
+            ("ctrl-enter", "open its diff tab"),
+            ("t", "tree or flat view"),
+            ("s / u", "stage or unstage"),
+            ("d / x", "discard or check out"),
+            ("c", "compose the commit"),
+            ("esc", "close the panel"),
         ],
         Focus::Terminal => &[
             ("ctrl-t", "leave the pane"),
@@ -2545,23 +3252,22 @@ fn permission_hint(request: &PermissionRequest, at: usize, total: usize) -> Stri
     parts.join(" · ")
 }
 
-/// The source-control pane: changed paths on the left, the selected file's diff
-/// on the right.
+/// The source-control panel: a docked list of changed paths.
 ///
-/// Modal because it is about the repository rather than the buffer, and because its
-/// writes — moving a path across the index, restoring the working tree, then
-/// committing — are decisions that should not be one keystroke away from a pane that
-/// edits text. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that `y`
-/// accepts, and the composer still accepts the commit.
-fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(source) = &app.source else {
+/// Shaped like the file manager: a border, a header row with the view button,
+/// the changed-file rows, and a hint row. The button at the top switches between
+/// the nested tree and the flat list. `t` does the same from the keyboard. A
+/// click on a file or `Enter` opens its diff in a new editor tab and the panel
+/// stays up. `s`/`u` stage and unstage, `d`/`x` arm a discard or checkout that
+/// `y` accepts, and the composer still accepts the commit.
+fn draw_source_control(frame: &mut Frame, app: &mut App, area: Rect) {
+    let theme = app.theme.clone();
+    let focused = app.focus == Focus::SourceControl;
+    let Some(source) = app.source.as_mut() else {
         return;
     };
-    let card = middle(area, 110, 88);
-    if card.width < 50 || card.height < 8 {
-        return;
-    }
-    frame.render_widget(Clear, card);
+    source.files_area = None;
+    source.toggle_area = None;
     let branch = source.status.branch.as_deref().unwrap_or("(detached)");
     let block = Block::default()
         .borders(Borders::ALL)
@@ -2570,130 +3276,125 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
             source.status.files.len(),
             source.staged()
         ))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
-    let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
-    let files_width = (body.width / 3).clamp(18, 38);
-    let [files, patch] =
-        Layout::horizontal([Constraint::Length(files_width), Constraint::Min(10)]).areas(body);
+        .border_style(border_style(focused, &theme));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
 
-    if source.loading {
+    let [top, body, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    let label = match source.view {
+        SourceView::Tree => " Tree ",
+        SourceView::Flat => " Flat ",
+    };
+    let button = format!("[{label}]");
+    let width = u16::try_from(button.chars().count()).unwrap_or(u16::MAX);
+    source.toggle_area = Some(PaneArea {
+        x: top.x,
+        y: top.y,
+        width,
+        height: 1,
+    });
+    let header = vec![
+        Span::styled(
+            button,
+            Style::default()
+                .bg(theme.accent())
+                .fg(theme.bg())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            " click or t".to_owned(),
+            Style::default().fg(theme.text_muted()),
+        ),
+    ];
+    frame.render_widget(Paragraph::new(Line::from(header)), top);
+
+    let files = body;
+    if let Some(error) = &source.error {
         frame.render_widget(
-            Paragraph::new("reading the index…").style(Style::default().fg(app.theme.text_muted())),
+            Paragraph::new(error.as_str())
+                .style(Style::default().fg(theme.danger()))
+                .wrap(Wrap { trim: false }),
+            files,
+        );
+    } else if source.loading {
+        frame.render_widget(
+            Paragraph::new("reading the index…").style(Style::default().fg(theme.text_muted())),
             files,
         );
     } else if source.status.files.is_empty() {
         frame.render_widget(
-            Paragraph::new("no changed files").style(Style::default().fg(app.theme.text_muted())),
+            Paragraph::new("no changed files").style(Style::default().fg(theme.text_muted())),
             files,
         );
     } else {
-        let start = first_visible(
-            source.selected,
-            source.status.files.len(),
-            usize::from(files.height),
-        );
-        let rows: Vec<Line<'static>> = source
-            .status
-            .files
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(usize::from(files.height))
-            .map(|(index, entry)| {
-                let chosen = index == source.selected;
-                let style = if chosen {
-                    Style::default()
-                        .fg(app.theme.accent_high())
-                        .bg(app.theme.bg_panel())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(app.theme.text())
-                };
-                let marks = format!(
-                    "{}{} ",
-                    change_letter(entry.index),
-                    change_letter(entry.worktree)
-                );
-                let mark_style = Style::default()
-                    .fg(change_colour(entry.worktree, &app.theme))
-                    .bg(if chosen {
-                        app.theme.bg_panel()
+        source.files_area = Some(pane_area(files));
+        let list = source.rows();
+        let height = usize::from(files.height).max(1);
+        let start = first_visible(source.selected_row(), list.len(), height);
+        source.list_first = start;
+        let mut rows: Vec<Line<'static>> = Vec::new();
+        for row in list.iter().skip(start).take(height) {
+            match row {
+                SourceRow::Dir { depth, label } => {
+                    let indent = "  ".repeat(usize::from(*depth));
+                    rows.push(Line::from(Span::styled(
+                        format!("  {indent}▾ {label}"),
+                        Style::default().fg(theme.text_muted()),
+                    )));
+                }
+                SourceRow::File {
+                    index,
+                    depth,
+                    label,
+                } => {
+                    let chosen = *index == source.selected;
+                    let style = if chosen {
+                        Style::default()
+                            .fg(theme.accent_high())
+                            .bg(theme.bg_panel())
+                            .add_modifier(Modifier::BOLD)
                     } else {
-                        app.theme.bg()
-                    });
-                Line::from(vec![
-                    Span::styled(marks, mark_style),
-                    Span::styled(entry.path.clone(), style),
-                ])
-            })
-            .collect();
+                        Style::default().fg(theme.text())
+                    };
+                    let entry = source.status.files.get(*index);
+                    let marks = entry.map_or_else(
+                        || "·· ".to_owned(),
+                        |entry| {
+                            format!(
+                                "{}{} ",
+                                change_letter(entry.index),
+                                change_letter(entry.worktree)
+                            )
+                        },
+                    );
+                    let mark_style = Style::default()
+                        .fg(entry.map_or(theme.text_muted(), |entry| {
+                            change_colour(entry.worktree, &theme)
+                        }))
+                        .bg(if chosen { theme.bg_panel() } else { theme.bg() });
+                    let marker = if chosen { "▸" } else { " " };
+                    let indent = "  ".repeat(usize::from(*depth));
+                    rows.push(Line::from(vec![
+                        Span::styled(format!("{marker}{indent}"), style),
+                        Span::styled(marks, mark_style),
+                        Span::styled(label.clone(), style),
+                    ]));
+                }
+            }
+        }
         frame.render_widget(Paragraph::new(rows), files);
     }
-    if let Some(error) = &source.error {
-        frame.render_widget(
-            Paragraph::new(error.as_str())
-                .style(Style::default().fg(app.theme.danger()))
-                .wrap(Wrap { trim: false }),
-            patch,
-        );
-    } else if source.loading {
-        frame.render_widget(
-            Paragraph::new("reading the diff…").style(Style::default().fg(app.theme.text_muted())),
-            patch,
-        );
-    } else {
-        let lines = source.source_lines();
-        if lines.is_empty() {
-            frame.render_widget(
-                Paragraph::new("no diff for this path yet · s stages it")
-                    .style(Style::default().fg(app.theme.text_muted()))
-                    .wrap(Wrap { trim: false }),
-                patch,
-            );
-        } else {
-            let height = usize::from(patch.height);
-            let rows: Vec<Line<'static>> = lines
-                .into_iter()
-                .skip(source.scroll)
-                .take(height)
-                .map(|line| {
-                    if line.heading {
-                        Line::from(Span::styled(
-                            line.text,
-                            Style::default()
-                                .fg(app.theme.accent())
-                                .add_modifier(Modifier::BOLD),
-                        ))
-                    } else if line.selected_hunk {
-                        diff_line(&line.text, &app.theme)
-                            .style(Style::default().bg(app.theme.bg_panel()))
-                    } else {
-                        diff_line(&line.text, &app.theme)
-                    }
-                })
-                .collect();
-            frame.render_widget(Paragraph::new(rows), patch);
-        }
-    }
 
-    let total = source.source_lines().len();
-    let position = if total > 0 {
-        format!(
-            " · lines {}-{}",
-            source.scroll + 1,
-            (source.scroll + usize::from(patch.height)).min(total)
-        )
-    } else {
-        String::new()
-    };
     let footer_text = source.pending.as_ref().map_or_else(
-        || {
-            format!(
-                " j/k file · h/l hunk · S stage hunk · s/u index · d discard · x checkout · c compose · g draft · esc{position} "
-            )
-        },
+        || " enter diff · t view ".to_owned(),
         |pending| {
             format!(
                 " {} {}? y confirms · n cancels ",
@@ -2704,7 +3405,7 @@ fn draw_source_control(frame: &mut Frame, app: &App, area: Rect) {
     );
     let footer_line = Line::from(Span::styled(
         footer_text,
-        Style::default().fg(app.theme.warning()),
+        Style::default().fg(theme.warning()),
     ));
     frame.render_widget(Paragraph::new(footer_line), footer);
 }
@@ -3320,18 +4021,37 @@ fn draw_agent_pin(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), card);
 }
 
-/// The same question about a language server: a program a pack introduced, whose
-/// bytes changed since somebody approved it.
+/// One row of an overlay card: text, colour, and weight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayRow {
+    /// The line's text.
+    pub text: String,
+    /// Its foreground colour.
+    pub fg: Color,
+    /// Whether it is bold.
+    pub bold: bool,
+}
+
+/// One overlay as a title, a border colour and rows.
 ///
-/// A card for the reason the agent's is: the answer decides which program a caret's
-/// questions go to, and a decision taken from a status line is one nobody read.
-fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
-    let card = centred(area);
-    frame.render_widget(Clear, card);
-    let Some(language) = app.lsp_pin.as_deref() else {
-        return;
-    };
-    let mut lines: Vec<Line> = Vec::new();
+/// The hand-drawn shell draws this with ratatui widgets. The Forge document
+/// draws the same rect and rows with native `Clear`, `Block` and `Text`.
+/// The two paths cannot disagree about the words or where the card sits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayCard {
+    /// The title inside the top border.
+    pub title: String,
+    /// The border colour.
+    pub border: Color,
+    /// Top-to-bottom rows.
+    pub rows: Vec<OverlayRow>,
+}
+
+/// The language-server trust question, as card state.
+pub(crate) fn lsp_pin_card(app: &App, area: Rect) -> Option<(Rect, OverlayCard)> {
+    let language = app.lsp_pin.as_deref()?;
+    let theme = &app.theme;
+    let mut rows: Vec<OverlayRow> = Vec::new();
     let row = app.lsp_servers.iter().find(|server| {
         server
             .languages
@@ -3340,42 +4060,179 @@ fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
     });
     match row {
         Some(server) => {
-            lines.push(Line::from(Span::styled(
-                match &server.extension {
+            rows.push(OverlayRow {
+                text: match &server.extension {
                     Some(pack) => format!("Trust {} from {pack}?", server.command),
                     None => format!("Trust {}?", server.command),
                 },
-                Style::default()
-                    .fg(app.theme.text())
-                    .add_modifier(Modifier::BOLD),
-            )));
-            lines.push(Line::from(Span::styled(
-                "its program changed since it was approved",
-                Style::default().fg(app.theme.text_muted()),
-            )));
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                format!("for {language}"),
-                Style::default().fg(app.theme.accent_high()),
-            )));
+                fg: theme.text(),
+                bold: true,
+            });
+            rows.push(OverlayRow {
+                text: "its program changed since it was approved".to_owned(),
+                fg: theme.text_muted(),
+                bold: false,
+            });
+            rows.push(OverlayRow {
+                text: String::new(),
+                fg: theme.text(),
+                bold: false,
+            });
+            rows.push(OverlayRow {
+                text: format!("for {language}"),
+                fg: theme.accent_high(),
+                bold: false,
+            });
         }
         // The list moved under the question; naming the gap is better than a card
         // whose `y` would approve a row that is not listed any more.
-        None => lines.push(Line::from(Span::styled(
-            format!("no language server is listed for {language} any more"),
-            Style::default().fg(app.theme.danger()),
-        ))),
+        None => rows.push(OverlayRow {
+            text: format!("no language server is listed for {language} any more"),
+            fg: theme.danger(),
+            bold: false,
+        }),
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "y approves · n leaves it unapproved",
-        Style::default().fg(app.theme.accent()),
-    )));
+    rows.push(OverlayRow {
+        text: String::new(),
+        fg: theme.text(),
+        bold: false,
+    });
+    rows.push(OverlayRow {
+        text: "y approves · n leaves it unapproved".to_owned(),
+        fg: theme.accent(),
+        bold: false,
+    });
+    Some((
+        centred(area),
+        OverlayCard {
+            title: "Approve a language server".to_owned(),
+            border: theme.warning(),
+            rows,
+        },
+    ))
+}
+
+/// The language-server badge picker, as card state.
+pub(crate) fn lsp_picker_card(app: &App, area: Rect) -> Option<(Rect, OverlayCard)> {
+    let picker = app.lsp_picker.as_ref()?;
+    let theme = &app.theme;
+    let mut rows = vec![
+        OverlayRow {
+            text: format!("for {}", picker.language),
+            fg: theme.accent_high(),
+            bold: false,
+        },
+        OverlayRow {
+            text: String::new(),
+            fg: theme.text(),
+            bold: false,
+        },
+    ];
+    if picker.loading {
+        rows.push(OverlayRow {
+            text: "reading the signed catalog…".to_owned(),
+            fg: theme.text_muted(),
+            bold: false,
+        });
+    }
+    if let Some(error) = &picker.error {
+        rows.push(OverlayRow {
+            text: error.clone(),
+            fg: theme.danger(),
+            bold: false,
+        });
+    }
+    if picker.rows.is_empty() && !picker.loading {
+        rows.push(OverlayRow {
+            text: format!("no server in the catalog answers {}", picker.language),
+            fg: theme.text_muted(),
+            bold: false,
+        });
+    }
+    for (index, row) in picker.rows.iter().enumerate() {
+        let chosen = index == picker.selected;
+        let version = row
+            .version
+            .as_deref()
+            .map(|version| format!(" · {version}"))
+            .unwrap_or_default();
+        let state = if row.installed {
+            " · ready"
+        } else {
+            " · downloads on Enter"
+        };
+        rows.push(OverlayRow {
+            text: format!(
+                "{}{}{version}{state}",
+                if chosen { "▸ " } else { "  " },
+                row.name
+            ),
+            fg: if chosen {
+                theme.accent_high()
+            } else {
+                theme.text()
+            },
+            bold: chosen,
+        });
+    }
+    rows.push(OverlayRow {
+        text: String::new(),
+        fg: theme.text(),
+        bold: false,
+    });
+    rows.push(OverlayRow {
+        text: "Enter selects or downloads · Esc closes".to_owned(),
+        fg: theme.accent(),
+        bold: false,
+    });
+    Some((
+        centred(area),
+        OverlayCard {
+            title: "Choose a language server".to_owned(),
+            border: theme.accent(),
+            rows,
+        },
+    ))
+}
+
+/// Draw an overlay card with the hand-drawn ratatui widgets.
+fn draw_overlay_card(frame: &mut Frame, card: Rect, overlay: &OverlayCard) {
+    frame.render_widget(Clear, card);
+    let lines: Vec<Line> = overlay
+        .rows
+        .iter()
+        .map(|row| {
+            let mut style = Style::default().fg(row.fg);
+            if row.bold {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            Line::from(Span::styled(row.text.clone(), style))
+        })
+        .collect();
     let block = Block::default()
         .borders(Borders::ALL)
-        .title(" Approve a language server ")
-        .border_style(Style::default().fg(app.theme.warning()));
+        .title(format!(" {} ", overlay.title))
+        .border_style(Style::default().fg(overlay.border));
     frame.render_widget(Paragraph::new(lines).block(block), card);
+}
+
+/// The same question about a language server: a program a pack introduced, whose
+/// bytes changed since somebody approved it.
+///
+/// A card for the reason the agent's is: the answer decides which program a
+/// caret's questions go to. A decision taken from a status line is one nobody
+/// read.
+fn draw_lsp_pin(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some((card, overlay)) = lsp_pin_card(app, area) {
+        draw_overlay_card(frame, card, &overlay);
+    }
+}
+
+/// The language-server badge picker in the hand-drawn shell.
+fn draw_lsp_picker(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some((card, overlay)) = lsp_picker_card(app, area) {
+        draw_overlay_card(frame, card, &overlay);
+    }
 }
 
 /// The middle of the screen, two thirds across and half as tall.
@@ -3471,6 +4328,26 @@ mod tests {
                 draw(frame, app);
             })
             .expect("draw");
+        let buffer = terminal.backend().buffer().clone();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    fn render_viewports(app: &mut App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a test terminal");
+        let mut viewports = None;
+        terminal
+            .draw(|frame| {
+                viewports = Some(draw(frame, app));
+            })
+            .expect("draw");
+        app.set_viewports(viewports.expect("a frame"));
         let buffer = terminal.backend().buffer().clone();
         let mut text = String::new();
         for y in 0..buffer.area.height {
@@ -3582,6 +4459,39 @@ mod tests {
     }
 
     #[test]
+    fn the_language_badge_lives_at_the_right_of_the_status_line_and_not_in_the_tabs() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.lsp_servers = vec![acpilot_proto::lsp::LspServerSummary {
+            id: "rust-analyzer".to_owned(),
+            languages: vec!["rust".to_owned()],
+            command: "rust-analyzer".to_owned(),
+            status: acpilot_proto::lsp::LspServerStatus::Stopped,
+            installed: true,
+            encoding: None,
+            extension: None,
+            round_trip_ms: None,
+        }];
+        let _ = render(&mut app);
+        let strip: String = tab_strip_runs(&app)
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
+        assert!(
+            !strip.contains("rust"),
+            "the tab no longer carries the language: {strip}"
+        );
+        let runs = status_runs(&app, 120);
+        let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+        assert!(
+            text.ends_with(" rust · rust-analyzer "),
+            "the badge sits at the right end of the status line: {text}"
+        );
+        let badge = app.lsb_area.expect("the badge was drawn");
+        assert_eq!(badge.y, 32, "the status row, above the stats bar");
+        assert_eq!(badge.x + badge.width, 120, "flush with the right edge");
+    }
+
+    #[test]
     fn the_language_server_question_names_the_pack_the_program_and_the_language() {
         let mut app = App::new("http://127.0.0.1:7777");
         app.lsp_servers = vec![acpilot_proto::lsp::LspServerSummary {
@@ -3589,6 +4499,7 @@ mod tests {
             languages: vec!["rust".to_owned()],
             command: "rust-analyzer".to_owned(),
             status: acpilot_proto::lsp::LspServerStatus::Untrusted,
+            installed: true,
             encoding: None,
             extension: Some("acpilot.rust-pack".to_owned()),
             round_trip_ms: None,
@@ -4812,7 +5723,7 @@ mod tests {
             text.contains("Review · crates/acpilot-tui/src/app.rs"),
             "{text}"
         );
-        assert!(text.contains("@@ -8,6 +8,12 @@"), "{text}");
+        assert!(text.contains("@@ -8,2 +8,6 @@"), "{text}");
         assert!(text.contains("accepted"), "{text}");
         assert!(text.contains("hunk 1/2"), "{text}");
 
@@ -4884,25 +5795,283 @@ mod tests {
     }
 
     #[test]
-    fn the_source_pane_draws_the_changed_file_and_its_diff() {
-        let mut app = app_with_session();
-        let demo = acpilot_demo::demo();
-        app.source = Some(crate::app::SourceControl::fixture(&demo.diff));
+    fn the_source_pane_lists_changed_files_and_opens_a_diff_tab() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
 
         let text = render(&mut app);
         assert!(text.contains("Source control"), "{text}");
-        assert!(text.contains("crates/acpilot-tui/src/app.rs"), "{text}");
-        assert!(text.contains("diff --git"), "{text}");
-        assert!(text.contains("d discard"), "{text}");
-        assert!(text.contains("x checkout"), "{text}");
-        assert!(text.contains("S stage hunk"), "{text}");
+        assert!(text.contains("M· app.rs"), "{text}");
         assert!(
-            text.contains("staged"),
-            "the already-staged half has its own heading: {text}"
+            !text.contains("M· crates/acpilot-tui/src/app.rs"),
+            "the panel shows file names, not full paths: {text}"
         );
         assert!(
-            text.contains("c compose"),
-            "the footer names the composer: {text}"
+            text.contains("▾ crates"),
+            "the tree nests a directory: {text}"
+        );
+        let rows = app.source.as_ref().expect("the panel is open").rows();
+        assert!(
+            matches!(rows.first(), Some(SourceRow::Dir { label, .. }) if label == "crates"),
+            "the tree starts with its first directory"
+        );
+        assert!(
+            matches!(rows.last(), Some(SourceRow::File { label, .. }) if label == "app.rs"),
+            "the tree ends with the changed file's name"
+        );
+        assert!(
+            text.contains("[ Tree ]"),
+            "the view button is drawn: {text}"
+        );
+        assert!(
+            !text.contains("diff --git"),
+            "the git panel lists files only: {text}"
+        );
+        assert!(text.contains("enter diff"), "{text}");
+        assert!(text.contains("t view"), "{text}");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
+        let text = render(&mut app);
+        assert!(text.contains("[ Flat ]"), "t switches the button: {text}");
+        assert!(text.contains("app.rs"), "{text}");
+        let rows = app.source.as_ref().expect("the panel is open").rows();
+        assert_eq!(rows.len(), 1, "flat view draws one row per changed file");
+        assert!(
+            matches!(rows.first(), Some(SourceRow::File { depth: 0, label, .. }) if label == "app.rs"),
+            "flat view shows only the file name"
+        );
+
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(
+            app.source.is_some(),
+            "the panel stays open on the chosen file"
+        );
+        assert!(app.active_diff().is_some(), "the diff opens as a tab");
+
+        let text = render(&mut app);
+        assert!(text.contains("diff --git"), "{text}");
+        assert!(text.contains("Unified"), "the mode button is drawn: {text}");
+
+        app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+        let text = render(&mut app);
+        assert!(
+            text.contains("Split"),
+            "m switches to the split view: {text}"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_changed_file_opens_a_diff_tab_and_the_button_switches_the_view() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
+        let _ = render(&mut app);
+        let toggle = app
+            .source
+            .as_ref()
+            .and_then(|source| source.toggle_area)
+            .expect("the view button is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: toggle.x,
+            row: toggle.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(
+            app.source.as_ref().map(|source| source.view),
+            Some(SourceView::Flat),
+            "the button switches to the flat view"
+        );
+
+        let _ = render(&mut app);
+        let area = app
+            .source
+            .as_ref()
+            .and_then(|source| source.files_area)
+            .expect("the changed-file list is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: area.x + 1,
+            row: area.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(
+            app.source.is_some(),
+            "the panel stays open on the chosen file"
+        );
+        assert!(
+            app.active_diff().is_some_and(|tab| !tab.split),
+            "the diff opens unified"
+        );
+
+        let _ = render(&mut app);
+        let button = app.diff_button_area.expect("the mode button is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: button.x,
+            row: button.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(
+            app.active_diff().is_some_and(|tab| tab.split),
+            "the button switches to split"
+        );
+
+        let strip = app.tab_strip_area.expect("the tab strip is drawn");
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: strip.x + 1,
+            row: strip.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(
+            app.active_tab,
+            ActiveTab::Buffer(0),
+            "a click on the buffer tab"
+        );
+    }
+
+    #[test]
+    fn a_preview_tab_reuses_one_slot_until_an_edit_or_a_double_click_promotes_it() {
+        use crate::backend::{Request, Update};
+
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.editor = None;
+        app.buffer_tabs.clear();
+        app.active_buffer = None;
+        app.active_tab = ActiveTab::default();
+        app.focus = Focus::Files;
+        let _ = render_viewports(&mut app);
+        let files = app.files_area.expect("the tree is drawn");
+
+        let open = |app: &mut App, path: &str| {
+            let index = app
+                .visible_files()
+                .iter()
+                .position(|node| node.path == path)
+                .expect("the tree has the path");
+            let request = app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: files.x + 1,
+                row: files.y + u16::try_from(index).expect("a row"),
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(request, Some(Request::OpenFile(path.to_owned())));
+            app.apply(Update::File {
+                path: path.to_owned(),
+                text: format!("{path}\n"),
+                etag: "\"v1\"".to_owned(),
+                marks: Vec::new(),
+            });
+        };
+
+        open(&mut app, "Cargo.toml");
+        assert_eq!(app.buffer_tabs.len(), 1, "a click opens one preview tab");
+        assert!(app.active_preview(), "the tab is a preview");
+        assert!(
+            tab_strip_runs(&app)
+                .iter()
+                .any(|run| run.italic && run.text.contains("Cargo.toml")),
+            "the preview tab name is italic"
+        );
+        assert!(
+            tab_strip_runs(&app).iter().any(|run| run.text == "× "),
+            "the tab has a close button"
+        );
+
+        open(&mut app, "README.md");
+        assert_eq!(
+            app.buffer_tabs.len(),
+            1,
+            "another single click reuses the preview tab"
+        );
+        assert_eq!(
+            app.buffer_pane(0).map(|pane| pane.path()),
+            Some("README.md")
+        );
+        assert!(app.active_preview());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+        assert!(
+            !app.active_preview(),
+            "editing the preview makes it a normal editor"
+        );
+
+        open(&mut app, "TODO.md");
+        assert_eq!(app.buffer_tabs.len(), 2, "a new preview is another tab");
+        assert!(!app.buffer_tabs[0].preview, "the edited tab stays normal");
+        assert!(app.buffer_tabs[1].preview, "the new tab is the preview");
+        let _ = render(&mut app);
+        let strip = app.tab_strip_area.expect("the strip is drawn");
+        let cells = tab_cells(&app);
+        let width =
+            |index: usize| u16::try_from(cells[index].label.chars().count()).expect("a width") + 2;
+        let first = width(0);
+        let second = width(1);
+        let tab_click = |app: &mut App, column: u16| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row: strip.y,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        tab_click(&mut app, strip.x + first + 2);
+        tab_click(&mut app, strip.x + first + 2);
+        assert!(
+            !app.buffer_tabs[1].preview,
+            "a double click on the tab makes it a normal editor"
+        );
+
+        tab_click(&mut app, strip.x + first + second - 1);
+        assert_eq!(
+            app.buffer_tabs.len(),
+            1,
+            "a click on the close button closes the tab"
+        );
+        assert_eq!(app.active_buffer, Some(0), "the remaining tab is showing");
+        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert!(
+            app.buffer_tabs.is_empty(),
+            "Ctrl-W closes the active tab from the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_single_click_on_a_changed_file_opens_a_preview_diff_and_a_double_click_promotes_it() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
+        let _ = render(&mut app);
+        let area = app
+            .source
+            .as_ref()
+            .and_then(|source| source.files_area)
+            .expect("the changed-file list is drawn");
+        let click = |app: &mut App| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: area.x + 1,
+                row: area.y,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        click(&mut app);
+        assert!(
+            app.active_diff().is_some_and(|tab| tab.preview),
+            "a single click opens a preview diff"
+        );
+        assert!(
+            tab_strip_runs(&app)
+                .iter()
+                .any(|run| run.italic && run.text.contains("app.rs")),
+            "the diff preview tab name is italic"
+        );
+        click(&mut app);
+        assert!(
+            app.active_diff().is_some_and(|tab| !tab.preview),
+            "a double click on the file promotes the diff tab"
         );
     }
 

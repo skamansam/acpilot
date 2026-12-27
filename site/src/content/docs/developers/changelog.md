@@ -109,6 +109,18 @@ concepts changed together, and which document a copy came from.
   Forge document on the `base: ratatui` renderer (P17-5, issue #449). The ADR
   supersedes ADR 0016's TUI-stays-hand-drawn constraint.
 
+- **Added** hover and completion routes (P19-4). `POST /v1/files/hover` and
+  `POST /v1/files/completion` ask a language server at the caret. A newer request
+  for the same document cancels the request in flight. `reference/api.md` and
+  `measurements/terminal-coalescing.md` describe the change.
+
+- **Added** terminal output coalescing (P19-4). The daemon and helper merge reads
+  into frames at most once per 20 ms and at most 64 KiB. Queues hold at most 1 MiB
+  and drop the oldest chunks. A `frame` notice now carries an optional `skipped`
+  count for dropped bytes. `measurements/terminal-coalescing.md` holds the 100 MB
+  numbers, and `reference/api.md` describes the field. LSP sessions skip an
+  unchanged `didChange` and send `$/cancelRequest` when a request times out.
+
 - **Added** the terminal adoption guide. `guides/forge-terminal.md` maps what
   `forge-term` and `forge-term-pty` replace in `acpilot-agent`, `acpilot-tui`,
   `acpilotd` and `acpilot-gui`, after the pin moves. The note moved out of

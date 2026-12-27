@@ -41,6 +41,7 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use acpilot_agent::terminal::TerminalHandle as AgentTerminal;
 use acpilot_core::AcpilotError;
@@ -62,6 +63,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast;
 use utoipa::openapi::path::{HttpMethod, Operation};
 
+use crate::terminal_output::{FRAME_BYTES, FRAME_WINDOW, TailQueue};
 use crate::{ApiError, AppState};
 
 /// Frames buffered for one attached pane.
@@ -112,6 +114,8 @@ pub enum Output {
         rows: u16,
         /// The bytes.
         bytes: Vec<u8>,
+        /// Bytes dropped before this chunk because the pump fell behind.
+        skipped: u64,
     },
     /// The process ended, with its code when the host reported one.
     Exit {
@@ -149,7 +153,11 @@ impl Screen {
     }
 
     /// Draw a chunk, remember it for a pane that reconnects, and publish it.
-    fn feed(&mut self, bytes: &[u8]) {
+    ///
+    /// `skipped` is the number of bytes dropped since the previous frame. The pane
+    /// gets it with the bytes so it can say it fell behind rather than draw a gap
+    /// with no explanation.
+    fn feed(&mut self, bytes: &[u8], skipped: u64) {
         self.parser.process(bytes);
         self.head += 1;
         let (rows, cols) = self.parser.screen().size();
@@ -170,6 +178,7 @@ impl Screen {
             cols: cols.get(),
             rows: rows.get(),
             bytes: chunk,
+            skipped,
         });
     }
 
@@ -344,7 +353,7 @@ impl Terminal {
             // One read loop and a parser; the default 2 MiB is more than this
             // needs, and a daemon with a dozen panes is a dozen of them.
             .stack_size(256 * 1024)
-            .spawn(move || pump_output(pump, reader))
+            .spawn(move || pump_output(pump, reader, None))
             .map_err(|source| ApiError::new(AcpilotError::Io(source)))?;
 
         Ok(terminal)
@@ -389,6 +398,9 @@ impl Terminal {
         let reader = remote
             .take_reader()
             .ok_or_else(|| host_failure(&command_line, "the terminal has no output side"))?;
+        // The remote reader drops old output in its own queue before this pump sees
+        // it. Its count joins the local queue's count, so one frame reports both.
+        let remote_queued = remote.queue();
 
         let (output, _) = broadcast::channel(OUTPUT_BUFFER);
         let terminal = Arc::new(Self {
@@ -405,7 +417,7 @@ impl Terminal {
         std::thread::Builder::new()
             .name(format!("acpilot-terminal-{}", terminal.id))
             .stack_size(256 * 1024)
-            .spawn(move || pump_output(pump, reader))
+            .spawn(move || pump_output(pump, reader, Some(remote_queued)))
             .map_err(|source| ApiError::new(AcpilotError::Io(source)))?;
 
         Ok(terminal)
@@ -652,26 +664,77 @@ impl Terminal {
 }
 
 /// Read the PTY, feed the screen, tell the panes, and report the exit.
-fn pump_output(terminal: Arc<Terminal>, mut reader: Box<dyn Read + Send>) {
-    let mut buffer = [0u8; READ];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => {
-                let mut screen = terminal
-                    .screen
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                // A send with no panes attached is not an error: the screen is what
-                // a late pane will see.
-                screen.feed(&buffer[..read]);
+///
+/// The reader thread only moves bytes into a bounded [`TailQueue`]. This thread
+/// draws at most one frame per [`FRAME_WINDOW`]. A verbose build therefore costs a
+/// bounded frame rate. The pump holds the screen lock only for one frame.
+fn pump_output(
+    terminal: Arc<Terminal>,
+    mut reader: Box<dyn Read + Send>,
+    remote_queued: Option<Arc<crate::pty_remote::ScreenQueue>>,
+) {
+    let queue = Arc::new(TailQueue::new());
+    let feeding = Arc::clone(&queue);
+    let reading = std::thread::Builder::new()
+        .name(format!("acpilot-terminal-reader-{}", terminal.id))
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut buffer = [0u8; READ];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => feeding.push(buffer[..read].to_vec()),
+                    // A signal interrupted the read. The terminal is still there.
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    // `EIO` is how a closed PTY reports EOF on unix. There is no error
+                    // worth surfacing: the exit status below is the real answer.
+                    Err(_) => break,
+                }
             }
-            // A signal interrupted the read; the terminal is still there.
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            // `EIO` is how a closed PTY reports EOF on unix. There is no error
-            // worth surfacing: the exit status below is the real answer.
-            Err(_) => break,
+            feeding.close();
+        });
+    let reading = match reading {
+        Ok(handle) => Some(handle),
+        Err(error) => {
+            tracing::warn!(
+                terminal = %terminal.id,
+                %error,
+                "the terminal reader thread did not start"
+            );
+            queue.close();
+            None
         }
+    };
+
+    let mut next: Option<Instant> = None;
+    let mut reported_skipped = 0u64;
+    loop {
+        let batch = queue.take_batch(next, FRAME_BYTES);
+        if !batch.bytes.is_empty() {
+            let remote_skipped = remote_queued.as_ref().map_or(0, |queued| queued.skipped());
+            let total = batch.skipped.saturating_add(remote_skipped);
+            let skipped = total.saturating_sub(reported_skipped);
+            reported_skipped = total;
+            let mut screen = terminal
+                .screen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // A send with no panes attached is not an error: the screen is what
+            // a late pane will see.
+            screen.feed(&batch.bytes, skipped);
+            drop(screen);
+            next = Some(Instant::now() + FRAME_WINDOW);
+        } else if !batch.done {
+            // Nothing arrived before the deadline: there is no frame to pace. The
+            // next chunk is drawn as soon as it arrives.
+            next = None;
+        }
+        if batch.done {
+            break;
+        }
+    }
+    if let Some(reading) = reading {
+        let _ = reading.join();
     }
 
     terminal.alive.store(false, Ordering::Release);
@@ -767,7 +830,7 @@ fn feed(terminal: &Terminal, chunk: &[u8]) {
         .screen
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    screen.feed(chunk);
+    screen.feed(chunk, 0);
 }
 
 /// Every terminal the daemon owns, by id.
@@ -1177,7 +1240,7 @@ async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>, since: Option<u64>
     // it. Sent before the loop, so no live frame can overtake it.
     let size = attachment.size;
     for (seq, bytes) in attachment.missed {
-        if send_frame(&mut socket, seq, size, bytes).await.is_err() {
+        if send_frame(&mut socket, seq, size, bytes, 0).await.is_err() {
             return;
         }
     }
@@ -1227,9 +1290,13 @@ async fn pump(mut socket: WebSocket, terminal: Arc<Terminal>, since: Option<u64>
                     cols,
                     rows,
                     bytes,
+                    skipped,
                 }) => {
                     let size = TerminalSize { cols, rows };
-                    if send_frame(&mut socket, seq, size, bytes).await.is_err() {
+                    if send_frame(&mut socket, seq, size, bytes, skipped)
+                        .await
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -1269,11 +1336,13 @@ async fn send_frame(
     seq: u64,
     size: TerminalSize,
     bytes: Vec<u8>,
+    skipped: u64,
 ) -> Result<(), ()> {
     let notice = TerminalNotice::Frame {
         seq,
         cols: size.cols,
         rows: size.rows,
+        skipped,
     };
     send_notice(socket, &notice).await?;
     socket
@@ -1484,5 +1553,29 @@ mod tests {
             serde_json::to_string(&TerminalControl::Detach).expect("json"),
             r#"{"type":"detach"}"#
         );
+    }
+
+    #[test]
+    fn a_feed_carries_its_skipped_bytes_on_the_published_chunk() {
+        let (output, mut receiver) = broadcast::channel(4);
+        let mut screen = Screen::new(
+            NonZeroU16::new(24).expect("rows"),
+            NonZeroU16::new(80).expect("cols"),
+            output,
+        );
+        screen.feed(b"hello", 7);
+        match receiver.try_recv().expect("a frame") {
+            Output::Data {
+                seq,
+                bytes,
+                skipped,
+                ..
+            } => {
+                assert_eq!(seq, 1);
+                assert_eq!(bytes, b"hello");
+                assert_eq!(skipped, 7);
+            }
+            other => panic!("expected data, got {other:?}"),
+        }
     }
 }

@@ -5,10 +5,11 @@
 //! enough to read in one sitting and generic enough that the language-intelligence phase (P7) can keep it if the
 //! library's transport abstraction turns out to cost more than it saves.
 //!
-//! It does not implement document sync, cancellation, or progress bookkeeping.
-//! It does answer server-to-client requests instead of ignoring them, because a
-//! server blocked on `client/registerCapability` never answers `initialize` and
-//! the resulting hang looks like a slow index.
+//! It does not implement document sync or progress bookkeeping. It cancels a
+//! request whose deadline passes by sending `$/cancelRequest`, so the server can
+//! stop work nobody is waiting for. It does answer server-to-client requests instead
+//! of ignoring them, because a server blocked on `client/registerCapability` never
+//! answers `initialize` and the resulting hang looks like a slow index.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -53,6 +54,52 @@ pub enum ClientError {
     /// not an editor that never repaints.
     #[error("{0} did not answer within {1:?}")]
     Timeout(String, Duration),
+    /// The caller cancelled the request before the server answered.
+    #[error("{0} was cancelled")]
+    Cancelled(String),
+}
+
+/// A signal that a request is no longer wanted.
+///
+/// The sender keeps one handle and every waiter clones it. Cancelling wakes all
+/// waiters, and a waiter that starts after the signal returns at once.
+#[derive(Debug, Clone)]
+pub struct CancelToken {
+    cancelled: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl Default for CancelToken {
+    fn default() -> Self {
+        let (sender, _receiver) = tokio::sync::watch::channel(false);
+        Self {
+            cancelled: Arc::new(sender),
+        }
+    }
+}
+
+impl CancelToken {
+    /// A fresh token.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Cancel every request waiting on this token.
+    pub fn cancel(&self) {
+        self.cancelled.send_replace(true);
+    }
+
+    /// Whether the signal has already fired.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        *self.cancelled.borrow()
+    }
+
+    /// Wait until the token fires, or return at once when it already did.
+    pub async fn cancelled(&self) {
+        let mut receiver = self.cancelled.subscribe();
+        let _ = receiver.wait_for(|cancelled| *cancelled).await;
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +238,35 @@ impl Server {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, ClientError> {
+        self.request_when(method, params, timeout, None).await
+    }
+
+    /// Send a request that stops when `cancel` fires.
+    ///
+    /// A cancelled request sends `$/cancelRequest` with its id. The server can
+    /// then stop the work nobody is waiting for. The response, if it arrives,
+    /// has no pending slot and the pump drops it.
+    pub async fn request_cancellable(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: &CancelToken,
+    ) -> Result<Value, ClientError> {
+        self.request_when(method, params, timeout, Some(cancel))
+            .await
+    }
+
+    async fn request_when(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Value, ClientError> {
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(ClientError::Cancelled(method.to_owned()));
+        }
         let id = self.next_id;
         self.next_id += 1;
 
@@ -203,14 +279,32 @@ impl Server {
             return Err(error);
         }
 
-        match tokio::time::timeout(timeout, receiver).await {
-            Err(_) => {
+        let answered = async { tokio::time::timeout(timeout, receiver).await };
+        tokio::pin!(answered);
+        let outcome = match cancel {
+            Some(cancel) => {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => None,
+                    result = &mut answered => Some(result),
+                }
+            }
+            None => Some(answered.await),
+        };
+        match outcome {
+            None => {
                 lock(&self.pending).remove(&id);
+                send_cancel(&self.stdin, id).await;
+                Err(ClientError::Cancelled(method.to_owned()))
+            }
+            Some(Err(_)) => {
+                lock(&self.pending).remove(&id);
+                send_cancel(&self.stdin, id).await;
                 Err(ClientError::Timeout(method.to_owned(), timeout))
             }
-            Ok(Err(_)) => Err(ClientError::Closed(method.to_owned())),
-            Ok(Ok(Ok(result))) => Ok(result),
-            Ok(Ok(Err(error))) => Err(ClientError::Server {
+            Some(Ok(Err(_))) => Err(ClientError::Closed(method.to_owned())),
+            Some(Ok(Ok(Ok(result)))) => Ok(result),
+            Some(Ok(Ok(Err(error)))) => Err(ClientError::Server {
                 method: method.to_owned(),
                 code: error.code,
                 message: error.message,
@@ -294,6 +388,18 @@ async fn send(stdin: &AsyncMutex<Output>, message: &Value) -> Result<(), ClientE
     let mut stdin = stdin.lock().await;
     stdin.write(&body).await?;
     Ok(())
+}
+
+/// Tell the server that nobody is waiting for request `id`.
+async fn send_cancel(stdin: &AsyncMutex<Output>, id: i64) {
+    let cancel = json!({
+        "jsonrpc": "2.0",
+        "method": "$/cancelRequest",
+        "params": { "id": id },
+    });
+    if let Err(error) = send(stdin, &cancel).await {
+        eprintln!("acpilot-lsp: failed to send $/cancelRequest: {error}");
+    }
 }
 
 /// Read framed messages and route them until the server closes stdout.
@@ -442,5 +548,96 @@ mod tests {
     fn registration_is_acknowledged() {
         let response = answer("client/registerCapability", &json!(1), None);
         assert_eq!(response["result"], Value::Null);
+    }
+
+    async fn request_and_cancel(
+        timeout: Duration,
+        cancel_after: Option<Duration>,
+    ) -> (Result<Value, ClientError>, Value, Value) {
+        let (client_side, server_in) = tokio::io::duplex(4096);
+        let (_client_read, client_writer) = tokio::io::split(client_side);
+        let (_server_out, client_in) = tokio::io::duplex(4096);
+        let reader = tokio::io::BufReader::new(client_in);
+        let mut client = Server::attach(reader, client_writer);
+        let task = tokio::spawn(async move {
+            let mut reader = tokio::io::BufReader::new(server_in);
+            let request = crate::wire::read_message(&mut reader)
+                .await
+                .expect("a framed request")
+                .expect("a request");
+            let cancel = crate::wire::read_message(&mut reader)
+                .await
+                .expect("a framed cancel")
+                .expect("a cancel");
+            (
+                serde_json::from_slice::<Value>(&request).expect("json"),
+                serde_json::from_slice::<Value>(&cancel).expect("json"),
+            )
+        });
+        let token = CancelToken::new();
+        let canceller = token.clone();
+        if let Some(after) = cancel_after {
+            tokio::spawn(async move {
+                tokio::time::sleep(after).await;
+                canceller.cancel();
+            });
+        }
+        let outcome = client
+            .request_cancellable("textDocument/hover", json!({}), timeout, &token)
+            .await;
+        let (request, cancel) = task.await.expect("the stand-in finishes");
+        (outcome, request, cancel)
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_request_asks_the_server_to_cancel_it() {
+        let (outcome, request, cancel) = request_and_cancel(Duration::from_millis(50), None).await;
+        let error = outcome.expect_err("the server never answers");
+        assert!(matches!(error, ClientError::Timeout(..)), "{error:?}");
+        assert_eq!(request["method"], "textDocument/hover");
+        assert_eq!(cancel["method"], "$/cancelRequest");
+        assert_eq!(cancel["params"]["id"], request["id"]);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_request_asks_the_server_to_cancel_it_at_once() {
+        let (outcome, request, cancel) =
+            request_and_cancel(Duration::from_secs(30), Some(Duration::from_millis(50))).await;
+        let error = outcome.expect_err("the token cancelled the request");
+        assert!(matches!(error, ClientError::Cancelled(..)), "{error:?}");
+        assert_eq!(request["method"], "textDocument/hover");
+        assert_eq!(cancel["method"], "$/cancelRequest");
+        assert_eq!(cancel["params"]["id"], request["id"]);
+    }
+
+    #[tokio::test]
+    async fn a_token_cancelled_before_sending_sends_nothing() {
+        let (client_side, server_in) = tokio::io::duplex(4096);
+        let (_client_read, client_writer) = tokio::io::split(client_side);
+        let (_server_out, client_in) = tokio::io::duplex(4096);
+        let reader = tokio::io::BufReader::new(client_in);
+        let mut client = Server::attach(reader, client_writer);
+        let token = CancelToken::new();
+        token.cancel();
+        let error = client
+            .request_cancellable(
+                "textDocument/completion",
+                json!({}),
+                Duration::from_secs(1),
+                &token,
+            )
+            .await
+            .expect_err("already cancelled");
+        assert!(matches!(error, ClientError::Cancelled(..)), "{error:?}");
+        let mut reader = tokio::io::BufReader::new(server_in);
+        let read = tokio::time::timeout(
+            Duration::from_millis(100),
+            crate::wire::read_message(&mut reader),
+        )
+        .await;
+        assert!(
+            read.is_err(),
+            "a cancelled request must not reach the server"
+        );
     }
 }

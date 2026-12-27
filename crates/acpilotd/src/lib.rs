@@ -101,6 +101,8 @@ mod stats;
 // refused rather than promised.
 pub mod telemetry;
 mod terminals;
+// The bounded, coalescing hand-off from a terminal reader to its screen.
+mod terminal_output;
 // What a person approved: the fingerprint a `POST /v1/agents/{id}/trust` records and
 // the `untrusted` state it is the only way out of.
 mod trust;

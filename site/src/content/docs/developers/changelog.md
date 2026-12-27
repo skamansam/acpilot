@@ -15,6 +15,13 @@ concepts changed together, and which document a copy came from.
 
 - **Changed** `deny.toml` to ignore RUSTSEC-2026-0724 for `zbus` 5.19.0.
   `keyring` 4.2.0 keeps `zbus` 5, and no safe upgrade exists yet.
+- **Added** `measurements/resilient-transport.md` for P19-8. It gathers the
+  shipped numbers for stall detection, typing latency, dropped bytes and
+  recovery time from a named machine.
+- **Changed** the resilient transport design note to cite that measurement at
+  its 3 s and 45 s thresholds. It now marks both thresholds as proposed.
+- **Added** "The transport badge" to the hosts page. It names the four states
+  and says what to do for each. The three client choices remain undrawn (P19-7).
 
 ## 2026-12-24
 

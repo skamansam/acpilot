@@ -100,6 +100,25 @@ Until inotify-over-SSH exists, a remote workspace watches by polling (500 ms,
 coalesced) with ETag revalidation. The UI shows a "remote" indicator. A stale
 tree that looks live is worse than a tree that admits it is a poll.
 
+## The transport badge
+
+The daemon names the state of each host. Each client draws one word from that
+state. The client does not run its own timer, so all three surfaces agree.
+
+| Badge | What it means | What to do |
+| --- | --- | --- |
+| no word | `connected`. The daemon heard from the host. | Nothing. The connection dot alone carries the state. |
+| `degraded` | A ping got no answer in time, or a call in flight used its 20 s budget. The workspace, buffer and terminal stay open. | Keep editing. A refused save waits in the outbox and flushes when the host answers. Do not restart the daemon. |
+| `disconnected` | A pipe ended, a child exited, or a person aborted the host. Remote sync stops. | Wait for a reconnect. The next call tries again when the host is reachable. Edits stay in the outbox. |
+| `reconnecting` | The daemon is dialing or replaying. The wire calls this `reconciling`. | Wait. The state returns to `connected` after the replay. |
+
+The design note names three choices for a stalled host: **Retry**, **Keep
+editing offline** and **Inspect logs**. Take **Retry** when the host is
+reachable again. Take **Keep editing offline** while the host is away, because
+a save waits in the outbox. Take **Inspect logs** when the state does not clear.
+The clients do not draw these controls yet (P19-7). The badge and the outbox are
+the shipped behaviour today.
+
 ## Status
 
 Not started. The design phase's P0-4 proves ACP over an SSH exec channel. P0-5

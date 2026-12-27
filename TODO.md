@@ -3959,7 +3959,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     read with the rest of the page rather than polled.
   - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
     no path in any client reloads a workspace because a transport stalled.
-- [ ] **P19-8 · Measurement and docs** (1d)
+- [x] **P19-8 · Measurement and docs** (1d)
   - Record the numbers the thresholds rest on: time to detect a stall, typing latency during one,
     frames dropped under coalescing, and recovery time to `connected`. The note lives under
     `site/src/content/docs/developers/measurements/` and the design page cites it.
@@ -3970,6 +3970,14 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **Open:** the design note's 3 s and 45 s thresholds are not the shipped ones. The note now says
     so, and cites the measurement, rather than implying the detector measures them. No operator page
     says what the badge means yet.
+  - **Result 2026-12-27:** `measurements/resilient-transport.md` gathers the shipped numbers for
+    stall detection, typing latency during a flood, dropped bytes and recovery time. The design note
+    cites it at the 3 s and 45 s thresholds and marks both as proposed. `systems/hosts.md` gains
+    "The transport badge", which names each state, what to do and which choice to take. The new note
+    is in `reference/measurements.md`.
+  - **Open 2026-12-27:** the three client choices (`Retry`, `Keep editing offline`, `Inspect logs`)
+    are still not drawn. That work remains P19-7. The 45 s `disconnected` threshold is still proposed
+    and not implemented.
   - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
     cite it; the operator page says what the badge means and which choice to take.
 

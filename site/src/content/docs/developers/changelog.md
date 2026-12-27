@@ -11,6 +11,11 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-27
+
+- **Changed** `deny.toml` to ignore RUSTSEC-2026-0724 for `zbus` 5.19.0.
+  `keyring` 4.2.0 keeps `zbus` 5, and no safe upgrade exists yet.
+
 ## 2026-12-24
 
 - **Changed** Linux builds to link with `mold` through `scripts/mold-linker.sh`

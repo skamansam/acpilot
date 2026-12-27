@@ -121,6 +121,11 @@ concepts changed together, and which document a copy came from.
   numbers, and `reference/api.md` describes the field. LSP sessions skip an
   unchanged `didChange` and send `$/cancelRequest` when a request times out.
 
+- **Added** the terminal adoption guide. `guides/forge-terminal.md` maps what
+  `forge-term` and `forge-term-pty` replace in `acpilot-agent`, `acpilot-tui`,
+  `acpilotd` and `acpilot-gui`, after the pin moves. The note moved out of
+  `docs/notes/`, which stays historical.
+
 - **Added** the transport heartbeat (P19-2). The daemon pings every live helper
   every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
   one is `connected` again on its next ping.

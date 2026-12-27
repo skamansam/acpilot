@@ -34,6 +34,10 @@ says what it costs. A proposal becomes binding when an ADR accepts it.
 - [The TUI on a Forge document](architecture/tui-on-forge-document/) - the default ratatui-base shell, its host and library, and the parity tests.
 - [Resilient transport](architecture/resilient-transport/) - lanes, a four-state health model, and a loaded WSL host that is not a dead one.
 
+## Guides
+
+- [Using Forge's terminal component in acpilot](guides/forge-terminal/) - what `forge-term` and `forge-term-pty` replace in each crate, and what stays acpilot's.
+
 ## Releases
 
 - [The release pipeline](releases/pipeline/) - labels to version, and the job that gates each step.

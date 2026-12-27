@@ -154,14 +154,28 @@ fn built_in_entry(language: &str) -> Option<Entry> {
 /// a lexicographic choice within one id; it is stable and needs no version parser,
 /// and a catalog that publishes a version out of order is a review bug.
 fn managed_entry(language: &str) -> Option<Entry> {
-    managed_entry_at(&acpilot_profile::data_dir().join("lsp"), language)
+    managed_entry_for_at(&acpilot_profile::data_dir().join("lsp"), language, None)
+}
+
+/// The managed install of one catalog `id` that answers `language`.
+fn managed_entry_for(language: &str, id: &str) -> Option<Entry> {
+    managed_entry_for_at(&acpilot_profile::data_dir().join("lsp"), language, Some(id))
 }
 
 /// [`managed_entry`] against an explicit root, so a test names its own installs.
+#[cfg(test)]
 fn managed_entry_at(root: &std::path::Path, language: &str) -> Option<Entry> {
+    managed_entry_for_at(root, language, None)
+}
+
+/// Managed installs under `root`, optionally restricted to one catalog id.
+fn managed_entry_for_at(root: &std::path::Path, language: &str, id: Option<&str>) -> Option<Entry> {
     let mut newest: Option<(String, Entry)> = None;
     let servers = std::fs::read_dir(root).ok()?;
     for server in servers.flatten() {
+        if id.is_some_and(|id| server.file_name().to_str() != Some(id)) {
+            continue;
+        }
         let versions = std::fs::read_dir(server.path()).ok();
         for version in versions.into_iter().flatten().flatten() {
             let targets = std::fs::read_dir(version.path()).ok();
@@ -361,6 +375,11 @@ pub struct Servers {
     /// the next request without a restart, and a file that changed under an approved
     /// name has to stop starting one.
     pins: Mutex<HashMap<String, String>>,
+    /// The server a person selected for each language in the language-server badge.
+    ///
+    /// Keyed by language, like the sessions. An id resolves to a managed catalog
+    /// install first, then a matching built-in or preset row.
+    chosen: Mutex<HashMap<String, String>>,
 }
 
 /// A started server and what the daemon knows about its use.
@@ -425,9 +444,29 @@ impl Servers {
         *self.pins.lock().await = pins;
     }
 
-    /// The row for `language`: an activated extension's, else this build's.
+    /// Remember which server a person selected for `language`.
+    pub async fn choose(&self, language: &str, id: &str) {
+        self.chosen
+            .lock()
+            .await
+            .insert(language.to_owned(), id.to_owned());
+    }
+
+    /// The selected server id for `language`, when one was chosen.
+    pub async fn chosen(&self, language: &str) -> Option<String> {
+        self.chosen.lock().await.get(language).cloned()
+    }
+
+    /// The row for `language`: the selected server, else an activated
+    /// extension's, else the newest managed install, else this build's.
     async fn entry(&self, language: &str) -> Option<Entry> {
+        let chosen = self.chosen.lock().await.get(language).cloned();
         let activated = self.activated.lock().await;
+        if let Some(id) = chosen.as_deref()
+            && let Some(entry) = resolved_selection(language, id, &activated)
+        {
+            return Some(entry);
+        }
         if let Some(entry) = activated.iter().find(|entry| entry.language == language) {
             return Some(entry.clone());
         }
@@ -744,17 +783,24 @@ impl Servers {
     pub async fn status(&self) -> Vec<ServerState> {
         let now = Instant::now();
         let activated = self.activated.lock().await;
+        let chosen = self.chosen.lock().await;
         let sessions = self.sessions.lock().await;
+        let row = |language: &str, program: &str, args: &[&str]| {
+            chosen
+                .get(language)
+                .and_then(|id| resolved_selection(language, id, &activated))
+                .or_else(|| {
+                    activated
+                        .iter()
+                        .find(|entry| entry.language == language)
+                        .cloned()
+                })
+                .or_else(|| managed_entry(language))
+                .unwrap_or_else(|| Entry::built_in(language, program, args))
+        };
         let mut states: Vec<ServerState> = SERVERS
             .iter()
-            .map(|(language, program, args)| {
-                activated
-                    .iter()
-                    .find(|entry| entry.language == *language)
-                    .cloned()
-                    .or_else(|| managed_entry(language))
-                    .unwrap_or_else(|| Entry::built_in(language, program, args))
-            })
+            .map(|(language, program, args)| row(language, program, args))
             .map(|entry| state_of(&sessions, now, entry))
             .collect();
         // A language only an activated extension names: after the build's rows,
@@ -769,6 +815,21 @@ impl Servers {
         );
         states
     }
+}
+
+/// Resolve a chosen server id to a managed install, a matching preset, or a
+/// matching built-in row.
+fn resolved_selection(language: &str, id: &str, activated: &[Entry]) -> Option<Entry> {
+    if let Some(entry) = managed_entry_for(language, id) {
+        return Some(entry);
+    }
+    if let Some(entry) = activated
+        .iter()
+        .find(|entry| entry.language == language && entry.program == id)
+    {
+        return Some(entry.clone());
+    }
+    built_in_entry(language).filter(|entry| entry.program == id)
 }
 
 /// The server behind `id`, started if it is not running.

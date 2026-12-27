@@ -35,6 +35,7 @@ accepted, and each concept names its original file under `sources`.
 | [0015](../../decisions/0015-language-servers-stay-on-the-workspace-host/) | Language servers stay on the workspace host |
 | [0016](../../decisions/0016-forge-shell-and-semantics/) | Forge builds the shell, acpilot keeps the semantics |
 | [0017](../../decisions/0017-forge-pin-and-catalog/) | The Forge pin, and what the shim waits for |
+| [0018](../../decisions/0018-forge-ratatui-base-hosts-the-tui/) | Forge's ratatui base hosts the TUI |
 
 A number missing from the table was withdrawn before it was accepted, so neither
 directory holds it.

@@ -1962,6 +1962,94 @@
         ],
         "type": "object"
       },
+      "LspCatalogServer": {
+        "description": "One language server the signed catalog offers, as `GET /v1/lsp/catalog`\nreports it.",
+        "properties": {
+          "id": {
+            "description": "Catalog id, the argument to `POST /v1/lsp/install`.",
+            "type": "string"
+          },
+          "installed": {
+            "description": "Whether this host already has a managed install or the executable on\n`PATH`.",
+            "type": "boolean"
+          },
+          "languages": {
+            "description": "LSP language ids this server answers.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "license": {
+            "description": "SPDX expression or a short licence name.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "redistributable": {
+            "description": "Whether the project's licence permits redistributing a build.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Newest published version, absent when the catalog publishes no version.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "languages",
+          "license",
+          "redistributable",
+          "installed"
+        ],
+        "type": "object"
+      },
+      "LspInstallRequest": {
+        "description": "Request body for `POST /v1/lsp/install`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id to install.",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language to select for after the install.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Version to install. The newest published when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "LspSelectRequest": {
+        "description": "Request body for `POST /v1/lsp/servers/{language}/select`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id or program-backed server id to select for the language.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "LspServerStatus": {
         "description": "Lifecycle state of a language server.",
         "enum": [
@@ -2003,6 +2091,10 @@
             "$ref": "#/components/schemas/String",
             "description": "Server identifier."
           },
+          "installed": {
+            "description": "Whether this host has the row's program on `PATH` or in a managed catalog\ninstall.",
+            "type": "boolean"
+          },
           "languages": {
             "description": "Language identifiers this server is attached to.",
             "items": {
@@ -2028,7 +2120,8 @@
           "id",
           "languages",
           "command",
-          "status"
+          "status",
+          "installed"
         ],
         "type": "object"
       },
@@ -6463,6 +6556,106 @@
         "summary": "Remove repository paths from the index"
       }
     },
+    "/v1/lsp/catalog": {
+      "get": {
+        "operationId": "lsp_catalog_doc",
+        "parameters": [
+          {
+            "description": "Only servers that answer this language",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LspCatalogServer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "One row per catalog server, with this host's install state"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The signed catalog could not be read"
+          }
+        },
+        "summary": "Language servers the signed catalog offers"
+      }
+    },
+    "/v1/lsp/install": {
+      "post": {
+        "operationId": "lsp_install_doc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LspInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LspCatalogServer"
+                }
+              }
+            },
+            "description": "The installed catalog server"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The id or request is invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The id is not in the catalog"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The catalog or archive could not be fetched or verified"
+          }
+        },
+        "summary": "Install a language server from the signed catalog"
+      }
+    },
     "/v1/lsp/servers": {
       "get": {
         "operationId": "lsp_servers_doc",
@@ -6482,6 +6675,55 @@
           }
         },
         "summary": "What the language servers are doing"
+      }
+    },
+    "/v1/lsp/servers/{language}/select": {
+      "post": {
+        "operationId": "lsp_select_doc",
+        "parameters": [
+          {
+            "description": "LSP language id",
+            "in": "path",
+            "name": "language",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LspSelectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LspServerSummary"
+                }
+              }
+            },
+            "description": "The selected row"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such server for that language"
+          }
+        },
+        "summary": "Select the language server that answers a language"
       }
     },
     "/v1/lsp/servers/{language}/trust": {

@@ -19,6 +19,10 @@ pub mod app;
 pub mod backend;
 pub mod clipboard;
 pub mod editor;
+/// The Forge ratatui host: the shell as a `base: ratatui` Forge document (P17-5,
+/// ADR 0018). Off by default.
+#[cfg(feature = "forge")]
+pub mod forge;
 pub mod keymap;
 pub mod lab;
 pub mod layout;
@@ -30,7 +34,9 @@ pub use app::App;
 pub use editor::EditorPane;
 pub use theme::Theme;
 
+use std::cell::RefCell;
 use std::io;
+use std::rc::Rc;
 use std::time::Duration;
 
 use acpilot_proto::terminal::TerminalSize;
@@ -706,8 +712,8 @@ fn drive(
     if mouse {
         let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
     }
-    let mut app = app;
-    let result = event_loop(&mut terminal, &mut app, worker, &mut inbox);
+    let app = Rc::new(RefCell::new(app));
+    let result = event_loop(&mut terminal, app.clone(), worker, &mut inbox);
     // Reportings off before the screen is restored, so a failed session does not
     // leave the shell receiving mouse events it never asked for.
     if mouse {
@@ -716,7 +722,7 @@ fn drive(
     ratatui::restore();
     // After the screen is the shell's again, so the sentence lands in a terminal
     // where the person can read it.
-    if let Some(error) = app.save_layout() {
+    if let Some(error) = app.borrow_mut().save_layout() {
         eprintln!("acpilot tui: cannot remember the pane widths: {error}");
     }
     result
@@ -724,28 +730,33 @@ fn drive(
 
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
-    app: &mut App,
+    app: Rc<RefCell<App>>,
     worker: Worker,
     inbox: &mut UnboundedReceiver<Update>,
 ) -> io::Result<()> {
     // The size the program was last told about. A resize is news once, not every
     // frame: a terminal that reflowed 8 times a second would flicker.
     let mut told: Option<TerminalSize> = None;
+    // The shell renders from `acpilot.tui.forge.yaml` by default. With
+    // `--no-default-features` the hand-drawn shell stays the fallback (ADR 0018 §3).
+    #[cfg(feature = "forge")]
+    let mut host = crate::forge::ForgeHost::with_shared(app.clone());
 
     loop {
         while let Ok(update) = inbox.try_recv() {
-            app.apply(update);
+            app.borrow_mut().apply(update);
         }
 
         // A drag held against a pane's edge is a scroll that keeps going without
-        // the pointer moving a cell. It is asked for here rather than waited
-        // for as an event.
-        app.autoscroll();
-        // Work that is deferred rather than done on the key that caused it: the outline
-        // re-parses a changed buffer once a frame. This loop's clock is the
-        // debounce. The same clock decides how long a buffer must be still before
-        // its problems are asked about.
-        app.tick();
+        // the pointer moving a cell. The loop asks for it here and does not wait
+        // for an event. The loop also carries work deferred from the key that
+        // caused it. The outline re-parses a changed buffer once a frame. A still
+        // buffer asks about its problems after the debounce.
+        {
+            let mut current = app.borrow_mut();
+            current.autoscroll();
+            current.tick();
+        }
 
         // `draw` reads the layout and hands back the panes' inner sizes. A
         // program and the screen agree on the width, and a copy cursor and the
@@ -755,10 +766,17 @@ fn event_loop(
         // from the parse that measurement asked for. Every other pane still only
         // reads.
         let viewports = std::cell::Cell::new(None);
-        terminal.draw(|frame| viewports.set(Some(ui::draw(frame, app))))?;
+        #[cfg(feature = "forge")]
+        terminal.draw(|frame| viewports.set(Some(host.draw(frame))))?;
+        #[cfg(not(feature = "forge"))]
+        terminal.draw(|frame| {
+            let mut current = app.borrow_mut();
+            viewports.set(Some(ui::draw(frame, &mut current)));
+        })?;
         if let Some(viewports) = viewports.get() {
-            app.set_viewports(viewports);
-            if app.terminal.is_some() {
+            let mut current = app.borrow_mut();
+            current.set_viewports(viewports);
+            if current.terminal.is_some() {
                 let size = viewports.terminal;
                 if told != Some(size) {
                     worker.send(backend::Request::TerminalResize(size));
@@ -769,7 +787,7 @@ fn event_loop(
             }
         }
 
-        let wait = if app.autoscrolling() {
+        let wait = if app.borrow().autoscrolling() {
             AUTOSCROLL
         } else {
             FRAME
@@ -777,7 +795,7 @@ fn event_loop(
         if event::poll(wait)? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    if let Some(request) = app.handle_key(key) {
+                    if let Some(request) = app.borrow_mut().handle_key(key) {
                         worker.send(request);
                     }
                 }
@@ -785,7 +803,7 @@ fn event_loop(
                 // layout and sends nothing to the daemon. A menu row clicked is a
                 // command, so it answers with what a key would.
                 Event::Mouse(mouse) => {
-                    if let Some(request) = app.handle_mouse(mouse) {
+                    if let Some(request) = app.borrow_mut().handle_mouse(mouse) {
                         worker.send(request);
                     }
                 }
@@ -796,21 +814,21 @@ fn event_loop(
         // A key can ask for more than one thing. The hidden-files toggle re-lists
         // the root and every open directory. The queue is how it says so without
         // a second return value for one rare key.
-        for request in app.take_pending() {
+        for request in app.borrow_mut().take_pending() {
             worker.send(request);
         }
 
         // A copy leaves as OSC 52 here rather than from the app: the escape goes
         // to the terminal a person is looking at. The drawing loop is the only
         // thing in this process that owns that stream.
-        if let Some(text) = app.take_clipboard() {
+        if let Some(text) = app.borrow_mut().take_clipboard() {
             crossterm::execute!(
                 std::io::stdout(),
                 crossterm::style::Print(clipboard::osc52(&text))
             )?;
         }
 
-        if app.should_quit {
+        if app.borrow().should_quit {
             return Ok(());
         }
     }

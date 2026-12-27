@@ -623,6 +623,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lsp/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Language servers the signed catalog offers */
+        get: operations["lsp_catalog_doc"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lsp/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install a language server from the signed catalog */
+        post: operations["lsp_install_doc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/lsp/servers": {
         parameters: {
             query?: never;
@@ -634,6 +668,23 @@ export interface paths {
         get: operations["lsp_servers_doc"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lsp/servers/{language}/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Select the language server that answers a language */
+        post: operations["lsp_select_doc"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2207,6 +2258,43 @@ export interface components {
             line: number;
         };
         /**
+         * @description One language server the signed catalog offers, as `GET /v1/lsp/catalog`
+         *     reports it.
+         */
+        LspCatalogServer: {
+            /** @description Catalog id, the argument to `POST /v1/lsp/install`. */
+            id: string;
+            /**
+             * @description Whether this host already has a managed install or the executable on
+             *     `PATH`.
+             */
+            installed: boolean;
+            /** @description LSP language ids this server answers. */
+            languages: string[];
+            /** @description SPDX expression or a short licence name. */
+            license: string;
+            /** @description Human name. */
+            name: string;
+            /** @description Whether the project's licence permits redistributing a build. */
+            redistributable: boolean;
+            /** @description Newest published version, absent when the catalog publishes no version. */
+            version?: string | null;
+        };
+        /** @description Request body for `POST /v1/lsp/install`. */
+        LspInstallRequest: {
+            /** @description Catalog id to install. */
+            id: string;
+            /** @description Language to select for after the install. */
+            language?: string | null;
+            /** @description Version to install. The newest published when absent. */
+            version?: string | null;
+        };
+        /** @description Request body for `POST /v1/lsp/servers/{language}/select`. */
+        LspSelectRequest: {
+            /** @description Catalog id or program-backed server id to select for the language. */
+            id: string;
+        };
+        /**
          * @description Lifecycle state of a language server.
          * @enum {string}
          */
@@ -2226,6 +2314,11 @@ export interface components {
             extension?: string | null;
             /** @description Server identifier. */
             id: components["schemas"]["String"];
+            /**
+             * @description Whether this host has the row's program on `PATH` or in a managed catalog
+             *     install.
+             */
+            installed: boolean;
             /** @description Language identifiers this server is attached to. */
             languages: string[];
             /**
@@ -5325,6 +5418,89 @@ export interface operations {
             };
         };
     };
+    lsp_catalog_doc: {
+        parameters: {
+            query?: {
+                /** @description Only servers that answer this language */
+                language?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per catalog server, with this host's install state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LspCatalogServer"][];
+                };
+            };
+            /** @description The signed catalog could not be read */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lsp_install_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LspInstallRequest"];
+            };
+        };
+        responses: {
+            /** @description The installed catalog server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LspCatalogServer"];
+                };
+            };
+            /** @description The id or request is invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The id is not in the catalog */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The catalog or archive could not be fetched or verified */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     lsp_servers_doc: {
         parameters: {
             query?: never;
@@ -5341,6 +5517,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LspServerSummary"][];
+                };
+            };
+        };
+    };
+    lsp_select_doc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LSP language id */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LspSelectRequest"];
+            };
+        };
+        responses: {
+            /** @description The selected row */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LspServerSummary"];
+                };
+            };
+            /** @description No such server for that language */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

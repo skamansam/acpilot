@@ -133,6 +133,8 @@ GET    /v1/providers                      POST   /v1/providers
 
 GET    /v1/lsp/servers                    POST   /v1/lsp/servers/{id}/restart
                                           POST   /v1/lsp/servers/{language}/trust
+                                          POST   /v1/lsp/servers/{language}/select
+GET    /v1/lsp/catalog                    POST   /v1/lsp/install
 GET    /v1/lsp/servers/{id}/logs
 GET    /v1/lsp/diagnostics                POST   /v1/lsp/request
 
@@ -954,8 +956,9 @@ something the person can fix rather than a daemon fault. A missing `git` is stil
 `502`.
 
 Config changes remain a separate, unbuilt action. All three surfaces read these
-routes and prepare or restore the index. The TUI opens with `F6` and shows separate
-**Unstaged** and **Staged** sections. It uses `h`/`l` to choose an unstaged hunk and
+routes and prepare or restore the index. The TUI opens a docked panel with `F6`. It
+lists the changed files by file name in a tree or flat view. `Enter` or a click
+opens the diff in an editor tab. It uses `h`/`l` to choose an unstaged hunk and
 `Shift-S` to stage it. It uses `s`/`u` for the whole path and `d`/`x` for
 discard/checkout. `y` approves and `n` cancels the destructive pair. The desktop
 overlay uses the same `F6`, sections and keys. Both draft and edit in a composer,

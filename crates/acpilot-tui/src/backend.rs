@@ -224,6 +224,27 @@ pub enum Request {
     /// A window that reported its own guess would be a second opinion about which
     /// servers exist.
     LspStatus,
+    /// Read the signed catalog's servers for a language.
+    LspCatalog {
+        /// LSP language id, or absent for every catalog row.
+        language: Option<String>,
+    },
+    /// Install a catalog server for a language, then select it.
+    InstallLspServer {
+        /// LSP language id the selection is for.
+        language: String,
+        /// Catalog id to install.
+        id: String,
+        /// Version to install, newest when absent.
+        version: Option<String>,
+    },
+    /// Select which server answers a language.
+    SelectLspServer {
+        /// LSP language id.
+        language: String,
+        /// Catalog id or daemon row id to select.
+        id: String,
+    },
     /// Record that a language server's program is the one a person approved.
     ///
     /// The language, not the program: the row the question is about is keyed by
@@ -414,6 +435,17 @@ pub enum Update {
     /// A list rather than the usual status line. A row whose program nobody
     /// approved is a question, and a key cannot answer a sentence.
     LspServers(Vec<acpilot_proto::lsp::LspServerSummary>),
+    /// The language-server list for the badge, without raising a trust question.
+    LspStatusList(Vec<acpilot_proto::lsp::LspServerSummary>),
+    /// The catalog rows for a language, for the badge picker.
+    LspCatalog {
+        /// LSP language id that asked.
+        language: String,
+        /// Catalog rows, filtered to that language.
+        servers: Vec<acpilot_proto::lsp::LspCatalogServer>,
+        /// Fetch failure, when the catalog could not be read.
+        error: Option<String>,
+    },
     /// The workspace root the daemon serves, for the tree's title.
     Workspace(String),
     /// One directory, as the daemon listed it.
@@ -1363,11 +1395,71 @@ async fn run(
                         {
                             let _ = updates.send(Update::LspServers(servers));
                         } else {
+                            let _ = updates.send(Update::LspStatusList(servers.clone()));
                             let _ = updates.send(Update::Status(language_servers_line(&servers)));
                         }
                     }
                     Err(error) => {
                         let _ = updates.send(Update::Status(describe(&error)));
+                    }
+                },
+                Some(Request::LspCatalog { language }) => {
+                    match client.lsp_catalog(language.as_deref()).await {
+                        Ok(servers) => {
+                            let _ = updates.send(Update::LspCatalog {
+                                language: language.unwrap_or_default(),
+                                servers,
+                                error: None,
+                            });
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::LspCatalog {
+                                language: language.unwrap_or_default(),
+                                servers: Vec::new(),
+                                error: Some(describe(&error)),
+                            });
+                        }
+                    }
+                }
+                Some(Request::InstallLspServer {
+                    language,
+                    id,
+                    version,
+                }) => {
+                    let request = acpilot_proto::lsp::LspInstallRequest {
+                        id,
+                        version,
+                        language: Some(language.clone()),
+                    };
+                    match client.install_lsp_server(&request).await {
+                        Ok(server) => {
+                            if let Ok(servers) = client.lsp_servers().await {
+                                let _ = updates.send(Update::LspStatusList(servers));
+                            }
+                            let _ = updates.send(Update::Status(format!(
+                                "installed {} · selected for {language}",
+                                server.name
+                            )));
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::Status(describe(&error)));
+                        }
+                    }
+                }
+                Some(Request::SelectLspServer { language, id }) => {
+                    match client.select_language_server(&language, &id).await {
+                        Ok(server) => {
+                            if let Ok(servers) = client.lsp_servers().await {
+                                let _ = updates.send(Update::LspStatusList(servers));
+                            }
+                            let _ = updates.send(Update::Status(format!(
+                                "selected {} for {language}",
+                                server.command
+                            )));
+                        }
+                        Err(error) => {
+                            let _ = updates.send(Update::Status(describe(&error)));
+                        }
                     }
                 },
                 Some(Request::TrustLanguageServer { language }) => {
@@ -1650,6 +1742,9 @@ async fn refresh(client: &Client, include_ignored: bool, updates: &UnboundedSend
     refresh_stats(client, updates).await;
     refresh_files(client, include_ignored, updates).await;
     refresh_skills(client, updates).await;
+    if let Ok(servers) = client.lsp_servers().await {
+        let _ = updates.send(Update::LspStatusList(servers));
+    }
 }
 
 /// Read the skills a new session can choose from.
@@ -2123,6 +2218,18 @@ async fn run_demo(
                 // rather than reporting an empty list as a fact.
                 let _ = updates.send(Update::Status(
                     "design pass · there is no daemon to ask".to_owned(),
+                ));
+            }
+            Request::LspCatalog { language } => {
+                let _ = updates.send(Update::LspCatalog {
+                    language: language.unwrap_or_default(),
+                    servers: Vec::new(),
+                    error: Some("design pass · there is no daemon to ask".to_owned()),
+                });
+            }
+            Request::InstallLspServer { .. } | Request::SelectLspServer { .. } => {
+                let _ = updates.send(Update::Status(
+                    "design pass · there is no daemon to install a server".to_owned(),
                 ));
             }
             Request::TrustLanguageServer { .. } => {

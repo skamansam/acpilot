@@ -109,6 +109,11 @@ concepts changed together, and which document a copy came from.
   Forge document on the `base: ratatui` renderer (P17-5, issue #449). The ADR
   supersedes ADR 0016's TUI-stays-hand-drawn constraint.
 
+- **Added** the terminal adoption guide. `guides/forge-terminal.md` maps what
+  `forge-term` and `forge-term-pty` replace in `acpilot-agent`, `acpilot-tui`,
+  `acpilotd` and `acpilot-gui`, after the pin moves. The note moved out of
+  `docs/notes/`, which stays historical.
+
 - **Added** the transport heartbeat (P19-2). The daemon pings every live helper
   every 500 ms while idle. A stopped host is `degraded` within 1.5 s. A continued
   one is `connected` again on its next ping.

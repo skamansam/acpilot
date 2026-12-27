@@ -46,7 +46,7 @@ still to come. The three installers above are what a release ships.
 
 | Requirement | Why |
 | --- | --- |
-| Rust **1.95+** | Floor set by `rusqlite_migration`. The repo pins 1.97 in `rust-toolchain.toml` |
+| Rust **1.99+** | Floor set by `ratatui-diff` through gpui-forge. The repo pins 1.99 in `rust-toolchain.toml` |
 | Git | Workspace crates, and one dependency is a rev-pinned fork |
 | An ACP agent (optional) | Nothing to fly yet. The engine phase (P2) brings the first real session |
 | Node 20+ (docs and web UI) | Only if you want to build this site or `web/` |

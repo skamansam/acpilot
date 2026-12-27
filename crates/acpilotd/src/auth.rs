@@ -123,6 +123,9 @@ enum Expected {
 }
 
 /// Reject a request that does not carry the token.
+// Axum middleware returns the response as the error type. The response is above
+// clippy's 128-byte limit, and boxing it would change the middleware signature.
+#[allow(clippy::result_large_err)]
 async fn require(
     State(expected): State<Arc<Expected>>,
     request: Request,
@@ -399,7 +402,7 @@ struct CallbackQuery {
     error_description: Option<String>,
 }
 
-/// `GET /v1/auth/oidc/callback`: verify the provider's answer and set the cookie.
+/// `GET /v1/auth/oidc/callback`: check the provider's answer and set the cookie.
 async fn oidc_callback(Query(query): Query<CallbackQuery>, headers: HeaderMap) -> Response {
     if let Some(error) = query.error {
         return redirect_error(&query.error_description.unwrap_or(error));

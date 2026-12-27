@@ -11,6 +11,7 @@
 //! (`examples/lsp_probe.rs`) is the evidence behind `site/src/content/docs/developers/measurements/lsp-servers.md`.
 
 pub mod client;
+pub mod install;
 pub mod position;
 pub mod session;
 pub mod wire;

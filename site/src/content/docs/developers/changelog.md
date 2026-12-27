@@ -5,13 +5,109 @@ description: "What changed in this bundle, newest date first, and which document
 tags: [history, changelog]
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-05T13:20:00Z"
+  at: "2026-12-23T00:00:00Z"
 ---
 
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-24
+
+- **Changed** Linux builds to link with `mold` through `scripts/mold-linker.sh`
+  when the machine has it, with a fallback to `cc`. Development and test builds
+  now keep line tables only for smaller debug artifacts and faster links.
+- **Changed** the TUI language badge (LSB) from the tab strip to the right end of
+  the status line. A click opens a language-server picker for the open file's
+  language. `Enter` selects an installed server or downloads a missing one from
+  the signed catalog and then selects it. The daemon gains
+  `GET /v1/lsp/catalog`, `POST /v1/lsp/install` and
+  `POST /v1/lsp/servers/{language}/select`, and shares
+  `acpilot-lsp::install` with the CLI.
+- **Changed** the language-server trust card and the new language-server picker
+  to native Forge `Clear`, `Block` and `Text` layers. `LspPin` leaves the
+  `acpilot-tui` catalog.
+- **Added** preview editor tabs for the file manager and source control
+  panels. A single click opens a view-only preview tab whose name is italic.
+  Single clicks reuse one preview tab. The first edit, a double click on the
+  file or tab, or `Ctrl-Enter` promotes the preview to a normal tab. Every tab
+  has a close button, and `Ctrl-W` closes the active tab.
+
+## 2026-12-23
+
+- **Changed** the TUI source-control view into a docked panel like the file
+  manager. It lists changed files by file name, with a nested tree view and a
+  flat view. A button at the top or `t` switches the views. A click or `Enter`
+  opens the diff in a new editor tab and leaves the panel open.
+- **Changed** the Forge pin to gpui-forge 1.8.0 at `1bd4559`. The TUI build
+  enables only the `base-ratatui` and `ratatui-diff` features. AGPL and
+  source-available widgets stay out of the graph.
+- **Added** changed-file diff tabs. The git panel lists the changed paths. A
+  click or `Enter` opens the chosen file in an editor tab with the native Forge
+  `Diff` viewer. A button and `m` switch between split and unified view.
+- **Changed** the Rust toolchain and MSRV to 1.99. `ratatui-diff` 0.1.0, compiled
+  by Forge's `ratatui-diff` feature, requires Rust 1.98. The workspace floor is
+  therefore 1.99.
+
+## 2026-12-20
+
+- **Changed** the TUI Forge document to draw the status line, the stats bar and
+  the tab strip with native `HStack` and `Text` elements. Those three elements
+  leave the `acpilot-tui` catalog. The document reads `$status.spans`,
+  `$stats.spans` and `$tab_strip.spans` state.
+- **Recorded** the widgets the pinned Forge ratatui base does not have. The
+  architecture note lists the rich paragraph, square block border, styled list
+  row, terminal grid, editor buffer and diff view needs. The remaining pane and
+  overlay elements stay in the `acpilot-tui` catalog.
+
+## 2026-12-19
+
+- **Changed** the TUI Forge document to draw the menu bar and open menu with
+  native ratatui-base elements. The `Menubar` and `MenuList` elements leave the
+  `acpilot-tui` catalog. The document reads `$menubar.spans` and `$menu` state,
+  and its root control block gives each overlay layer the full frame. The open
+  menu card now uses rounded borders in both shells.
+
+## 2026-12-18
+
+- **Changed** the Forge pin to gpui-forge 1.1.9 at `266892f`. That release
+  resolves a state binding in a style number. The TUI document now reads the
+  dynamic column widths from `$layout` state.
+- **Changed** the TUI document to own its panes and tab strip. The body names
+  `Files`, `Outline`, `References`, `ProjectMap`, `Agents`, `TabStrip`, `Editor`
+  and `Terminal` elements. The old `PaneFrame` element is gone.
+- **Changed** the TUI default to the Forge document. The `forge` feature is on by
+  default, and `--no-default-features` keeps the hand-drawn fallback. The TUI
+  page and architecture note describe the change.
+- **Changed** `measurements/tui-shell.md` to record the 1.1.9 Forge frame budget.
+  Mean was 0.544 ms, p95 0.738 ms and worst 0.961 ms at 200×60.
+- **Changed** `deny.toml` for Forge's ratatui widgets. The file adds per-crate
+  licence exceptions for `tui-globe` and `libfuzzer-sys`, clarifies
+  `ratatui-markdown` under Apache-2.0, and ignores the unmaintained `paste`
+  advisory. README §14 carries the SySL notice.
+
+## 2026-12-16
+
+- **Added** the TUI Forge host behind `acpilot-tui`'s `forge` feature (P17-5, ADR
+  0018). `acpilot.tui.forge.yaml` composes the shell and overlay order on the
+  ratatui base. `ForgeHost` and `TuiLibrary` render it, and the parity tests hold
+  the Forge frame to the hand-drawn frame. The workspace aligns tree-sitter and
+  tree-sitter-highlight at 0.26 so `ratatui-code-editor` can link. The new
+  concept `architecture/tui-on-forge-document.md` records the shape.
+- **Changed** the frame budget and the showcase to cover the Forge path. The
+  frame example takes `--forge`, and CI's frame-budget job runs both shells.
+  `acpilot-showcase` has a `forge` feature whose drift test captures all seven
+  screens through `ForgeHost`. `cargo xtask forge-check` runs the showcase test.
+- **Changed** `measurements/tui-shell.md` to record the Forge frame budget:
+  mean 0.483 ms, p95 0.695 ms and worst 1.016 ms at 200×60. The architecture note
+  also records that upstream main has the same literal `style_num` rule, so the
+  pane and tab move waits on gpui-forge issue #156.
+
 ## 2026-12-15
+
+- **Added** ADR 0018: Forge's ratatui base hosts the TUI. gpui-forge 1.1.2 at
+  the pinned rev closes the seven gaps ADR 0016 listed. The TUI moves to a
+  Forge document on the `base: ratatui` renderer (P17-5, issue #449). The ADR
+  supersedes ADR 0016's TUI-stays-hand-drawn constraint.
 
 - **Added** hover and completion routes (P19-4). `POST /v1/files/hover` and
   `POST /v1/files/completion` ask a language server at the caret. A newer request

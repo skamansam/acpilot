@@ -44,10 +44,20 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+# `ratatui-markdown` declares `LicenseRef-sysl-1.0`. SySL 1.0 grants the same
+# rights as Apache-2.0 and permits Apache-2.0 distribution when the reader
+# keeps the notice in README §14. The hash pins the LICENSE text cargo-deny
+# reads.
+[[licenses.clarify]]
+crate = "ratatui-markdown"
+expression = "Apache-2.0"
+license-files = [{ path = "LICENSE", hash = 0xefacdff5 }]
+
 # The allow-list is intentionally broader than today's graph: adding a dependency
 # should not fail on a licence we already decided is fine. Unused entries are not
 # worth a warning on every run.
-unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "warn"

@@ -15,6 +15,10 @@ path = "src/main.rs"
 [dependencies]
 acpilot-agent = { workspace = true }
 acpilot-client = { workspace = true }
+# The signed language-server catalog and installer (ADR 0014). The CLI and the
+# daemon call one implementation. A trusted archive is not verified twice with
+# two answers.
+acpilot-lsp = { workspace = true }
 acpilot-core = { workspace = true }
 # `tui` on a machine with no daemon runs the daemon's own core in this process
 # (P6-11): the router, the sessions and the broker. A second implementation of

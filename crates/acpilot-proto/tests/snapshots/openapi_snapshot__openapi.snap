@@ -2064,6 +2064,94 @@ expression: canonical(document)
         ],
         "type": "object"
       },
+      "LspCatalogServer": {
+        "description": "One language server the signed catalog offers, as `GET /v1/lsp/catalog`\nreports it.",
+        "properties": {
+          "id": {
+            "description": "Catalog id, the argument to `POST /v1/lsp/install`.",
+            "type": "string"
+          },
+          "installed": {
+            "description": "Whether this host already has a managed install or the executable on\n`PATH`.",
+            "type": "boolean"
+          },
+          "languages": {
+            "description": "LSP language ids this server answers.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "license": {
+            "description": "SPDX expression or a short licence name.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "redistributable": {
+            "description": "Whether the project's licence permits redistributing a build.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Newest published version, absent when the catalog publishes no version.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "languages",
+          "license",
+          "redistributable",
+          "installed"
+        ],
+        "type": "object"
+      },
+      "LspInstallRequest": {
+        "description": "Request body for `POST /v1/lsp/install`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id to install.",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language to select for after the install.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Version to install. The newest published when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "LspSelectRequest": {
+        "description": "Request body for `POST /v1/lsp/servers/{language}/select`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id or program-backed server id to select for the language.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "LspServerStatus": {
         "description": "Lifecycle state of a language server.",
         "enum": [
@@ -2105,6 +2193,10 @@ expression: canonical(document)
             "$ref": "#/components/schemas/String",
             "description": "Server identifier."
           },
+          "installed": {
+            "description": "Whether this host has the row's program on `PATH` or in a managed catalog\ninstall.",
+            "type": "boolean"
+          },
           "languages": {
             "description": "Language identifiers this server is attached to.",
             "items": {
@@ -2130,7 +2222,8 @@ expression: canonical(document)
           "id",
           "languages",
           "command",
-          "status"
+          "status",
+          "installed"
         ],
         "type": "object"
       },

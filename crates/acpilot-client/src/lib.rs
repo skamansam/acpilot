@@ -515,6 +515,51 @@ impl Client {
         self.get("/v1/lsp/servers").await
     }
 
+    /// `GET /v1/lsp/catalog?language=`.
+    ///
+    /// The signed catalog's servers, filtered to one language when given, with
+    /// this host's install state on each row.
+    pub async fn lsp_catalog(
+        &self,
+        language: Option<&str>,
+    ) -> Result<Vec<acpilot_proto::lsp::LspCatalogServer>, ClientError> {
+        let path = match language {
+            Some(language) => format!("/v1/lsp/catalog?language={}", query_value(language)),
+            None => "/v1/lsp/catalog".to_owned(),
+        };
+        self.get(&path).await
+    }
+
+    /// `POST /v1/lsp/install`: download and install one catalog server.
+    ///
+    /// When `language` is present, the daemon also selects the installed server
+    /// for that language.
+    pub async fn install_lsp_server(
+        &self,
+        request: &acpilot_proto::lsp::LspInstallRequest,
+    ) -> Result<acpilot_proto::lsp::LspCatalogServer, ClientError> {
+        let http = self
+            .http
+            .post(self.request_url("/v1/lsp/install"))
+            .json(request);
+        self.send(http, "/v1/lsp/install").await
+    }
+
+    /// `POST /v1/lsp/servers/{language}/select`: choose which server answers a
+    /// language.
+    pub async fn select_language_server(
+        &self,
+        language: &str,
+        id: &str,
+    ) -> Result<acpilot_proto::lsp::LspServerSummary, ClientError> {
+        let path = format!("/v1/lsp/servers/{language}/select");
+        let request = self
+            .http
+            .post(self.request_url(&path))
+            .json(&acpilot_proto::lsp::LspSelectRequest { id: id.to_owned() });
+        self.send(request, &path).await
+    }
+
     /// `POST /v1/lsp/servers/{language}/trust`: record the program a person approved.
     ///
     /// Keyed by language, because a language is what a client lists; the daemon stores
@@ -1280,7 +1325,7 @@ fn status_code(status: StatusCode) -> &'static str {
 pub enum ModelRunStream {
     /// The run exists; the frames after this one carry its id.
     Started {
-        /// Run identifier, which names the record.
+        /// The record's run identifier.
         run_id: String,
     },
     /// Answer text, as the provider produced it. A provider that ignores

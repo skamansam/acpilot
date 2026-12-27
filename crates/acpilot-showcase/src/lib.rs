@@ -31,7 +31,10 @@
 use std::cell::Cell as OnceCell;
 
 use acpilot_extensions::theme::{Color, Palette, SyntaxToken, UiToken};
+#[cfg(feature = "forge")]
+use acpilot_tui::forge::ForgeHost;
 use acpilot_tui::theme::{Theme, from_palette};
+#[cfg(not(feature = "forge"))]
 use acpilot_tui::ui;
 use acpilot_tui::{App, backend::Update};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -270,10 +273,98 @@ fn named_rgb(colour: Ratatui) -> (u8, u8, u8) {
     }
 }
 
-fn press(app: &mut App, event: KeyEvent) {
-    // The request a press answers with goes to a daemon or a worker; the design
-    // pass has neither, and what a capture wants is the state the panes draw in.
-    let _ = app.handle_key(event);
+/// One walk through the screens, painted by the hand-drawn shell or the Forge host.
+struct Screen {
+    capture: Capture,
+    frames: Vec<Value>,
+    #[cfg(not(feature = "forge"))]
+    app: App,
+    #[cfg(feature = "forge")]
+    host: ForgeHost,
+}
+
+impl Screen {
+    fn new(demo: &acpilot_demo::Demo) -> Self {
+        let capture = Capture::new();
+        let mut app = App::demo(demo);
+        app.set_theme(capture.theme.clone());
+        #[cfg(feature = "forge")]
+        let host = ForgeHost::new(app);
+        Self {
+            capture,
+            frames: Vec::new(),
+            #[cfg(not(feature = "forge"))]
+            app,
+            #[cfg(feature = "forge")]
+            host,
+        }
+    }
+
+    fn with_app<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        #[cfg(not(feature = "forge"))]
+        {
+            f(&mut self.app)
+        }
+        #[cfg(feature = "forge")]
+        {
+            f(&mut self.host.app_mut())
+        }
+    }
+
+    fn press(&mut self, event: KeyEvent) {
+        // A press can ask a daemon or a worker for work. The design pass has
+        // neither. A capture wants the state the panes draw in.
+        self.with_app(|app| {
+            let _ = app.handle_key(event);
+        });
+    }
+
+    fn apply(&mut self, update: Update) {
+        self.with_app(|app| app.apply(update));
+    }
+
+    /// Paint one frame and append it to the captured scenes.
+    fn capture_into(&mut self, id: &str, title: &str, caption: &str, keys: &str) {
+        let mut terminal = Terminal::new(TestBackend::new(COLUMNS, ROWS))
+            .expect("an off-screen terminal is always constructible");
+        // The panes that scroll need the size from the last draw. A transcript
+        // captured before the panes know their size is not the screen a person sees.
+        let viewports = OnceCell::new(None);
+        #[cfg(not(feature = "forge"))]
+        terminal
+            .draw(|frame| viewports.set(Some(self.with_app(|app| ui::draw(frame, app)))))
+            .expect("the off-screen backend cannot fail");
+        #[cfg(feature = "forge")]
+        terminal
+            .draw(|frame| viewports.set(Some(self.host.draw(frame))))
+            .expect("the off-screen backend cannot fail");
+        if let Some(viewports) = viewports.take() {
+            self.with_app(|app| app.set_viewports(viewports));
+        }
+        let rows = self.capture.rows(terminal.backend().buffer());
+        self.frames.push(json!({
+            "id": id,
+            "title": title,
+            "caption": caption,
+            "keys": keys,
+            "rows": rows,
+        }));
+    }
+
+    fn finish(self) -> String {
+        let document = json!({
+            "generated_by": "cargo xtask showcase",
+            "schema_version": 1,
+            "columns": COLUMNS,
+            "rows": ROWS,
+            "scenes": self.frames,
+            "styles": self.capture.styles,
+        });
+        let mut text =
+            serde_json::to_string_pretty(&document).expect("the captured frames are a document");
+        text.push('\n');
+        text
+    }
 }
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -284,53 +375,15 @@ fn ctrl(letter: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL)
 }
 
-/// Paint `app` and append the frame to `frames`.
-fn capture_into(
-    app: &mut App,
-    capture: &mut Capture,
-    frames: &mut Vec<Value>,
-    id: &str,
-    title: &str,
-    caption: &str,
-    keys: &str,
-) {
-    let mut terminal = Terminal::new(TestBackend::new(COLUMNS, ROWS))
-        .expect("an off-screen terminal is always constructible");
-    // The viewports are what the event loop feeds back into the app after a draw,
-    // and the panes that scroll need them: a transcript captured before its size is
-    // known would not be the screen a person sees.
-    let viewports = OnceCell::new(None);
-    terminal
-        .draw(|frame| viewports.set(Some(ui::draw(frame, app))))
-        .expect("the off-screen backend cannot fail");
-    if let Some(viewports) = viewports.take() {
-        app.set_viewports(viewports);
-    }
-    let rows = capture.rows(terminal.backend().buffer());
-    frames.push(json!({
-        "id": id,
-        "title": title,
-        "caption": caption,
-        "keys": keys,
-        "rows": rows,
-    }));
-}
-
 /// The screens, in the order a visitor walks them.
 ///
 /// One session, one filmstrip: each frame is the state after the keys above it were
 /// pressed, so the last frame is a screen somebody could reach by hand.
 pub fn screens() -> String {
     let demo = acpilot_demo::demo();
-    let mut app = App::demo(&demo);
-    let mut capture = Capture::new();
-    app.set_theme(capture.theme.clone());
-    let mut frames = Vec::new();
+    let mut screen = Screen::new(&demo);
 
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.capture_into(
         "design-pass",
         "The design pass",
         "The client as it opens on the seeded world: the file tree, the buffer, the \
@@ -338,11 +391,8 @@ pub fn screens() -> String {
         "the screen as it opens",
     );
 
-    press(&mut app, ctrl('p'));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.press(ctrl('p'));
+    screen.capture_into(
         "palette",
         "The command palette",
         "One list of everything the client can do, with the chord that would have run \
@@ -351,13 +401,10 @@ pub fn screens() -> String {
         "Ctrl-P",
     );
 
-    press(&mut app, ctrl('p'));
-    press(&mut app, key(KeyCode::Esc));
-    press(&mut app, key(KeyCode::Char('?')));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.press(ctrl('p'));
+    screen.press(key(KeyCode::Esc));
+    screen.press(key(KeyCode::Char('?')));
+    screen.capture_into(
         "keys",
         "The keys of the focused pane",
         "`?` lists the chords of whichever pane has the keyboard, so the answer is about \
@@ -368,13 +415,10 @@ pub fn screens() -> String {
     // `F9` draws the titles; a second key opens one. The key that dismisses the
     // list above is pressed first because a capture walks one session, and the
     // notices a person dismisses on the way are part of the walk.
-    press(&mut app, key(KeyCode::Esc));
-    press(&mut app, key(KeyCode::F(9)));
-    press(&mut app, key(KeyCode::Down));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.press(key(KeyCode::Esc));
+    screen.press(key(KeyCode::F(9)));
+    screen.press(key(KeyCode::Down));
+    screen.capture_into(
         "menus",
         "The menu bar",
         "The titles are always drawn, so the commands are discoverable without a key \
@@ -383,17 +427,14 @@ pub fn screens() -> String {
         "F9, ↓",
     );
 
-    press(&mut app, key(KeyCode::Esc));
-    press(&mut app, key(KeyCode::Esc));
+    screen.press(key(KeyCode::Esc));
+    screen.press(key(KeyCode::Esc));
     // A request the client already held opens nothing when the list is refreshed
     // under it, so the capture clears the seeded list first: this is a request
     // arriving, which is the moment the card is for.
-    app.apply(Update::Permissions(Vec::new()));
-    app.apply(Update::Permissions(vec![demo.permission.clone()]));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.apply(Update::Permissions(Vec::new()));
+    screen.apply(Update::Permissions(vec![demo.permission.clone()]));
+    screen.capture_into(
         "permission",
         "A pending permission",
         "The card is the reason this client exists: what the agent wants, the diff it \
@@ -402,12 +443,9 @@ pub fn screens() -> String {
         "a request arrives",
     );
 
-    press(&mut app, key(KeyCode::Esc));
-    press(&mut app, ctrl('t'));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.press(key(KeyCode::Esc));
+    screen.press(ctrl('t'));
+    screen.capture_into(
         "terminal-picker",
         "Choosing a terminal",
         "The session's terminals, one of them ended. A terminal belongs to the session \
@@ -415,17 +453,14 @@ pub fn screens() -> String {
         "Ctrl-T",
     );
 
-    app.apply(Update::TerminalOpened {
+    screen.apply(Update::TerminalOpened {
         terminal: demo.terminals[0].clone(),
         replay_bytes: demo.terminal_screen.len(),
     });
-    app.apply(Update::TerminalData(
+    screen.apply(Update::TerminalData(
         demo.terminal_screen.as_bytes().to_vec(),
     ));
-    capture_into(
-        &mut app,
-        &mut capture,
-        &mut frames,
+    screen.capture_into(
         "terminal",
         "A program's own screen",
         "The pane parses a program's bytes into cells, so the colours here are the \
@@ -433,19 +468,7 @@ pub fn screens() -> String {
         "Ctrl-T, then the attach",
     );
 
-    let document = json!({
-        "generated_by": "cargo xtask showcase",
-        "schema_version": 1,
-        "columns": COLUMNS,
-        "rows": ROWS,
-        "scenes": frames,
-        "styles": capture.styles,
-    });
-
-    let mut text =
-        serde_json::to_string_pretty(&document).expect("the captured frames are a document");
-    text.push('\n');
-    text
+    screen.finish()
 }
 
 /// The desktop shell's tables.

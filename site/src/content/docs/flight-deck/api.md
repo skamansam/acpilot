@@ -26,6 +26,7 @@ POST /v1/lsp/servers/{language}/select   # choose the server that answers a lang
 GET /v1/files/references        # scoped references, from a server or the parse tree
 GET /v1/project/map             # the map the agent wrote under .acpilot/
 GET/POST /v1/hosts              # list or add an SSH or WSL host; /test asks it again
+GET /v1/logs                    # newest lines of the daemon's JSON log, for Inspect logs
 GET/POST /v1/workspaces         # list the workspaces, or open one on this host or another
 GET/POST /v1/providers          # PATCH/DELETE one; /probe asks it again
 GET /v1/models                  # what the enabled providers report now

@@ -261,6 +261,8 @@ root:
 
     - acpilot.About:
       if: $overlay.about
+    - acpilot.TransportLog:
+      if: $overlay.transport_log
     - acpilot.AgentPin:
       if: $overlay.agent_pin
     - acpilot.AgentPicker:

@@ -18,6 +18,7 @@ pub mod extension;
 pub mod file;
 pub mod git;
 pub mod host;
+pub mod log;
 pub mod lsp;
 pub mod model;
 pub mod permission;

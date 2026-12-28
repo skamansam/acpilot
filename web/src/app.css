@@ -69,7 +69,56 @@ body {
   padding: 0.1rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
   font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.transport[aria-expanded='true'] {
+  border-color: currentColor;
+}
+
+.transport-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.transport-offline {
+  font-size: 0.8rem;
+  color: var(--warning);
+}
+
+.transport-choices {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.transport-choices button {
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--accent-high);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.transport-log {
+  margin: 1rem 0;
+}
+
+.transport-log-lines {
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
 }
 
 .transport[data-state='degraded'] {

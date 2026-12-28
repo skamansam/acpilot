@@ -264,6 +264,36 @@ impl Client {
         self.get("/v1/hosts").await
     }
 
+    /// `POST /v1/hosts/{id}/test` — ask the daemon to test one host now.
+    ///
+    /// The Retry choice. The daemon dials or probes the host and answers with
+    /// the row it learned. The client shows the daemon's state, not a second
+    /// opinion of its own.
+    pub async fn test_host(
+        &self,
+        id: &str,
+    ) -> Result<acpilot_proto::host::HostSummary, ClientError> {
+        let path = format!("/v1/hosts/{}/test", query_value(id));
+        let request = self.http.post(self.request_url(&path));
+        self.send(request, &path).await
+    }
+
+    /// `GET /v1/logs` — the newest lines of the daemon's JSON log.
+    ///
+    /// The Inspect logs choice. The route is outside the frozen OpenAPI document
+    /// like `/v1/hosts`, because the log file is a daemon fact rather than part
+    /// of the session contract.
+    pub async fn logs(
+        &self,
+        lines: Option<usize>,
+    ) -> Result<acpilot_proto::log::LogTail, ClientError> {
+        let path = match lines {
+            Some(lines) => format!("/v1/logs?lines={lines}"),
+            None => "/v1/logs".to_owned(),
+        };
+        self.get(&path).await
+    }
+
     /// `POST /v1/files/outbox`: hold a save this client could not make.
     ///
     /// The daemon keeps the buffer, so a refused or unreachable write does not lose

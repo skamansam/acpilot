@@ -259,6 +259,7 @@ fn projection(app: &App, area: Rect) -> Value {
         },
         "overlay": {
             "about": app.about,
+            "transport_log": app.transport_log.is_some(),
             "agent_pin": app.agent_pin.is_some(),
             "agent_picker": app.agent_pin.is_none() && app.agent_picker,
             "skill_picker": app.skill_picker.is_some(),

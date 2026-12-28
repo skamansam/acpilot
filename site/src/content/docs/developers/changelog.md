@@ -13,6 +13,13 @@ concepts changed together, and which document a copy came from.
 
 ## 2026-12-27
 
+- **Added** the three transport choices to every client (P19-7): Retry, Keep
+  editing offline and Inspect logs. Retry tests the worst stalled host through
+  `POST /v1/hosts/{id}/test`. Keep editing offline keeps the workspace open and
+  names the outbox. Inspect logs shows the daemon log through `GET /v1/logs`.
+  The TUI uses a Transport menu, the desktop puts the choices in the header and
+  palette, and the browser opens them from the badge. The browser badge now
+  polls every 3 s.
 - **Changed** `deny.toml` to ignore RUSTSEC-2026-0724 for `zbus` 5.19.0.
   `keyring` 4.2.0 keeps `zbus` 5, and no safe upgrade exists yet.
 - **Added** `measurements/resilient-transport.md` for P19-8. It gathers the

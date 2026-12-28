@@ -173,33 +173,34 @@ fn measure_on_stats(
 fn watch_transport(
     cx: &mut App,
     shells: Arc<Mutex<Vec<Entity<Shell>>>>,
-    changed: std::sync::mpsc::Receiver<Vec<acpilot_proto::host::HostSummary>>,
+    changed: std::sync::mpsc::Receiver<acpilot_gui::daemon::HostUpdate>,
 ) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor()
                 .timer(Duration::from_millis(120))
                 .await;
-            let mut latest: Option<Vec<acpilot_proto::host::HostSummary>> = None;
-            while let Ok(rows) = changed.try_recv() {
-                latest = Some(rows);
+            let mut updates = Vec::new();
+            while let Ok(update) = changed.try_recv() {
+                updates.push(update);
             }
-            let Some(rows) = latest else {
+            if updates.is_empty() {
                 continue;
-            };
-            let state = acpilot_proto::host::TransportState::worst(
-                rows.iter().filter_map(|host| host.transport),
-            );
+            }
             let windows = shells
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             for shell in windows {
-                if cx
-                    .update(|cx| shell.update(cx, |shell, cx| shell.set_transport(state, cx)))
-                    .is_err()
-                {
-                    return;
+                for update in updates.clone() {
+                    if cx
+                        .update(|cx| {
+                            shell.update(cx, |shell, cx| shell.apply_host_update(update, cx))
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
                 }
             }
         }
@@ -320,12 +321,28 @@ fn main() -> ExitCode {
 
     // The transport badge is the daemon's reading, polled rather than inferred. A
     // window that timed out on its own would disagree with the terminal about the
-    // same host (P19-7).
-    let (hosts, hosts_changed) =
-        std::sync::mpsc::channel::<Vec<acpilot_proto::host::HostSummary>>();
-    daemon::follow_hosts(endpoint.clone(), token.clone(), move |rows| {
-        let _ = hosts.send(rows);
-    });
+    // same host (P19-7). The same worker serves the three choices from the header
+    // and the palette.
+    let (hosts, hosts_changed) = std::sync::mpsc::channel::<acpilot_gui::daemon::HostUpdate>();
+    let (host_commands, host_command_rx) =
+        std::sync::mpsc::channel::<acpilot_gui::daemon::HostCommand>();
+    {
+        let hosts = hosts.clone();
+        daemon::follow_hosts(endpoint.clone(), token.clone(), move |update| {
+            let _ = hosts.send(update);
+        });
+    }
+    {
+        let hosts = hosts.clone();
+        daemon::follow_host_commands(
+            endpoint.clone(),
+            token.clone(),
+            host_command_rx,
+            move |update| {
+                let _ = hosts.send(update);
+            },
+        );
+    }
 
     // The source-control pane's worker: one thread, commands in, answers out. The
     // sender reaches every window; the receiver is the worker's.
@@ -362,7 +379,10 @@ fn main() -> ExitCode {
         let shells: Arc<Mutex<Vec<Entity<Shell>>>> = Arc::default();
         let opened = app::open_window(cx, profiles.clone(), theme.clone())
             .expect("the platform accepted a window");
-        opened.update(cx, |shell, _cx| shell.set_git_sender(git_requests.clone()));
+        opened.update(cx, |shell, _cx| {
+            shell.set_git_sender(git_requests.clone());
+            shell.set_host_sender(host_commands.clone());
+        });
         shells
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -392,7 +412,11 @@ fn main() -> ExitCode {
                     cx.activate(true);
                     if let Ok(shell) = &opened {
                         let git = git_requests.clone();
-                        shell.update(cx, |shell, _cx| shell.set_git_sender(git));
+                        let commands = host_commands.clone();
+                        shell.update(cx, |shell, _cx| {
+                            shell.set_git_sender(git);
+                            shell.set_host_sender(commands);
+                        });
                         shells
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)

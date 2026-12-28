@@ -116,8 +116,18 @@ The design note names three choices for a stalled host: **Retry**, **Keep
 editing offline** and **Inspect logs**. Take **Retry** when the host is
 reachable again. Take **Keep editing offline** while the host is away, because
 a save waits in the outbox. Take **Inspect logs** when the state does not clear.
-The clients do not draw these controls yet (P19-7). The badge and the outbox are
-the shipped behaviour today.
+
+All three clients draw the choices (P19-7). In the TUI they are in the Transport
+menu (`F9`). In the desktop window they sit beside the badge in the header and in
+the command palette. In the browser the badge is a button that opens them. None
+of them is a modal.
+
+- **Retry** tests the worst stalled host again through
+  `POST /v1/hosts/{id}/test`.
+- **Keep editing offline** keeps the workspace open and says that saves wait in
+  the daemon outbox.
+- **Inspect logs** shows the newest lines of the daemon's JSON log from
+  `GET /v1/logs`.
 
 ## Status
 

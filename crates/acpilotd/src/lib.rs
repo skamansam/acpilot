@@ -74,6 +74,7 @@ mod git;
 mod commit;
 pub mod helper;
 pub mod hosts;
+pub mod logs;
 mod lsp;
 pub mod model_runs;
 pub mod providers;
@@ -507,6 +508,10 @@ pub struct AppState {
     /// The buffers a client could not write, held so a stalled host does not cost a
     /// person their typing (P19-3).
     outbox: Arc<files::Outbox>,
+    /// The JSON log file this daemon writes, when a test or an embedded daemon
+    /// owns one. `None` is the default `<data>/logs/acpilotd.jsonl` path that
+    /// the binary's logging setup writes to.
+    log_file: Option<PathBuf>,
 }
 
 /// How many files the daemon keeps the last problems for.
@@ -581,6 +586,7 @@ impl Default for AppState {
             diagnostics_changes: broadcast::channel(EVENT_BUFFER).0,
             diagnostics: Arc::default(),
             outbox: Arc::new(files::Outbox::new()),
+            log_file: None,
         }
     }
 }
@@ -1087,6 +1093,27 @@ impl AppState {
         }
         self.store = StoreSlot::ready(store);
         self
+    }
+
+    /// Read the daemon log from this file, for Inspect logs.
+    ///
+    /// The binary leaves this unset and the route names the file the logging
+    /// setup writes. A test hands over its own file so it never depends on the
+    /// machine's data directory or on another test's log lines.
+    #[must_use]
+    pub fn with_log_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.log_file = Some(path.into());
+        self
+    }
+
+    /// Where the daemon writes its JSON log, and what `GET /v1/logs` reads.
+    #[must_use]
+    pub fn log_path(&self) -> PathBuf {
+        self.log_file.clone().unwrap_or_else(|| {
+            acpilot_profile::data_dir()
+                .join("logs")
+                .join("acpilotd.jsonl")
+        })
     }
 
     /// Install extensions into this store rather than the platform default.
@@ -3038,6 +3065,7 @@ pub fn router_with(state: AppState) -> Router {
         .merge(git::routes())
         .merge(commit::routes())
         .merge(hosts::routes())
+        .merge(logs::routes())
         .merge(providers::routes())
         .merge(recipes::routes())
         .merge(promote::routes())

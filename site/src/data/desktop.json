@@ -276,6 +276,18 @@
       "detail": "Changed files, their diff, and a confirmed commit"
     },
     {
+      "label": "Retry host",
+      "detail": "Ask the daemon to test the stalled host again"
+    },
+    {
+      "label": "Keep editing offline",
+      "detail": "Keep panes open; a save waits in the daemon outbox"
+    },
+    {
+      "label": "Inspect logs",
+      "detail": "The newest lines of the daemon's log"
+    },
+    {
       "label": "Quit Acpilot",
       "detail": "Close the window"
     }

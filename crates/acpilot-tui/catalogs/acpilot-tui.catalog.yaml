@@ -49,6 +49,10 @@ elements:
     summary: "The About panel."
     children: none
 
+  TransportLog:
+    summary: "The daemon log: the newest lines for Inspect logs."
+    children: none
+
   AgentPin:
     summary: "The agent pin: one agent's details and the way out."
     children: none

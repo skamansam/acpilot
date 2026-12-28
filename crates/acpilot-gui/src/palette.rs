@@ -25,6 +25,12 @@ pub enum CommandId {
     StatsSources,
     /// Read the repository: changed paths, their diff, and the commit composer.
     SourceControl,
+    /// Ask the daemon to test the worst stalled host again.
+    RetryHost,
+    /// Keep the window open for editing while a host is away.
+    KeepEditingOffline,
+    /// Show the daemon's newest log lines.
+    InspectLogs,
     /// Leave the app.
     Quit,
 }
@@ -66,6 +72,21 @@ pub fn commands(profiles: &[ShellProfile]) -> Vec<Command> {
         id: CommandId::SourceControl,
         label: "Source control".to_owned(),
         detail: "Changed files, their diff, and a confirmed commit".to_owned(),
+    });
+    commands.push(Command {
+        id: CommandId::RetryHost,
+        label: "Retry host".to_owned(),
+        detail: "Ask the daemon to test the stalled host again".to_owned(),
+    });
+    commands.push(Command {
+        id: CommandId::KeepEditingOffline,
+        label: "Keep editing offline".to_owned(),
+        detail: "Keep panes open; a save waits in the daemon outbox".to_owned(),
+    });
+    commands.push(Command {
+        id: CommandId::InspectLogs,
+        label: "Inspect logs".to_owned(),
+        detail: "The newest lines of the daemon's log".to_owned(),
     });
     commands.push(Command {
         id: CommandId::Quit,
@@ -146,7 +167,7 @@ mod tests {
     #[test]
     fn there_is_one_entry_per_profile_one_for_about_one_for_the_stats_and_one_to_leave() {
         let (_dirs, commands) = list();
-        assert_eq!(commands.len(), 6);
+        assert_eq!(commands.len(), 9);
         assert_eq!(commands[0].label, "Switch to work");
         assert_eq!(commands[0].id, CommandId::SelectProfile(0));
         assert!(
@@ -160,7 +181,10 @@ mod tests {
         assert_eq!(commands[2].id, CommandId::About);
         assert_eq!(commands[3].id, CommandId::StatsSources);
         assert_eq!(commands[4].id, CommandId::SourceControl);
-        assert_eq!(commands[5].id, CommandId::Quit);
+        assert_eq!(commands[5].id, CommandId::RetryHost);
+        assert_eq!(commands[6].id, CommandId::KeepEditingOffline);
+        assert_eq!(commands[7].id, CommandId::InspectLogs);
+        assert_eq!(commands[8].id, CommandId::Quit);
     }
 
     #[test]
@@ -184,8 +208,8 @@ mod tests {
     #[test]
     fn an_empty_query_shows_everything_in_order() {
         let (_dirs, commands) = list();
-        assert_eq!(filter(&commands, ""), vec![0, 1, 2, 3, 4, 5]);
-        assert_eq!(filter(&commands, "   "), vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(filter(&commands, ""), (0..9).collect::<Vec<_>>());
+        assert_eq!(filter(&commands, "   "), (0..9).collect::<Vec<_>>());
     }
 
     #[test]
@@ -193,7 +217,7 @@ mod tests {
         let (_dirs, commands) = list();
         assert_eq!(filter(&commands, "work"), vec![0]);
         assert_eq!(filter(&commands, "WORK"), vec![0]);
-        assert_eq!(filter(&commands, "quit"), vec![5]);
+        assert_eq!(filter(&commands, "quit"), vec![8]);
     }
 
     #[test]

@@ -98,6 +98,13 @@ export type HostSummary = components['schemas']['HostSummary'];
 /** What the daemon last observed of a host's transport. */
 export type TransportState = components['schemas']['TransportState'];
 
+/** The newest lines of the daemon's JSON log, as `GET /v1/logs` answers. */
+export interface LogTail {
+  path: string;
+  lines: string[];
+  truncated: boolean;
+}
+
 /** One buffer the daemon is holding, as `POST /v1/files/outbox` answers it. */
 export type OutboxEntry = components['schemas']['OutboxEntry'];
 
@@ -267,9 +274,15 @@ function answered<T>(result: { data?: T; response: Response }): T {
   return result.data;
 }
 
-/** A `GET` for the two routes the document does not describe. */
-async function get<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
+/** A request for a route the OpenAPI document does not describe. */
+async function request<T>(
+  path: string,
+  init: RequestInit,
+  token: string,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(path, {
+    ...init,
     headers: auth(token),
     signal,
   });
@@ -287,6 +300,11 @@ async function get<T>(path: string, token: string, signal?: AbortSignal): Promis
     );
   }
   return (await response.json()) as T;
+}
+
+/** A `GET` for the routes the document does not describe. */
+function get<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, {}, token, signal);
 }
 
 export function health(token: string, signal?: AbortSignal): Promise<Health> {
@@ -347,6 +365,35 @@ export function workspaces(token: string, signal?: AbortSignal): Promise<Workspa
  */
 export function hosts(token: string, signal?: AbortSignal): Promise<HostSummary[]> {
   return get<HostSummary[]>('/v1/hosts', token, signal);
+}
+
+/**
+ * `POST /v1/hosts/{id}/test` — ask the daemon to test one host now.
+ *
+ * The Retry choice. The daemon dials or probes the host and answers with the row
+ * it learned, so the page shows the daemon's state rather than its own opinion.
+ */
+export function testHost(
+  id: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<HostSummary> {
+  return request<HostSummary>(
+    `/v1/hosts/${encodeURIComponent(id)}/test`,
+    { method: 'POST' },
+    token,
+    signal,
+  );
+}
+
+/**
+ * `GET /v1/logs` — the newest lines of the daemon's JSON log.
+ *
+ * The Inspect logs choice. Off the OpenAPI document like `/v1/hosts`: a log file
+ * is a daemon fact rather than part of the session contract.
+ */
+export function readLogs(token: string, signal?: AbortSignal): Promise<LogTail> {
+  return get<LogTail>('/v1/logs', token, signal);
 }
 
 /**

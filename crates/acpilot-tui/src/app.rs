@@ -280,6 +280,12 @@ pub enum MenuAction {
     About,
     /// Open the command palette.
     Palette,
+    /// Ask the daemon to test the worst stalled host again.
+    RetryTransport,
+    /// Keep the workspace open for editing while a host is away.
+    KeepEditingOffline,
+    /// Show the daemon's newest log lines.
+    InspectLogs,
     /// List the focused pane's keys.
     Keys,
     /// Re-read the daemon's state.
@@ -544,6 +550,29 @@ pub const MENUS: &[MenuDef] = &[
                 label: "Answer Permission…",
                 keys: "",
                 action: MenuAction::AnswerPermission,
+            },
+        ],
+    },
+    MenuDef {
+        title: "Transport",
+        mnemonic: 't',
+        items: &[
+            // The three choices the badge offers. A menu rather than a card, so a
+            // stalled host never takes the keyboard away from the buffer.
+            MenuRow {
+                label: "Retry Host",
+                keys: "",
+                action: MenuAction::RetryTransport,
+            },
+            MenuRow {
+                label: "Keep Editing Offline",
+                keys: "",
+                action: MenuAction::KeepEditingOffline,
+            },
+            MenuRow {
+                label: "Inspect Logs",
+                keys: "",
+                action: MenuAction::InspectLogs,
             },
         ],
     },
@@ -1941,6 +1970,17 @@ pub struct App {
     /// said `connected` beside a dot that already means it would spend its width on
     /// the ordinary case.
     pub transport: Option<acpilot_proto::host::TransportState>,
+    /// Every host row the daemon last listed. The badge keeps the worst state.
+    /// Retry needs the host whose state is worst, not just the word.
+    pub transport_hosts: Vec<acpilot_proto::host::HostSummary>,
+    /// A person chose Keep editing offline for this stall.
+    ///
+    /// The outbox already keeps saves while a host is away. This records that
+    /// the person picked that path, so the choice reads as taken rather than
+    /// waiting to be picked again.
+    pub transport_offline: bool,
+    /// The daemon's log tail, while Inspect logs shows it.
+    pub transport_log: Option<acpilot_proto::log::LogTail>,
     /// A held buffer the file no longer matches, with both texts.
     ///
     /// The flush refuses to write it, and a sentence naming the path asks the person
@@ -3219,6 +3259,9 @@ impl App {
             workspace: String::new(),
             connected: false,
             transport: None,
+            transport_hosts: Vec::new(),
+            transport_offline: false,
+            transport_log: None,
             held: None,
             files: Vec::new(),
             file_selected: 0,
@@ -4063,6 +4106,14 @@ impl App {
                 self.transport = acpilot_proto::host::TransportState::worst(
                     hosts.iter().filter_map(|host| host.transport),
                 );
+                self.transport_hosts = hosts;
+                if self.transport == Some(acpilot_proto::host::TransportState::Connected) {
+                    self.transport_offline = false;
+                }
+            }
+            Update::Logs(tail) => {
+                self.status = format!("daemon log · {} lines", tail.lines.len());
+                self.transport_log = Some(tail);
             }
             Update::LabLoaded {
                 recipes,
@@ -5043,6 +5094,13 @@ impl App {
         // The first-run card is a note, not a modal: the key that dismisses it
         // still does its job. Ignoring the card never costs a keystroke.
         self.first_run = false;
+
+        // The daemon log is a page, not a question: any key closes it. It comes
+        // before the palette and the menus because nothing behind it is visible.
+        if self.transport_log.is_some() {
+            self.transport_log = None;
+            return None;
+        }
 
         // The About card is a page, not a question: any key turns it. It comes
         // before the palette and the menus because nothing behind it is visible.
@@ -7268,6 +7326,42 @@ impl App {
             MenuAction::About => self.about = true,
             MenuAction::Palette => self.toggle_palette(),
             MenuAction::Keys => self.which_key = true,
+            MenuAction::RetryTransport => {
+                let state = self.transport;
+                let stalled = self.transport_hosts.iter().find(|host| {
+                    matches!(
+                        host.transport,
+                        Some(
+                            acpilot_proto::host::TransportState::Disconnected
+                                | acpilot_proto::host::TransportState::Degraded
+                                | acpilot_proto::host::TransportState::Reconciling
+                        )
+                    )
+                });
+                if let Some(host) = stalled {
+                    self.status = format!("testing {}…", host.label);
+                    return Some(Request::TestHost {
+                        id: host.id.clone(),
+                    });
+                }
+                self.status = if state == Some(acpilot_proto::host::TransportState::Connected) {
+                    "every host is connected".to_owned()
+                } else {
+                    "no host is stalled".to_owned()
+                };
+            }
+            MenuAction::KeepEditingOffline => {
+                if self.transport != Some(acpilot_proto::host::TransportState::Connected) {
+                    self.transport_offline = true;
+                    self.status = "editing offline · saves wait in the outbox and flush when the host answers".to_owned();
+                } else {
+                    self.status = "every host is connected".to_owned();
+                }
+            }
+            MenuAction::InspectLogs => {
+                self.status = "reading the daemon log…".to_owned();
+                return Some(Request::Logs);
+            }
             MenuAction::Refresh => {
                 return Some(Request::Refresh {
                     include_ignored: self.show_ignored,
@@ -15567,5 +15661,55 @@ mod tests {
         assert_eq!(app.transcript.view.cursor.0, 48, "the old key was unhooked");
         assert_eq!(app.handle_key(key(KeyCode::Char('z'))), None);
         assert_eq!(app.transcript.view.cursor.0, 49, "live output");
+    }
+
+    #[test]
+    fn the_transport_menu_offers_retry_offline_and_logs() {
+        use acpilot_proto::host::{HostKind, HostSummary, TransportState};
+
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.transport = Some(TransportState::Degraded);
+        app.transport_hosts = vec![HostSummary {
+            id: "ssh:box".to_owned(),
+            label: "box".to_owned(),
+            kind: HostKind::Ssh,
+            connected: true,
+            transport: Some(TransportState::Degraded),
+            capabilities: None,
+        }];
+
+        // Retry names the worst stalled host, not just the badge word.
+        assert_eq!(
+            app.run_menu(MenuAction::RetryTransport),
+            Some(Request::TestHost {
+                id: "ssh:box".to_owned(),
+            })
+        );
+        // Keep editing offline keeps the workspace open and records the decision.
+        assert_eq!(app.run_menu(MenuAction::KeepEditingOffline), None);
+        assert!(app.transport_offline);
+        // Inspect logs asks the daemon for its newest lines.
+        assert_eq!(app.run_menu(MenuAction::InspectLogs), Some(Request::Logs));
+
+        // A connected daemon says so instead of offering a host to retry.
+        app.transport = Some(TransportState::Connected);
+        app.transport_hosts.clear();
+        assert_eq!(app.run_menu(MenuAction::RetryTransport), None);
+        assert!(app.status.contains("connected"));
+    }
+
+    #[test]
+    fn a_log_tail_opens_the_daemon_log_page_and_any_key_closes_it() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(Update::Logs(acpilot_proto::log::LogTail {
+            path: "/tmp/acpilotd.jsonl".to_owned(),
+            lines: vec!["one".to_owned()],
+            truncated: false,
+        }));
+        assert!(app.transport_log.is_some());
+        assert!(app.status.contains("daemon log"));
+
+        assert_eq!(app.handle_key(key(KeyCode::Esc)), None);
+        assert!(app.transport_log.is_none(), "any key closes the page");
     }
 }

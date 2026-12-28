@@ -241,6 +241,26 @@ pub fn theme_for(
 /// waiting to be told about. The request is one row per host.
 const HOST_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Work the three transport choices ask the host worker to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostCommand {
+    /// Test this host again, for the Retry choice.
+    Retry(String),
+    /// Read the daemon's log tail, for Inspect logs.
+    Logs,
+}
+
+/// What the host worker tells a window.
+#[derive(Debug, Clone)]
+pub enum HostUpdate {
+    /// Fresh host rows, from a poll or after a test.
+    Rows(Vec<acpilot_proto::host::HostSummary>),
+    /// The daemon's log tail.
+    Logs(acpilot_proto::log::LogTail),
+    /// A choice failed, worded for the window.
+    Failed(String),
+}
+
 /// Follow the daemon's host rows, calling `sink` with every answer.
 ///
 /// The badge is the daemon's reading, not this window's. A client that timed out on
@@ -251,7 +271,7 @@ const HOST_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 pub fn follow_hosts(
     endpoint: String,
     token: Option<String>,
-    sink: impl Fn(Vec<acpilot_proto::host::HostSummary>) + Send + 'static,
+    sink: impl Fn(HostUpdate) + Send + 'static,
 ) {
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -264,11 +284,51 @@ pub fn follow_hosts(
             let client = client(&endpoint, token.as_deref());
             loop {
                 if let Ok(hosts) = client.hosts().await {
-                    sink(hosts);
+                    sink(HostUpdate::Rows(hosts));
                 }
                 tokio::time::sleep(HOST_POLL).await;
             }
         });
+    });
+}
+
+/// Handle the transport choices off the window's executor.
+///
+/// A command from a person rather than a poll. Retry calls the daemon's host test
+/// route and then lists the hosts once more. Inspect logs tails the daemon's log.
+/// Each answer travels through the same updates as a poll, so a window draws one
+/// kind of host update.
+pub fn follow_host_commands(
+    endpoint: String,
+    token: Option<String>,
+    requests: std::sync::mpsc::Receiver<HostCommand>,
+    sink: impl Fn(HostUpdate) + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        let client = client(&endpoint, token.as_deref());
+        while let Ok(command) = requests.recv() {
+            runtime.block_on(async {
+                match command {
+                    HostCommand::Retry(id) => match client.test_host(&id).await {
+                        Ok(_) => match client.hosts().await {
+                            Ok(rows) => sink(HostUpdate::Rows(rows)),
+                            Err(error) => sink(HostUpdate::Failed(error.to_string())),
+                        },
+                        Err(error) => sink(HostUpdate::Failed(error.to_string())),
+                    },
+                    HostCommand::Logs => match client.logs(None).await {
+                        Ok(tail) => sink(HostUpdate::Logs(tail)),
+                        Err(error) => sink(HostUpdate::Failed(error.to_string())),
+                    },
+                }
+            });
+        }
     });
 }
 

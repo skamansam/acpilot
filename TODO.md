@@ -3939,7 +3939,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **DoD:** four scenarios run in CI where the tool exists and behind a named flag where it does not;
     each one asserts the state sequence, the absence of data loss and the presence of the recovery
     path; the WSL run is recorded in a measurement note with numbers.
-- [ ] **P19-7 · The client surfaces** (2d)
+- [x] **P19-7 · The client surfaces** (2d)
   - One badge and three choices: Retry, Keep editing offline, Inspect logs. The TUI puts it in the
     status line, the desktop app in its chrome, the browser in the session header, and all three read
     the same state. A degraded host is never a modal and never a reload.
@@ -3954,9 +3954,17 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     the same word in its topbar. All three read `TransportState::worst`, which is now one function in
     `acpilot-proto` rather than a ranking per client, so the three cannot disagree about which host is
     the worst one.
-  - **Open:** `Retry`, `Keep editing offline` and `Inspect logs` have no home: every surface shows the
-    state and has no choice to offer. The page's badge is only as fresh as its load, because it is
-    read with the rest of the page rather than polled.
+  - **Result:** all three surfaces draw the same daemon state and offer the same three choices.
+    Retry calls `POST /v1/hosts/{id}/test` on the worst stalled host and refreshes the rows. Keep
+    editing offline records the choice and leaves the workspace open while saves wait in the outbox.
+    Inspect logs reads `GET /v1/logs`, the newest lines of the daemon's JSON log. The browser badge
+    polls every 3 s now, so a stall becomes visible without a reload. The TUI puts the choices in a
+    Transport menu (`F9`). The desktop puts them in the header and the command palette. The browser
+    opens them from the badge. None of them is a modal. Tests: the TUI menu and log page, the GUI
+    palette and transport choices, the web choices, and `crates/acpilotd/tests/logs.rs`.
+  - **Open:** the desktop window still has no editor, so Keep editing offline only records the
+    choice there. The log route reads the file the daemon writes. A daemon started with
+    `--foreground` answers an empty tail with the path.
   - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
     no path in any client reloads a workspace because a transport stalled.
 - [x] **P19-8 · Measurement and docs** (1d)

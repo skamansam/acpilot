@@ -17,8 +17,9 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 /// The names the document's root overlays, in draw order.
-const OVERLAYS: [&str; 18] = [
+const OVERLAYS: [&str; 19] = [
     "About",
+    "TransportLog",
     "AgentPin",
     "AgentPicker",
     "SkillPicker",

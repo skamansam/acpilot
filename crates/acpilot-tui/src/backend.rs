@@ -121,6 +121,13 @@ pub enum Request {
     },
     /// End a session.
     Delete(String),
+    /// Ask the daemon to test one host again, for the Retry choice.
+    TestHost {
+        /// Which host to test.
+        id: String,
+    },
+    /// Read the daemon's newest log lines, for the Inspect logs choice.
+    Logs,
     /// Record that the binary behind this agent is the one a person meant.
     ///
     /// The answer to the pin question, and the only thing that clears an
@@ -371,6 +378,8 @@ pub enum Update {
     /// decide the state: two clients that timed out on their own would disagree with
     /// the daemon and with each other (P19-7).
     Hosts(Vec<acpilot_proto::host::HostSummary>),
+    /// The daemon's newest log lines, for Inspect logs.
+    Logs(acpilot_proto::log::LogTail),
     /// A held buffer the file no longer matches, with both texts.
     ///
     /// A sentence naming a path is not a decision. The card draws the diff between
@@ -993,6 +1002,28 @@ async fn run(
                 Some(Request::Refresh { include_ignored }) => {
                     refresh(&client, include_ignored, &updates).await;
                 }
+                Some(Request::TestHost { id }) => match client.test_host(&id).await {
+                    Ok(host) => {
+                        let state = host
+                            .transport
+                            .map_or_else(|| "no state".to_owned(), |state| format!("{state:?}").to_lowercase());
+                        let _ = updates.send(Update::Status(format!("tested {} · {state}", host.label)));
+                        if let Ok(hosts) = client.hosts().await {
+                            let _ = updates.send(Update::Hosts(hosts));
+                        }
+                    }
+                    Err(error) => {
+                        let _ = updates.send(Update::Status(describe(&error)));
+                    }
+                },
+                Some(Request::Logs) => match client.logs(None).await {
+                    Ok(tail) => {
+                        let _ = updates.send(Update::Logs(tail));
+                    }
+                    Err(error) => {
+                        let _ = updates.send(Update::Status(describe(&error)));
+                    }
+                },
                 Some(Request::ListDir {
                     path,
                     include_ignored,
@@ -2360,6 +2391,11 @@ async fn run_demo(
                 let _ = updates.send(Update::Permissions(Vec::new()));
             }
             Request::Refresh { .. } => announce(&demo, &updates),
+            Request::TestHost { .. } | Request::Logs => {
+                let _ = updates.send(Update::Status(
+                    "design pass · there is no daemon host to test or log to read".to_owned(),
+                ));
+            }
             // A keystroke into the fixture's shell is not answered: the screen it
             // shows is the one it kept. Pretending to run it would be the one
             // thing a design pass must not do.

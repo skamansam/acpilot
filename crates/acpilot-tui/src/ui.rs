@@ -76,6 +76,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
     if app.about {
         draw_about(frame, app, body);
     }
+    if app.transport_log.is_some() {
+        draw_transport_log(frame, app, body);
+    }
     if app.agent_pin.is_some() {
         draw_agent_pin(frame, app, body);
     } else if app.agent_picker {
@@ -213,6 +216,11 @@ pub(crate) fn draw_forge_element(
         "About" => {
             if app.about {
                 draw_about(frame, app, body);
+            }
+        }
+        "TransportLog" => {
+            if app.transport_log.is_some() {
+                draw_transport_log(frame, app, body);
             }
         }
         "AgentPin" => {
@@ -933,6 +941,72 @@ fn draw_about(frame: &mut Frame, app: &App, area: Rect) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         "any key closes",
+        Style::default().fg(app.theme.text_muted()),
+    )));
+    frame.render_widget(Paragraph::new(lines).block(block), card);
+}
+
+/// The daemon log, for the Inspect logs choice.
+///
+/// A page drawn over the panes like About, and closed by any key. It shows the
+/// end of the log the daemon keeps, so a stalled transport has a reason on the
+/// screen instead of only a badge.
+fn draw_transport_log(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(tail) = &app.transport_log else {
+        return;
+    };
+    if area.width < 32 || area.height < 8 {
+        return;
+    }
+    let card = Rect {
+        width: area.width.saturating_sub(4).clamp(32, 96),
+        height: area.height.saturating_sub(2).min(30),
+        ..Rect::default()
+    };
+    let card = Rect {
+        x: area.x + area.width.saturating_sub(card.width) / 2,
+        y: area.y + area.height.saturating_sub(card.height) / 2,
+        ..card
+    };
+    if card.width < 32 || card.height < 8 {
+        return;
+    }
+    frame.render_widget(Clear, card);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Daemon log ")
+        .border_style(Style::default().fg(app.theme.accent()));
+    let room = usize::from(card.height.saturating_sub(4));
+    let mut lines = vec![Line::from(Span::styled(
+        tail.path.clone(),
+        Style::default().fg(app.theme.text_muted()),
+    ))];
+    if tail.lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "the daemon has written no log lines to this file",
+            Style::default().fg(app.theme.text_muted()),
+        )));
+    } else {
+        let shown: Vec<String> = tail
+            .lines
+            .iter()
+            .rev()
+            .take(room)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        for line in shown {
+            lines.push(Line::from(line));
+        }
+    }
+    lines.push(Line::from(Span::styled(
+        if tail.truncated {
+            "newer lines only · any key closes"
+        } else {
+            "any key closes"
+        },
         Style::default().fg(app.theme.text_muted()),
     )));
     frame.render_widget(Paragraph::new(lines).block(block), card);
@@ -5401,6 +5475,20 @@ mod tests {
             text.contains("· /Pane"),
             "and the title says which search is running: {text}"
         );
+    }
+
+    #[test]
+    fn inspecting_logs_draws_the_daemon_tail_over_the_panes() {
+        let mut app = app_with_session();
+        app.transport_log = Some(acpilot_proto::log::LogTail {
+            path: "/tmp/acpilotd.jsonl".to_owned(),
+            lines: vec!["a stalled helper".to_owned()],
+            truncated: false,
+        });
+        let text = render(&mut app);
+        assert!(text.contains("Daemon log"), "{text}");
+        assert!(text.contains("a stalled helper"), "{text}");
+        assert!(text.contains("any key closes"), "{text}");
     }
 
     #[test]

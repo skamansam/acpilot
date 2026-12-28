@@ -8,7 +8,9 @@
     flushOutbox,
     health,
     hosts as listHosts,
+    readLogs,
     readToken,
+    testHost,
     sessions as listSessions,
     stats as readStats,
     terminals as listTerminals,
@@ -19,6 +21,8 @@
     workspaces as listWorkspaces,
     type AgentSummary,
     type Health,
+    type HostSummary,
+    type LogTail,
     type ProfileSummary,
     type SessionSummary,
     type StatRow,
@@ -74,6 +78,17 @@
   // desktop window read the same state, so all three say the same thing about the
   // same host.
   let transport = $state<TransportState | null>(null);
+  // Every host row behind that state, so Retry can name the stalled host.
+  let hostRows = $state<HostSummary[]>([]);
+  // The three choices the badge offers. A button with an expanded group, not a
+  // modal: a stalled host never takes the keyboard away from the editor. The
+  // same choices are in the desktop palette and the TUI Transport menu.
+  let transportOpen = $state(false);
+  let transportOffline = $state(false);
+  let transportNote = $state<string | null>(null);
+  let transportLog = $state<LogTail | null>(null);
+  const HOST_POLL_MS = 3000;
+  let hostTimer: ReturnType<typeof setInterval> | null = null;
   // What the last flush of a held buffer did. Held text is a promise, so the page
   // says when the daemon kept it and when a conflict stopped it.
   let queueNote = $state<string | null>(null);
@@ -82,6 +97,105 @@
   // stream stays open, so a reconnect is not the moment to wait for.
   const HELD_POLL_MS = 10000;
   let heldTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** The host whose transport state is worst, when one is not connected. */
+  function stalledHost(rows: HostSummary[]): HostSummary | null {
+    const rank: Record<TransportState, number> = {
+      connected: 0,
+      reconciling: 1,
+      degraded: 2,
+      disconnected: 3,
+    };
+    let worst: HostSummary | null = null;
+    for (const row of rows) {
+      if (!row.transport || row.transport === 'connected') {
+        continue;
+      }
+      if (!worst || rank[row.transport] > rank[worst.transport ?? 'connected']) {
+        worst = row;
+      }
+    }
+    return worst;
+  }
+
+  /**
+   * Ask the daemon for the host rows again.
+   *
+   * The page polls the badge instead of reading it only on load. A host that
+   * stalls while the page is open must become visible without a reload. A failed
+   * poll keeps the last state, since it is the request that failed, not the host.
+   */
+  async function refreshHosts(): Promise<void> {
+    if (!token) {
+      return;
+    }
+    try {
+      const rows = await listHosts(token);
+      hostRows = rows;
+      transport = worstTransport(rows);
+      if (transport === 'connected') {
+        transportOffline = false;
+        transportOpen = false;
+      }
+    } catch {
+      // Keep the state and the rows on screen.
+    }
+  }
+
+  /** The Retry choice: ask the daemon to test the worst stalled host again. */
+  async function retryTransport(): Promise<void> {
+    transportOpen = false;
+    if (!token) {
+      return;
+    }
+    const host = stalledHost(hostRows);
+    if (!host) {
+      transportNote = transport === 'connected' ? 'Every host is connected.' : 'No host is stalled.';
+      return;
+    }
+    transportNote = `Testing ${host.label}…`;
+    try {
+      const tested = await testHost(host.id, token);
+      transportNote =
+        tested.transport === 'connected'
+          ? `${host.label} answers.`
+          : `Tested ${host.label}: ${tested.transport ?? 'no state'} reported.`;
+    } catch (cause) {
+      transportNote = cause instanceof ApiError ? cause.message : String(cause);
+    }
+    await refreshHosts();
+  }
+
+  /**
+   * The Keep editing offline choice.
+   *
+   * The editor is already open and the outbox already keeps a refused save, so
+   * this records the decision and says what will happen to a save.
+   */
+  function keepEditingOffline(): void {
+    transportOpen = false;
+    if (transport === 'connected') {
+      transportNote = 'Every host is connected.';
+      return;
+    }
+    transportOffline = true;
+    transportNote =
+      'Editing offline: saves stay in this tab and the daemon outbox, and flush when the host answers.';
+  }
+
+  /** The Inspect logs choice: read the daemon's newest log lines. */
+  async function inspectLogs(): Promise<void> {
+    transportOpen = false;
+    if (!token) {
+      return;
+    }
+    try {
+      transportLog = await readLogs(token);
+      transportNote = null;
+    } catch (cause) {
+      transportNote = cause instanceof ApiError ? cause.message : String(cause);
+    }
+  }
 
   function watchHeld(): void {
     if (heldTimer !== null) {
@@ -265,7 +379,7 @@
     loading = true;
     error = null;
     try {
-      const [status, sessions, bar, terminals, agents, profiles, workspaces, hostRows] =
+      const [status, sessions, bar, terminals, agents, profiles, workspaces, hostList] =
         await Promise.all([
         health(token, current.signal),
         listSessions(token, current.signal),
@@ -292,7 +406,12 @@
         listHosts(token, current.signal).catch(() => null),
       ]);
       healthInfo = status;
-      transport = hostRows ? worstTransport(hostRows) : null;
+      hostRows = hostList ?? [];
+      transport = hostList ? worstTransport(hostList) : null;
+      if (transport === 'connected') {
+        transportOffline = false;
+        transportOpen = false;
+      }
       allRows = sessions;
       profileList = profiles ?? [];
       workspaceList = workspaces ?? [];
@@ -378,6 +497,7 @@
       chosenAgent = '';
       openPane = null;
       transport = null;
+      hostRows = [];
       if (cause instanceof ApiError) {
         error = cause.message;
         // A rejected token is not going to start working; forget it so the form
@@ -429,6 +549,12 @@
     chosenAgent = '';
     createError = null;
     openPane = null;
+    hostRows = [];
+    transport = null;
+    transportOpen = false;
+    transportOffline = false;
+    transportNote = null;
+    transportLog = null;
     error = null;
     loading = false;
     writeToken('');
@@ -566,10 +692,14 @@
       void load();
     }
     followPalette();
+    hostTimer = setInterval(() => void refreshHosts(), HOST_POLL_MS);
     return () => {
       window.removeEventListener('popstate', followed);
       window.removeEventListener('acpilot:held', heldByDaemon);
       stopHeld();
+      if (hostTimer !== null) {
+        clearInterval(hostTimer);
+      }
       controller?.abort();
       paletteSource?.close();
       paletteSource = null;
@@ -626,9 +756,33 @@
       </select>
     </div>
     {#if transport && transport !== 'connected'}
-      <span class="transport" data-state={transport} role="status">
-        {transport === 'reconciling' ? 'reconnecting' : transport}
-      </span>
+      <div class="transport-group">
+        <button
+          type="button"
+          class="transport"
+          data-state={transport}
+          aria-expanded={transportOpen}
+          aria-controls="transport-choices"
+          onclick={() => (transportOpen = !transportOpen)}
+        >
+          {transport === 'reconciling' ? 'reconnecting' : transport}
+        </button>
+        {#if transportOffline}
+          <span class="transport-offline">editing offline</span>
+        {/if}
+        {#if transportOpen}
+          <div
+            id="transport-choices"
+            class="transport-choices"
+            role="group"
+            aria-label="Transport choices"
+          >
+            <button type="button" onclick={() => void retryTransport()}>Retry</button>
+            <button type="button" onclick={keepEditingOffline}>Keep editing offline</button>
+            <button type="button" onclick={() => void inspectLogs()}>Inspect logs</button>
+          </div>
+        {/if}
+      </div>
     {/if}
     <span class="version">Version {version}</span>
   </header>
@@ -645,6 +799,25 @@
       {/if}
       {#if queueNote}
         <p class="note" role="status">{queueNote}</p>
+      {/if}
+      {#if transportNote}
+        <p class="note" role="status">{transportNote}</p>
+      {/if}
+      {#if transportLog}
+        <section class="transport-log" aria-labelledby="transport-log-title">
+          <div class="stats-head">
+            <h3 id="transport-log-title">Daemon log</h3>
+            <button type="button" class="link" onclick={() => (transportLog = null)}>Close</button>
+          </div>
+          <p class="note">
+            {transportLog.path}{transportLog.truncated ? ' · newer lines only' : ''}
+          </p>
+          {#if transportLog.lines.length}
+            <pre class="transport-log-lines">{transportLog.lines.join('\n')}</pre>
+          {:else}
+            <p class="note">The daemon has written no log lines to this file yet.</p>
+          {/if}
+        </section>
       {/if}
 
       <dl class="facts">

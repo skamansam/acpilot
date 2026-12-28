@@ -12,7 +12,7 @@ import { mount, unmount } from 'svelte';
 import { plainFetch, type PlainFetch } from './test-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
-import type { Health, SessionSummary, StatRow, TerminalSummary } from './api';
+import type { Health, HostSummary, SessionSummary, StatRow, TerminalSummary } from './api';
 
 const TOKEN_KEY = 'acpilot.token';
 
@@ -308,6 +308,84 @@ describe('a remembered token', () => {
     expect(row.textContent).toContain('a session that exists');
     expect(row.textContent).toContain('mock-agent');
     expect(row.querySelector('[data-status]')?.getAttribute('data-status')).toBe('idle');
+  });
+});
+
+const STALLED_HOSTS: HostSummary[] = [
+  {
+    id: 'local',
+    label: 'this machine',
+    kind: 'local',
+    connected: true,
+    transport: 'connected',
+  },
+  {
+    id: 'ssh:box',
+    label: 'box',
+    kind: 'ssh',
+    connected: true,
+    transport: 'degraded',
+  },
+];
+
+describe('the transport choices', () => {
+  it('offers Retry, Keep editing offline and Inspect logs from the badge', async () => {
+    sessionStorage.setItem(TOKEN_KEY, 'stored');
+    const base = fetchMock.getMockImplementation() as
+      | ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>)
+      | undefined;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const route = routeOf(input);
+      if (route === '/v1/hosts') {
+        return json(STALLED_HOSTS);
+      }
+      if (route === '/v1/hosts/ssh%3Abox/test') {
+        return json({ ...STALLED_HOSTS[1], transport: 'connected' });
+      }
+      if (route === '/v1/logs') {
+        return json({ path: '/tmp/acpilotd.jsonl', lines: ['a stalled helper'], truncated: false });
+      }
+      return base ? base(input, init) : new Response('not found', { status: 404 });
+    });
+
+    render();
+
+    const badge = await findButton('degraded');
+    expect(badge.getAttribute('aria-expanded')).toBe('false');
+    badge.click();
+    const retry = await findButton('Retry');
+    await findButton('Keep editing offline');
+    retry.click();
+    await vi.waitFor(() => expect(target.textContent).toContain('box answers.'));
+
+    // The badge is still there after Retry, so the choices open again.
+    const again = await findButton('degraded');
+    again.click();
+    (await findButton('Inspect logs')).click();
+    await vi.waitFor(() => expect(target.textContent).toContain('a stalled helper'));
+  });
+
+  it('Keep editing offline leaves the workspace open and says where saves wait', async () => {
+    sessionStorage.setItem(TOKEN_KEY, 'stored');
+    const base = fetchMock.getMockImplementation() as
+      | ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>)
+      | undefined;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (routeOf(input) === '/v1/hosts') {
+        return json(STALLED_HOSTS);
+      }
+      return base ? base(input, init) : new Response('not found', { status: 404 });
+    });
+
+    render();
+
+    const badge = await findButton('degraded');
+    badge.click();
+    (await findButton('Keep editing offline')).click();
+
+    await vi.waitFor(() => expect(target.textContent).toContain('editing offline'));
+    expect(target.textContent).toContain('daemon outbox');
+    expect(target.querySelector('.editor-panel')).not.toBeNull();
   });
 });
 

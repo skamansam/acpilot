@@ -92,6 +92,7 @@ GET    /docs                             (HTML, no token: Swagger UI, --features
 
 GET    /v1/hosts                          POST   /v1/hosts
                                           POST   /v1/hosts/{id}/test
+GET    /v1/logs?lines=
 
 GET    /v1/workspaces                     POST   /v1/workspaces
 
@@ -424,6 +425,12 @@ host_unavailable` with `transport` in `details`, and the failure is reported rat
 than stored. `connected` only becomes true when a helper answered in this process.
 An unknown id is `404`. `ACPILOT_SSH` and `ACPILOT_WSL` move the transport program
 for a host where it is not on `PATH`.
+
+`GET /v1/logs?lines=` returns the newest lines of the daemon's JSON log. `lines`
+defaults to 200 and clamps to 500. The body is `{ path, lines, truncated }`. `path`
+names the file, `lines` is oldest first, and `truncated` says whether older lines
+do not fit in the tail. A daemon started with `--foreground` writes no log file and
+answers an empty list with the path.
 
 ## Sessions and turns
 

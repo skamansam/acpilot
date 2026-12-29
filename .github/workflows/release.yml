@@ -159,18 +159,16 @@ jobs:
             triple: aarch64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             triple: aarch64-unknown-linux-musl
-          # `macos-latest`, not `macos-14`. The pinned label asks this account for the
-          # `macos-14-arm64-us-default` configuration, which it does not have, so the job
-          # stops before a runner starts
-          # (`The configuration 'macos-14-arm64-us-default' is not supported`). The
-          # floating label resolves to `macos-26-arm64`, which is the architecture named
-          # in `triple`. It is also the label CI runs on.
-          - os: macos-latest
+          # `macos-15`, not `macos-latest`. The floating label resolves to
+          # `macos-26-arm64`. That arm64 pool has no capacity for this account on
+          # some days, so GitHub cancels the job before a runner starts. The pinned
+          # label keeps the runner image stable for this archive.
+          - os: macos-15
             triple: aarch64-apple-darwin
-          # Intel macOS is a cross build on the arm runner. The macOS SDK carries
-          # both architectures, and clang's `-arch` is what the `cc` crate passes
-          # for a C dependency. The run needs the target and nothing else.
-          - os: macos-latest
+          # The macOS SDK carries both architectures, and clang's `-arch` is what
+          # the `cc` crate passes for a C dependency. The run needs the target and
+          # nothing else.
+          - os: macos-15
             triple: x86_64-apple-darwin
           - os: windows-latest
             triple: x86_64-pc-windows-msvc
@@ -437,8 +435,9 @@ jobs:
     # would be a link conflict rather than two answers. That is the pair the tap's
     # instructions name, so that is the pair this job tests.
     #
-    # `macos-latest` is the arm64 runner for the reason the archives matrix gives.
-    runs-on: macos-latest
+    # `macos-15` is the pinned macOS runner for the reason the archives matrix
+    # gives.
+    runs-on: macos-15
     steps:
       # Every artifact of the run, merged: the generated formula and the archive
       # for this runner's architecture. The formula names that archive. This job

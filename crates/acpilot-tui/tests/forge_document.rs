@@ -43,7 +43,25 @@ const OVERLAYS: [&str; 19] = [
 ///
 /// Each needs two root layers: one clears the card rect and the next draws the
 /// `Block` and its `Text` rows.
-const NATIVE_OVERLAYS: [&str; 2] = ["LspPin", "LspPicker"];
+const NATIVE_OVERLAYS: [&str; 17] = [
+    "About",
+    "TransportLog",
+    "AgentPin",
+    "AgentPicker",
+    "SkillPicker",
+    "LspPin",
+    "LspPicker",
+    "TerminalPicker",
+    "KeyHints",
+    "Palette",
+    "Snippets",
+    "Grep",
+    "Held",
+    "Permission",
+    "Review",
+    "FirstRun",
+    "Toast",
+];
 
 fn demo_app() -> App {
     App::demo(&acpilot_demo::demo())
@@ -234,6 +252,21 @@ fn the_document_places_the_pane_and_tab_elements() {
         "Stats",
         "LspPin",
         "LspPicker",
+        "About",
+        "TransportLog",
+        "AgentPin",
+        "AgentPicker",
+        "SkillPicker",
+        "TerminalPicker",
+        "KeyHints",
+        "Palette",
+        "Snippets",
+        "Grep",
+        "Held",
+        "Permission",
+        "Review",
+        "FirstRun",
+        "Toast",
     ] {
         assert!(
             !names.contains(&name),
@@ -244,6 +277,8 @@ fn the_document_places_the_pane_and_tab_elements() {
         forge::DOCUMENT.contains("for: $status.spans")
             && forge::DOCUMENT.contains("for: $stats.spans")
             && forge::DOCUMENT.contains("for: $tab_strip.spans")
+            && forge::DOCUMENT.contains("spans: $about.spans")
+            && forge::DOCUMENT.contains("spans: $palette.spans")
             && forge::DOCUMENT.contains("for: $lsp_pin.rows")
             && forge::DOCUMENT.contains("for: $lsp_picker.rows"),
         "the document renders the status line, stats bar, tab strip and cards from state"
@@ -428,7 +463,7 @@ fn the_forge_shell_renders_a_changed_file_as_a_native_diff_tab() {
     );
     assert!(text.contains("Unified"), "the mode button is drawn: {text}");
     assert!(
-        text.contains("@@"),
+        text.contains("diff --git"),
         "the native Diff draws the hunks: {text}"
     );
     assert!(
@@ -479,4 +514,91 @@ fn the_forge_shell_matches_after_keys_that_open_overlays() {
         );
         assert!(text.contains(opened), "`{opened}` is drawn");
     }
+}
+
+#[test]
+fn the_forge_shell_matches_for_native_overlay_cards() {
+    assert_parity_with(120, 34, |app| {
+        app.about = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.transport_log = Some(acpilot_proto::log::LogTail {
+            path: "/tmp/acpilot.log".to_owned(),
+            lines: vec!["line one".to_owned(), "line two".to_owned()],
+            truncated: true,
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.agent_picker = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.agent_pin = Some("mock".to_owned());
+    });
+    assert_parity_with(120, 34, |app| {
+        app.skills = vec![acpilot_proto::skills::SkillSummary {
+            name: "review".to_owned(),
+            description: "Review a change".to_owned(),
+            instructions: String::new(),
+            source: acpilot_proto::skills::SkillSource::Workspace,
+            path: "/tmp/skills/review".to_owned(),
+        }];
+        app.skill_picker = Some(acpilot_tui::app::SkillPicker {
+            agent: "claude".to_owned(),
+            selected: 0,
+            chosen: std::collections::BTreeSet::from(["review".to_owned()]),
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.terminal_picker = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.snippet_picker = Some(acpilot_tui::app::SnippetPicker {
+            query: "for".to_owned(),
+            selected: 0,
+            replace: None,
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.grep = Some(acpilot_tui::app::GrepSearch {
+            query: "term".to_owned(),
+            matches: vec![acpilot_proto::file::GrepMatch {
+                path: "src/app.rs".to_owned(),
+                line: 12,
+                text: "let term = 1;".to_owned(),
+            }],
+            selected: 0,
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.held = Some(acpilot_tui::app::HeldConflict {
+            path: "src/app.rs".to_owned(),
+            disk: "old".to_owned(),
+            queued: "new".to_owned(),
+            etag: "x".to_owned(),
+            merged: None,
+            rows: vec!["-old".to_owned(), "+new".to_owned()],
+            scroll: 0,
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.permission_card = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        let diff = acpilot_demo::demo().diff;
+        app.review = Some(acpilot_tui::app::Review {
+            accepted: vec![true; diff.hunks.len()],
+            diff,
+            cursor: 0,
+            split: false,
+        });
+    });
+    assert_parity_with(120, 34, |app| {
+        app.first_run = true;
+    });
+    assert_parity_with(120, 34, |app| {
+        app.toast = Some(acpilot_tui::app::Toast {
+            task: "P6-6",
+            feature: "Open file".to_owned(),
+        });
+    });
 }

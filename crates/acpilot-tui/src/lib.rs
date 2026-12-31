@@ -15,6 +15,8 @@
 //! pass is the real interface with a fixture behind it, which is what makes the
 //! layout a thing that can be reviewed before the backend for it exists (P6-3).
 
+#![recursion_limit = "256"]
+
 pub mod app;
 pub mod backend;
 pub mod clipboard;

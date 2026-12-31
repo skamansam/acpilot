@@ -11,6 +11,20 @@ generated:
 A concept's `generated.at` says when its meaning last changed. This page says which
 concepts changed together, and which document a copy came from.
 
+## 2026-12-31
+
+- **Changed** the Forge pin to the gpui-forge release tag `v1.10.0`. The
+  workspace now uses a `tag` git spec instead of a commit hash. `deny.toml`
+  requires a tag spec for git dependencies.
+- **Changed** the TUI overlay cards to native Forge layers. About, TransportLog,
+  AgentPin, AgentPicker, SkillPicker, TerminalPicker, KeyHints, Palette,
+  Snippets, Grep, Held, Permission, Review, FirstRun and Toast leave the
+  `acpilot-tui` catalog. `ui::Card` supplies the rect, title, border, lines and
+  caret to both the hand-drawn and Forge paths. The parity tests compare each
+  native card against the hand-drawn frame.
+- **Changed** the TUI document and architecture note for Forge 1.10.0 and the
+  smaller custom element catalog.
+
 ## 2026-12-27
 
 - **Added** the three transport choices to every client (P19-7): Retry, Keep

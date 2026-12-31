@@ -2,13 +2,13 @@
 //! ADR 0018).
 //!
 //! `App` stays the state machine. The host writes the shell's renderable pane
-//! layout, chrome runs, menu card and overlay flags into Forge state each frame,
+//! layout, chrome runs, menu card and card state into Forge state each frame,
 //! then renders `acpilot.tui.forge.yaml` through `ForgeView`. The document defines
-//! the menu bar, open menu, status line, stats bar and tab strip with native
-//! ratatui-base elements, owns the pane columns and the overlay order, and draws
-//! the remaining panes through `ForgeLibrary::render`, which dispatches into
-//! [`crate::ui`] so the Forge path and the hand-drawn path share one drawing for
-//! each region.
+//! the menu bar, open menu, status line, stats bar, tab strip and overlay cards
+//! with native ratatui-base elements, owns the pane columns and the overlay order,
+//! and draws the remaining panes through `ForgeLibrary::render`, which dispatches
+//! into [`crate::ui`] so the Forge path and the hand-drawn path share one drawing
+//! for each region.
 //!
 //! The feature is on by default. `base-ratatui` links `gpui-forge-runtime` on
 //! ratatui 0.30 and its widget set. That feature set is mutually exclusive with
@@ -25,8 +25,9 @@ use gpui_forge_runtime_ratatui::forge_spec::catalog::{self, Catalog};
 use gpui_forge_runtime_ratatui::render::{ForgeLibrary, ForgeView};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
-use serde_json::{Value, json};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Line;
+use serde_json::{Map, Value, json};
 
 use crate::app::{App, Dividers, MenuAreas, Panel, Viewports};
 use crate::ui;
@@ -149,7 +150,10 @@ impl ForgeHost {
         self.app.borrow_mut().lsb_area = lsb;
         self.viewports
             .set(ui::base_viewports(&self.app.borrow(), area));
-        let cursor = ui::prompt_cursor(&self.app.borrow(), area);
+        let cursor = {
+            let app = self.app.borrow();
+            ui::prompt_cursor(&app, area).or_else(|| ui::card_cursor(&app, area))
+        };
         self.view.render(frame);
         if let Some((x, y)) = cursor {
             frame.set_cursor_position((x, y));
@@ -226,6 +230,21 @@ fn projection(app: &App, area: Rect) -> Value {
     let body = ui::body_area(area);
     let lsp_pin = card_json(ui::lsp_pin_card(app, body));
     let lsp_picker = card_json(ui::lsp_picker_card(app, body));
+    let about = native_card_json(ui::card_about(app, body));
+    let transport_log = native_card_json(ui::card_transport_log(app, body));
+    let agent_pin = native_card_json(ui::card_agent_pin(app, body));
+    let agent_picker = native_card_json(ui::card_agent_picker(app, body));
+    let skill_picker = native_card_json(ui::card_skill_picker(app, body));
+    let terminal_picker = native_card_json(ui::card_terminal_picker(app, body));
+    let key_hints = native_card_json(ui::card_key_list(app, body));
+    let palette = native_card_json(ui::card_palette(app, body));
+    let snippets = native_card_json(ui::card_snippets(app, body));
+    let grep = native_card_json(ui::card_grep(app, body));
+    let held = native_card_json(ui::card_held(app, body));
+    let permission = native_card_json(ui::card_permission(app, body));
+    let review = native_card_json(ui::card_review(app, body));
+    let first_run = native_card_json(ui::card_first_run(app, body));
+    let toast = native_card_json(ui::card_toast(app, body));
     json!({
         "shell": {"ready": true},
         "menubar": {"spans": spans},
@@ -236,6 +255,21 @@ fn projection(app: &App, area: Rect) -> Value {
         "menu": menu,
         "lsp_pin": lsp_pin,
         "lsp_picker": lsp_picker,
+        "about": about,
+        "transport_log": transport_log,
+        "agent_pin": agent_pin,
+        "agent_picker": agent_picker,
+        "skill_picker": skill_picker,
+        "terminal_picker": terminal_picker,
+        "key_hints": key_hints,
+        "palette": palette,
+        "snippets": snippets,
+        "grep": grep,
+        "held": held,
+        "permission": permission,
+        "review": review,
+        "first_run": first_run,
+        "toast": toast,
         "layout": {
             "left": plan.left_width > 0,
             "left_width": plan.left_width,
@@ -258,28 +292,111 @@ fn projection(app: &App, area: Rect) -> Value {
             "right_assistant": plan.right(Panel::Assistant),
         },
         "overlay": {
-            "about": app.about,
-            "transport_log": app.transport_log.is_some(),
-            "agent_pin": app.agent_pin.is_some(),
-            "agent_picker": app.agent_pin.is_none() && app.agent_picker,
-            "skill_picker": app.skill_picker.is_some(),
             "lsp_pin": app.lsp_pin.is_some(),
             "lsp_picker": app.lsp_picker.is_some(),
-            "terminal_picker": app.terminal_picker,
-            "key_hints": app.which_key,
-            "palette": app.palette.is_some(),
-            "snippets": app.snippet_picker.is_some(),
-            "grep": app.grep.is_some(),
-            "held": app.held.is_some(),
-            "permission": app.permission_card
-                && app.permissions.get(app.permission_at).is_some(),
-            "review": app.review.is_some(),
             "commit_composer": app.commit.is_some(),
             "lab": app.lab.is_some(),
-            "first_run": app.first_run,
-            "toast": app.toast.is_some(),
         }
     })
+}
+
+/// One shared card as native Forge state, or a closed placeholder.
+fn native_card_json(card: Option<ui::Card>) -> Value {
+    match card {
+        Some(card) => json!({
+            "open": true,
+            "x": card.rect.x,
+            "y": card.rect.y,
+            "width": card.rect.width,
+            "height": card.rect.height,
+            "title": card.title,
+            "border": color_json(card.border),
+            "spans": card_spans(&card.lines),
+        }),
+        None => json!({
+            "open": false,
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0,
+            "title": "",
+            "border": Value::Null,
+            "spans": [],
+        }),
+    }
+}
+
+/// Styled lines as a flat list of Forge span maps.
+///
+/// Each line ends its last span with a newline. The runtime splits a span on
+/// newlines into lines, so the flat list keeps the exact line breaks and styles.
+fn card_spans(lines: &[Line<'_>]) -> Vec<Value> {
+    let mut runs = Vec::new();
+    for line in lines {
+        let mut line_runs = Vec::new();
+        for span in &line.spans {
+            let mut parts = span.content.split('\n').peekable();
+            while let Some(part) = parts.next() {
+                if !part.is_empty() {
+                    line_runs.push(span_json(part, span.style));
+                }
+                if parts.peek().is_some() {
+                    flush_line(&mut runs, &mut line_runs);
+                }
+            }
+        }
+        flush_line(&mut runs, &mut line_runs);
+    }
+    runs
+}
+
+/// End one line: put a newline on its last span, or emit an empty line.
+fn flush_line(runs: &mut Vec<Value>, line_runs: &mut Vec<Value>) {
+    if line_runs.is_empty() {
+        runs.push(json!({"text": "\n"}));
+        return;
+    }
+    if let Some(last) = line_runs.last_mut()
+        && let Some(map) = last.as_object_mut()
+    {
+        let text = map.get("text").and_then(Value::as_str).unwrap_or("");
+        map.insert("text".to_owned(), Value::String(format!("{text}\n")));
+    }
+    runs.append(line_runs);
+}
+
+/// One styled run as a Forge span map.
+fn span_json(text: &str, style: Style) -> Value {
+    let mut map = Map::new();
+    map.insert("text".to_owned(), Value::String(text.to_owned()));
+    if let Some(fg) = style.fg {
+        let color = color_json(fg);
+        if !color.is_null() {
+            map.insert("color".to_owned(), color);
+        }
+    }
+    if let Some(bg) = style.bg {
+        let color = color_json(bg);
+        if !color.is_null() {
+            map.insert("background".to_owned(), color);
+        }
+    }
+    if style.add_modifier.contains(Modifier::BOLD) {
+        map.insert("weight".to_owned(), json!("bold"));
+    }
+    if style.add_modifier.contains(Modifier::ITALIC) {
+        map.insert("italic".to_owned(), json!(true));
+    }
+    if style.add_modifier.contains(Modifier::UNDERLINED) {
+        map.insert("underline".to_owned(), json!(true));
+    }
+    if style.add_modifier.contains(Modifier::DIM) {
+        map.insert("dim".to_owned(), json!(true));
+    }
+    if style.add_modifier.contains(Modifier::REVERSED) {
+        map.insert("reverse".to_owned(), json!(true));
+    }
+    Value::Object(map)
 }
 
 /// One shared overlay card as Forge state, or a closed placeholder.

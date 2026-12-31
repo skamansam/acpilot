@@ -134,7 +134,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Viewports {
         crate::lab::draw(frame, lab, &app.theme, body);
     }
     if app.first_run {
-        draw_first_run(frame, &app.theme, body);
+        draw_first_run(frame, app, body);
     }
     if let Some(toast) = &app.toast {
         draw_toast(frame, toast, body, &app.theme);
@@ -159,11 +159,13 @@ fn shell_rows(area: Rect) -> [Rect; 4] {
 }
 
 /// The status line's row, for the badge's hit area.
+#[cfg(feature = "forge")]
 pub(crate) fn status_area(area: Rect) -> Rect {
     shell_rows(area)[2]
 }
 
 /// The body's rect, between the menu bar and the status line.
+#[cfg(feature = "forge")]
 pub(crate) fn body_area(area: Rect) -> Rect {
     shell_rows(area)[1]
 }
@@ -213,56 +215,6 @@ pub(crate) fn draw_forge_element(
 ) {
     let body = shell_rows(frame.area())[1];
     match element {
-        "About" => {
-            if app.about {
-                draw_about(frame, app, body);
-            }
-        }
-        "TransportLog" => {
-            if app.transport_log.is_some() {
-                draw_transport_log(frame, app, body);
-            }
-        }
-        "AgentPin" => {
-            if app.agent_pin.is_some() {
-                draw_agent_pin(frame, app, body);
-            }
-        }
-        "AgentPicker" => {
-            if app.agent_picker {
-                draw_agent_picker(frame, app, body);
-            }
-        }
-        "SkillPicker" => {
-            if app.skill_picker.is_some() {
-                draw_skill_picker(frame, app, body);
-            }
-        }
-        "TerminalPicker" => {
-            if app.terminal_picker {
-                draw_terminal_picker(frame, app, body);
-            }
-        }
-        "KeyHints" => {
-            if app.which_key {
-                draw_key_list(frame, app, body);
-            }
-        }
-        "Palette" => {
-            if app.palette.is_some() {
-                draw_palette(frame, app, body);
-            }
-        }
-        "Snippets" => {
-            if app.snippet_picker.is_some() {
-                draw_snippets(frame, app, body);
-            }
-        }
-        "Grep" => {
-            if app.grep.is_some() {
-                draw_grep(frame, app, body);
-            }
-        }
         "SourceControl" => {
             if app.source.is_some() {
                 draw_source_control(frame, app, area);
@@ -273,31 +225,6 @@ pub(crate) fn draw_forge_element(
                 draw_diff_toolbar(frame, app, area);
             }
         }
-        "Held" => {
-            if app.held.is_some() {
-                draw_held(frame, app, body);
-            }
-        }
-        "Permission" => {
-            if app.permission_card
-                && let Some(request) = app.permissions.get(app.permission_at)
-            {
-                draw_permission(
-                    frame,
-                    request,
-                    app.permission_at + 1,
-                    app.permissions.len(),
-                    app.diff.as_ref(),
-                    body,
-                    &app.theme,
-                );
-            }
-        }
-        "Review" => {
-            if app.review.is_some() {
-                draw_review(frame, app, body);
-            }
-        }
         "CommitComposer" => {
             if app.commit.is_some() {
                 draw_commit_composer(frame, app, body);
@@ -306,16 +233,6 @@ pub(crate) fn draw_forge_element(
         "Lab" => {
             if let Some(lab) = &app.lab {
                 crate::lab::draw(frame, lab, &app.theme, body);
-            }
-        }
-        "FirstRun" => {
-            if app.first_run {
-                draw_first_run(frame, &app.theme, body);
-            }
-        }
-        "Toast" => {
-            if let Some(toast) = &app.toast {
-                draw_toast(frame, toast, body, &app.theme);
             }
         }
         "Files" => {
@@ -885,32 +802,27 @@ fn draw_menu_list(frame: &mut Frame, app: &App, area: Rect) -> Option<MenuList> 
 ///
 /// The same rows the desktop's About prints, from the same version constant, so a
 /// report from either cockpit names the same build.
-fn draw_about(frame: &mut Frame, app: &App, area: Rect) {
+pub(crate) fn card_about(app: &App, area: Rect) -> Option<Card> {
+    if !app.about || area.width < 32 || area.height < 8 {
+        return None;
+    }
     // The card is the size of what it says, not a fraction of the screen: a fact
     // sheet clipped at the bottom is the one thing an About card cannot be. Two
     // borders, a name, a tagline, the facts, the daemon, a gap and the way out.
-    if area.width < 32 || area.height < 8 {
-        return;
-    }
     let facts = u16::try_from(about_lines().len()).unwrap_or(4);
-    let card = Rect {
+    let rect = Rect {
         width: area.width.saturating_sub(4).clamp(32, 64),
         height: facts.saturating_add(8).min(area.height),
         ..Rect::default()
     };
-    let card = Rect {
-        x: area.x + area.width.saturating_sub(card.width) / 2,
-        y: area.y + area.height.saturating_sub(card.height) / 2,
-        ..card
+    let rect = Rect {
+        x: area.x + area.width.saturating_sub(rect.width) / 2,
+        y: area.y + area.height.saturating_sub(rect.height) / 2,
+        ..rect
     };
-    if card.width < 32 || card.height < 8 {
-        return;
+    if rect.width < 32 || rect.height < 8 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" About Acpilot ")
-        .border_style(Style::default().fg(app.theme.accent()));
     let mut lines = vec![
         Line::from(Span::styled(
             "Acpilot",
@@ -943,7 +855,14 @@ fn draw_about(frame: &mut Frame, app: &App, area: Rect) {
         "any key closes",
         Style::default().fg(app.theme.text_muted()),
     )));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(rect, " About Acpilot ", app.theme.accent(), lines))
+}
+
+/// Draw the About card with the hand-drawn shell.
+fn draw_about(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_about(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The daemon log, for the Inspect logs choice.
@@ -951,32 +870,25 @@ fn draw_about(frame: &mut Frame, app: &App, area: Rect) {
 /// A page drawn over the panes like About, and closed by any key. It shows the
 /// end of the log the daemon keeps, so a stalled transport has a reason on the
 /// screen instead of only a badge.
-fn draw_transport_log(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(tail) = &app.transport_log else {
-        return;
-    };
+pub(crate) fn card_transport_log(app: &App, area: Rect) -> Option<Card> {
+    let tail = app.transport_log.as_ref()?;
     if area.width < 32 || area.height < 8 {
-        return;
+        return None;
     }
-    let card = Rect {
+    let rect = Rect {
         width: area.width.saturating_sub(4).clamp(32, 96),
         height: area.height.saturating_sub(2).min(30),
         ..Rect::default()
     };
-    let card = Rect {
-        x: area.x + area.width.saturating_sub(card.width) / 2,
-        y: area.y + area.height.saturating_sub(card.height) / 2,
-        ..card
+    let rect = Rect {
+        x: area.x + area.width.saturating_sub(rect.width) / 2,
+        y: area.y + area.height.saturating_sub(rect.height) / 2,
+        ..rect
     };
-    if card.width < 32 || card.height < 8 {
-        return;
+    if rect.width < 32 || rect.height < 8 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" Daemon log ")
-        .border_style(Style::default().fg(app.theme.accent()));
-    let room = usize::from(card.height.saturating_sub(4));
+    let room = usize::from(rect.height.saturating_sub(4));
     let mut lines = vec![Line::from(Span::styled(
         tail.path.clone(),
         Style::default().fg(app.theme.text_muted()),
@@ -1009,7 +921,14 @@ fn draw_transport_log(frame: &mut Frame, app: &App, area: Rect) {
         },
         Style::default().fg(app.theme.text_muted()),
     )));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(rect, " Daemon log ", app.theme.accent(), lines))
+}
+
+/// Draw the daemon log with the hand-drawn shell.
+fn draw_transport_log(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_transport_log(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The workspace tree.
@@ -2678,22 +2597,14 @@ fn track_spans(track: &acpilot_stats::Track, app: &App, sentence: bool) -> Vec<S
 
 /// The command palette: every command, and the task behind each one that is not
 /// built.
-fn draw_palette(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(palette) = &app.palette else {
-        return;
-    };
+pub(crate) fn card_palette(app: &App, area: Rect) -> Option<Card> {
+    let palette = app.palette.as_ref()?;
     let matches = app.matches();
-    let card = middle(area, 70, 70);
-    if card.width < 20 || card.height < 4 {
-        return;
+    let rect = middle(area, 70, 70);
+    if rect.width < 20 || rect.height < 4 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Commands · {} ", matches.len()))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
+    let inner = Block::default().borders(Borders::ALL).inner(rect);
     let [input, list] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
 
     let query = if palette.query.is_empty() {
@@ -2704,52 +2615,63 @@ fn draw_palette(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Span::raw(palette.query.clone())
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("> ", Style::default().fg(app.theme.accent())),
-            query,
-        ])),
-        input,
-    );
+    let mut lines: Vec<Line<'static>> = vec![Line::from(vec![
+        Span::styled("> ", Style::default().fg(app.theme.accent())),
+        query,
+    ])];
     let typed = u16::try_from(palette.query.chars().count()).unwrap_or(u16::MAX);
-    frame.set_cursor_position((input.x + 2 + typed, input.y));
 
     // The list follows the selection, so a filtered palette never selects a row
     // that is off the bottom of the box.
     let capacity = usize::from(list.height).max(1);
     let first = palette.selected.saturating_sub(capacity - 1);
-    let rows: Vec<Line> = matches
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(capacity)
-        .map(|(index, command)| {
-            let chosen = index == palette.selected;
-            let row = if chosen {
-                Style::default()
-                    .bg(app.theme.bg_panel())
-                    .fg(app.theme.accent_high())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-            };
-            let mut spans = vec![Span::styled(command.title.to_owned(), row)];
-            if !command.keys.is_empty() {
-                spans.push(Span::styled(
-                    format!("  {}", command.keys),
-                    Style::default().fg(app.theme.text_muted()),
-                ));
-            }
-            if let Some(task) = command.planned() {
-                spans.push(Span::styled(
-                    format!("  · {task}"),
-                    Style::default().fg(app.theme.warning()),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(rows), list);
+    lines.extend(
+        matches
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(capacity)
+            .map(|(index, command)| {
+                let chosen = index == palette.selected;
+                let row = if chosen {
+                    Style::default()
+                        .bg(app.theme.bg_panel())
+                        .fg(app.theme.accent_high())
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                };
+                let mut spans = vec![Span::styled(command.title.to_owned(), row)];
+                if !command.keys.is_empty() {
+                    spans.push(Span::styled(
+                        format!("  {}", command.keys),
+                        Style::default().fg(app.theme.text_muted()),
+                    ));
+                }
+                if let Some(task) = command.planned() {
+                    spans.push(Span::styled(
+                        format!("  · {task}"),
+                        Style::default().fg(app.theme.warning()),
+                    ));
+                }
+                Line::from(spans)
+            }),
+    );
+    let mut out = card(
+        rect,
+        format!(" Commands · {} ", matches.len()),
+        app.theme.accent(),
+        lines,
+    );
+    out.cursor = Some((input.x + 2 + typed, input.y));
+    Some(out)
+}
+
+/// Draw the command palette with the hand-drawn shell.
+fn draw_palette(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_palette(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The snippet picker: the active packs' templates for the open file's language.
@@ -2757,22 +2679,14 @@ fn draw_palette(frame: &mut Frame, app: &App, area: Rect) {
 /// One row per template, its prefix first and its description beside it. The
 /// prefix is what the row does. The description is why a person who does not
 /// remember the prefix can still find the row.
-fn draw_snippets(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(picker) = &app.snippet_picker else {
-        return;
-    };
+pub(crate) fn card_snippets(app: &App, area: Rect) -> Option<Card> {
+    let picker = app.snippet_picker.as_ref()?;
     let matches = app.snippet_matches();
-    let card = middle(area, 60, 50);
-    if card.width < 20 || card.height < 4 {
-        return;
+    let rect = middle(area, 60, 50);
+    if rect.width < 20 || rect.height < 4 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Snippets · {} ", matches.len()))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
+    let inner = Block::default().borders(Borders::ALL).inner(rect);
     let [input, list] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
 
     let query = if picker.query.is_empty() {
@@ -2783,19 +2697,15 @@ fn draw_snippets(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Span::raw(picker.query.clone())
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("> ", Style::default().fg(app.theme.accent())),
-            query,
-        ])),
-        input,
-    );
+    let mut lines: Vec<Line<'static>> = vec![Line::from(vec![
+        Span::styled("> ", Style::default().fg(app.theme.accent())),
+        query,
+    ])];
     let typed = u16::try_from(picker.query.chars().count()).unwrap_or(u16::MAX);
-    frame.set_cursor_position((input.x + 2 + typed, input.y));
 
     let capacity = usize::from(list.height).max(1);
     let first = picker.selected.saturating_sub(capacity - 1);
-    let rows: Vec<Line> = matches
+    let rows: Vec<Line<'static>> = matches
         .iter()
         .enumerate()
         .skip(first)
@@ -2821,12 +2731,27 @@ fn draw_snippets(frame: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     if rows.is_empty() {
-        frame.render_widget(
-            Paragraph::new("no snippet matches").style(Style::default().fg(app.theme.text_muted())),
-            list,
-        );
+        lines.push(Line::from(Span::styled(
+            "no snippet matches",
+            Style::default().fg(app.theme.text_muted()),
+        )));
     } else {
-        frame.render_widget(Paragraph::new(rows), list);
+        lines.extend(rows);
+    }
+    let mut out = card(
+        rect,
+        format!(" Snippets · {} ", matches.len()),
+        app.theme.accent(),
+        lines,
+    );
+    out.cursor = Some((input.x + 2 + typed, input.y));
+    Some(out)
+}
+
+/// Draw the snippet picker with the hand-drawn shell.
+fn draw_snippets(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_snippets(app, area) {
+        draw_card(frame, &card);
     }
 }
 
@@ -2837,21 +2762,13 @@ fn draw_snippets(frame: &mut Frame, app: &App, area: Rect) {
 /// itself without being re-read. The text is not truncated here — a row that runs off
 /// the card is a row whose match was past the edge, and guessing at where to cut would
 /// hide the reason it matched more often than not.
-fn draw_grep(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(grep) = &app.grep else {
-        return;
-    };
-    let card = middle(area, 90, 70);
-    if card.width < 24 || card.height < 4 {
-        return;
+pub(crate) fn card_grep(app: &App, area: Rect) -> Option<Card> {
+    let grep = app.grep.as_ref()?;
+    let rect = middle(area, 90, 70);
+    if rect.width < 24 || rect.height < 4 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Find in files · {} ", grep.matches.len()))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
+    let inner = Block::default().borders(Borders::ALL).inner(rect);
     let [input, list] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
 
     let query = if grep.query.is_empty() {
@@ -2862,57 +2779,67 @@ fn draw_grep(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Span::raw(grep.query.clone())
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("> ", Style::default().fg(app.theme.accent())),
-            query,
-        ])),
-        input,
-    );
+    let mut lines: Vec<Line<'static>> = vec![Line::from(vec![
+        Span::styled("> ", Style::default().fg(app.theme.accent())),
+        query,
+    ])];
     let typed = u16::try_from(grep.query.chars().count()).unwrap_or(u16::MAX);
-    frame.set_cursor_position((input.x + 2 + typed, input.y));
 
     // The list follows the selection, so a match far down the file list is never
     // chosen off the bottom of the card.
     let capacity = usize::from(list.height).max(1);
     let first = grep.selected.saturating_sub(capacity - 1);
-    let rows: Vec<Line> = grep
-        .matches
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(capacity)
-        .map(|(index, hit)| {
-            let chosen = index == grep.selected;
-            let row = if chosen {
-                Style::default()
-                    .bg(app.theme.bg_panel())
-                    .fg(app.theme.accent_high())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-            };
-            // The selection is the row's background, so the body inherits it rather
-            // than starting from nothing and leaving a band of terminal colour in the
-            // middle of the chosen row.
-            let body = if chosen {
-                row
-            } else {
-                Style::default().fg(app.theme.text_muted())
-            };
-            let mark = Style::default()
-                .bg(app.theme.accent())
-                .fg(app.theme.bg())
-                .add_modifier(Modifier::BOLD);
-            let mut spans = vec![
-                Span::styled(format!("{}:{}", hit.path, hit.line), row),
-                Span::styled("  ", body),
-            ];
-            spans.extend(highlight_line(hit.text.trim(), &grep.query, body, mark));
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(rows), list);
+    lines.extend(
+        grep.matches
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(capacity)
+            .map(|(index, hit)| {
+                let chosen = index == grep.selected;
+                let row = if chosen {
+                    Style::default()
+                        .bg(app.theme.bg_panel())
+                        .fg(app.theme.accent_high())
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                };
+                // The selection is the row's background, so the body inherits it.
+                // Starting from nothing leaves a band of terminal colour in the
+                // middle of the chosen row.
+                let body = if chosen {
+                    row
+                } else {
+                    Style::default().fg(app.theme.text_muted())
+                };
+                let mark = Style::default()
+                    .bg(app.theme.accent())
+                    .fg(app.theme.bg())
+                    .add_modifier(Modifier::BOLD);
+                let mut spans = vec![
+                    Span::styled(format!("{}:{}", hit.path, hit.line), row),
+                    Span::styled("  ", body),
+                ];
+                spans.extend(highlight_line(hit.text.trim(), &grep.query, body, mark));
+                Line::from(spans)
+            }),
+    );
+    let mut out = card(
+        rect,
+        format!(" Find in files · {} ", grep.matches.len()),
+        app.theme.accent(),
+        lines,
+    );
+    out.cursor = Some((input.x + 2 + typed, input.y));
+    Some(out)
+}
+
+/// Draw the content search with the hand-drawn shell.
+fn draw_grep(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_grep(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The line's text, with every occurrence of the query marked.
@@ -2924,10 +2851,10 @@ fn draw_grep(frame: &mut Frame, app: &App, area: Rect) {
 ///
 /// A query that is empty after trimming marks nothing, which is what the daemon's
 /// empty query returns too.
-fn highlight_line<'a>(text: &'a str, query: &str, base: Style, mark: Style) -> Vec<Span<'a>> {
+fn highlight_line(text: &str, query: &str, base: Style, mark: Style) -> Vec<Span<'static>> {
     let needle: Vec<char> = query.trim().to_lowercase().chars().collect();
     if needle.is_empty() {
-        return vec![Span::styled(text, base)];
+        return vec![Span::styled(text.to_owned(), base)];
     }
     let folded: Vec<(usize, char)> = text
         .char_indices()
@@ -2949,40 +2876,38 @@ fn highlight_line<'a>(text: &'a str, query: &str, base: Style, mark: Style) -> V
         let last = folded[at + needle.len() - 1].0;
         let end = last + text[last..].chars().next().map_or(0, char::len_utf8);
         if start > cursor {
-            spans.push(Span::styled(&text[cursor..start], base));
+            spans.push(Span::styled(text[cursor..start].to_owned(), base));
         }
-        spans.push(Span::styled(&text[start..end], mark));
+        spans.push(Span::styled(text[start..end].to_owned(), mark));
         cursor = end;
         at += needle.len();
     }
     if cursor < text.len() {
-        spans.push(Span::styled(&text[cursor..], base));
+        spans.push(Span::styled(text[cursor..].to_owned(), base));
     }
     spans
 }
 
 /// The keys the focused pane answers to, for `?`.
-fn draw_key_list(frame: &mut Frame, app: &App, area: Rect) {
+pub(crate) fn card_key_list(app: &App, area: Rect) -> Option<Card> {
+    if !app.which_key {
+        return None;
+    }
     let (pane, keys) = keys_for(app);
     let height = u16::try_from(keys.len())
         .unwrap_or(u16::MAX)
         .saturating_add(2)
         .min(area.height);
     if height < 3 || area.width < 30 {
-        return;
+        return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: area.x,
         y: area.y + area.height.saturating_sub(height),
         width: area.width.min(46),
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" {pane} keys · any key closes "))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let lines: Vec<Line> = keys
+    let lines: Vec<Line<'static>> = keys
         .iter()
         .map(|(key, what)| {
             Line::from(vec![
@@ -2994,27 +2919,34 @@ fn draw_key_list(frame: &mut Frame, app: &App, area: Rect) {
             ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        format!(" {pane} keys · any key closes "),
+        app.theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the which-key list with the hand-drawn shell.
+fn draw_key_list(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_key_list(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// A note about something that is designed and not built.
-fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
+fn toast_card(toast: &Toast, area: Rect, theme: &Theme) -> Option<Card> {
     let width = area.width.min(54);
     let height = 4.min(area.height);
     if width < 20 || height < 3 {
-        return;
+        return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: area.x + area.width.saturating_sub(width),
         y: area.y + area.height.saturating_sub(height + 2),
         width,
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" planned · {} ", toast.task))
-        .border_style(Style::default().fg(theme.warning()));
     let lines = vec![
         Line::from(Span::styled(
             toast.feature.clone(),
@@ -3025,7 +2957,26 @@ fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
             Style::default().fg(theme.text_muted()),
         )),
     ];
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        format!(" planned · {} ", toast.task),
+        theme.warning(),
+        lines,
+    ))
+}
+
+/// The toast card from the app's state.
+#[cfg(feature = "forge")]
+pub(crate) fn card_toast(app: &App, area: Rect) -> Option<Card> {
+    let toast = app.toast.as_ref()?;
+    toast_card(toast, area, &app.theme)
+}
+
+/// Draw the toast with the hand-drawn shell.
+fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
+    if let Some(card) = toast_card(toast, area, theme) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The first run's next steps, shown once when the profile declares no agent.
@@ -3033,23 +2984,22 @@ fn draw_toast(frame: &mut Frame, toast: &Toast, area: Rect, theme: &Theme) {
 /// A card rather than a modal: the editor behind it is already usable, the next
 /// key dismisses it, and the two commands it names are the two real ways forward.
 /// The design pass never draws it, because its seeded profile has agents.
-fn draw_first_run(frame: &mut Frame, theme: &Theme, area: Rect) {
+pub(crate) fn card_first_run(app: &App, area: Rect) -> Option<Card> {
+    if !app.first_run {
+        return None;
+    }
+    let theme = &app.theme;
     let width = area.width.min(60);
     let height = 5.min(area.height);
     if width < 28 || height < 4 {
-        return;
+        return None;
     }
-    let card = Rect {
+    let rect = Rect {
         x: area.x + area.width.saturating_sub(width),
         y: area.y + area.height.saturating_sub(height + 2),
         width,
         height,
     };
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" next · no agent required ")
-        .border_style(Style::default().fg(theme.accent()));
     let key = Style::default()
         .fg(theme.accent_high())
         .add_modifier(Modifier::BOLD);
@@ -3068,7 +3018,19 @@ fn draw_first_run(frame: &mut Frame, theme: &Theme, area: Rect) {
             Style::default().fg(theme.text_muted()),
         )),
     ];
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        " next · no agent required ",
+        theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the first-run note with the hand-drawn shell.
+fn draw_first_run(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_first_run(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The keys the pane with the keyboard answers to, and what to call it.
@@ -3201,27 +3163,53 @@ fn draw_permission(
     area: Rect,
     theme: &Theme,
 ) {
+    if let Some(card) = card_permission_from(request, at, total, diff, area, theme) {
+        draw_card(frame, &card);
+    }
+}
+
+/// The permission card from the app's pending request.
+#[cfg(feature = "forge")]
+pub(crate) fn card_permission(app: &App, area: Rect) -> Option<Card> {
+    if !app.permission_card {
+        return None;
+    }
+    let request = app.permissions.get(app.permission_at)?;
+    card_permission_from(
+        request,
+        app.permission_at + 1,
+        app.permissions.len(),
+        app.diff.as_ref(),
+        area,
+        &app.theme,
+    )
+}
+
+/// One permission card, as a native Forge card.
+pub(crate) fn card_permission_from(
+    request: &PermissionRequest,
+    at: usize,
+    total: usize,
+    diff: Option<&Diff>,
+    area: Rect,
+    theme: &Theme,
+) -> Option<Card> {
     // The preview is the write's own: a read or a terminal has a detail, not a
     // diff, and showing the seeded write beside a shell's question would be a
     // preview of an edit nobody asked about.
     let diff =
         diff.filter(|_| request.kind == acpilot_proto::permission::PermissionKind::FileWrite);
-    let card = if diff.is_some() {
+    let rect = if diff.is_some() {
         middle(area, 84, 76)
     } else {
         centred(area)
     };
-    frame.render_widget(Clear, card);
     let title = if total > 1 {
         format!(" Permission · {at}/{total} ")
     } else {
         " Permission needed ".to_owned()
     };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(title)
-        .border_style(Style::default().fg(theme.warning()));
-    let room = usize::from(card.height.saturating_sub(2)).saturating_sub(3);
+    let room = usize::from(rect.height.saturating_sub(2)).saturating_sub(3);
     let mut lines = vec![
         Line::from(Span::styled(
             format!(
@@ -3278,12 +3266,10 @@ fn draw_permission(
         permission_hint(request, at, total),
         Style::default().fg(theme.warning()),
     )));
-    frame.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .wrap(Wrap { trim: false }),
-        card,
-    );
+    let mut out = card(rect, title, theme.warning(), lines);
+    out.wrap = true;
+    out.trim = false;
+    Some(out)
 }
 
 /// What the card calls the tool the request is about.
@@ -3530,10 +3516,8 @@ fn diff_line(text: &str, theme: &Theme) -> Line<'static> {
 /// A unified diff, because the choice is between two documents and a path name is
 /// not one of them. `-` is the file as it is now, `+` is the buffer this window
 /// typed, and the footer names the three answers.
-fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(held) = &app.held else {
-        return;
-    };
+pub(crate) fn card_held(app: &App, area: Rect) -> Option<Card> {
+    let held = app.held.as_ref()?;
     // Tall enough for the diff and no taller. A card with twenty empty rows reads as
     // a panel, and this is a question with an answer of a known length.
     let wanted = u16::try_from(held.rows.len())
@@ -3541,23 +3525,15 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
         .saturating_add(4);
     let needed = (u32::from(wanted) * 100).div_ceil(u32::from(area.height.max(1)));
     let percent = u16::try_from(needed.clamp(20, 70)).unwrap_or(70);
-    let card = middle(area, 110, percent);
-    if card.width < 40 || card.height < 6 {
-        return;
+    let rect = middle(area, 110, percent);
+    if rect.width < 40 || rect.height < 6 {
+        return None;
     }
-    frame.render_widget(Clear, card);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(
-            " Held buffer · {} · - the file now, + this window's text ",
-            held.path
-        ))
-        .border_style(Style::default().fg(app.theme.warning()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
-    let [body, footer] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    let inner = Block::default().borders(Borders::ALL).inner(rect);
+    let [body, _footer] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     let height = usize::from(body.height);
-    let rows: Vec<Line<'static>> = held
+    let mut lines: Vec<Line<'static>> = held
         .rows
         .iter()
         .skip(held.scroll)
@@ -3570,7 +3546,9 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
             line
         })
         .collect();
-    frame.render_widget(Paragraph::new(rows), body);
+    while lines.len() < height {
+        lines.push(Line::from(""));
+    }
     let position = if held.rows.len() > height {
         format!("{}/{} · ", held.scroll + 1, held.rows.len())
     } else {
@@ -3583,13 +3561,28 @@ fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         ""
     };
-    frame.render_widget(
-        Paragraph::new(format!(
+    lines.push(Line::from(Span::styled(
+        format!(
             " {position}Enter keeps this buffer · {merge}t takes the file · d discards · Esc later "
-        ))
-        .style(Style::default().fg(app.theme.text_muted())),
-        footer,
-    );
+        ),
+        Style::default().fg(app.theme.text_muted()),
+    )));
+    Some(card(
+        rect,
+        format!(
+            " Held buffer · {} · - the file now, + this window's text ",
+            held.path
+        ),
+        app.theme.warning(),
+        lines,
+    ))
+}
+
+/// Draw the held-buffer card with the hand-drawn shell.
+fn draw_held(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_held(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The commit composer, over the pane it will commit from.
@@ -3702,25 +3695,17 @@ fn composer_lines(composer: &crate::app::CommitComposer, theme: &Theme) -> Vec<L
 /// a review nobody reads before pressing `y`. The hunks are scrolled by the cursor
 /// rather than by an offset — the hunk under the keyboard is the top of the box, so
 /// moving the cursor is the only scrolling there is.
-fn draw_review(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(review) = &app.review else {
-        return;
-    };
-    let card = middle(area, 96, 84);
-    if card.width < 34 || card.height < 8 || review.diff.hunks.is_empty() {
-        return;
+pub(crate) fn card_review(app: &App, area: Rect) -> Option<Card> {
+    let review = app.review.as_ref()?;
+    let rect = middle(area, 96, 84);
+    if rect.width < 34 || rect.height < 8 || review.diff.hunks.is_empty() {
+        return None;
     }
-    frame.render_widget(Clear, card);
+    let inner = Block::default().borders(Borders::ALL).inner(rect);
+    let [body, _keys_row] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     let total = review.diff.hunks.len();
     let accepted = review.accepted_hunks();
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Review · {} ", review.diff.path))
-        .border_style(Style::default().fg(app.theme.accent()));
-    let inner = block.inner(card);
-    frame.render_widget(block, card);
-    let [body, keys_row] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
 
     let height = usize::from(body.height);
     // The hunks are drawn from the top whenever the ones up to the cursor fit, so
@@ -3772,17 +3757,31 @@ fn draw_review(frame: &mut Frame, app: &App, area: Rect) {
             }
         }
     }
-    frame.render_widget(Paragraph::new(lines), body);
+    while lines.len() < height {
+        lines.push(Line::from(""));
+    }
 
     let next = if review.split { "inline" } else { "split" };
-    let footer = Line::from(Span::styled(
+    lines.push(Line::from(Span::styled(
         format!(
             " hunk {}/{total} · {accepted} accepted · a accept · x reject · A all · X none · s {next} · y answer · n decline · esc close ",
             review.cursor + 1
         ),
         Style::default().fg(app.theme.warning()),
-    ));
-    frame.render_widget(Paragraph::new(footer), keys_row);
+    )));
+    Some(card(
+        rect,
+        format!(" Review · {} ", review.diff.path),
+        app.theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the diff review with the hand-drawn shell.
+fn draw_review(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_review(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// One line of a unified diff: the sigil is the diff's, the colour is the kind's.
@@ -3854,9 +3853,11 @@ fn cell(text: Option<&str>, width: usize) -> String {
 /// The command is the label and the id is the subtitle, in that order: two shells
 /// running `make` are told apart by which one a person meant, and two ids are told
 /// apart by nothing.
-fn draw_terminal_picker(frame: &mut Frame, app: &App, area: Rect) {
-    let card = centred(area);
-    frame.render_widget(Clear, card);
+pub(crate) fn card_terminal_picker(app: &App, area: Rect) -> Option<Card> {
+    if !app.terminal_picker {
+        return None;
+    }
+    let rect = centred(area);
     let mut lines: Vec<Line> = app
         .terminals
         .iter()
@@ -3897,11 +3898,19 @@ fn draw_terminal_picker(frame: &mut Frame, app: &App, area: Rect) {
         "Enter opens · j/k choose · n starts a shell · Esc closes",
         Style::default().fg(app.theme.accent()),
     )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Terminals · {} ", app.terminals.len()))
-        .border_style(Style::default().fg(app.theme.accent()));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        format!(" Terminals · {} ", app.terminals.len()),
+        app.theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the terminal picker with the hand-drawn shell.
+fn draw_terminal_picker(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_terminal_picker(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The list of declared agents, when the menu asks which one to run.
@@ -3909,9 +3918,11 @@ fn draw_terminal_picker(frame: &mut Frame, app: &App, area: Rect) {
 /// A profile with no roster never reaches this card: `Select Agent` answers with
 /// the model lab instead, because a picker with no rows is a question with no
 /// answers.
-fn draw_agent_picker(frame: &mut Frame, app: &App, area: Rect) {
-    let card = centred(area);
-    frame.render_widget(Clear, card);
+pub(crate) fn card_agent_picker(app: &App, area: Rect) -> Option<Card> {
+    if app.agent_pin.is_some() || !app.agent_picker {
+        return None;
+    }
+    let rect = centred(area);
     let mut lines: Vec<Line> = app
         .agents
         .iter()
@@ -3959,11 +3970,19 @@ fn draw_agent_picker(frame: &mut Frame, app: &App, area: Rect) {
         "Enter chooses · j/k choose · Esc closes",
         Style::default().fg(app.theme.accent()),
     )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Agents · {} ", app.agents.len()))
-        .border_style(Style::default().fg(app.theme.accent()));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        format!(" Agents · {} ", app.agents.len()),
+        app.theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the agent picker with the hand-drawn shell.
+fn draw_agent_picker(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_agent_picker(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The skills a new external-agent session will receive.
@@ -3971,16 +3990,13 @@ fn draw_agent_picker(frame: &mut Frame, app: &App, area: Rect) {
 /// A checkbox list rather than a sentence, because a skill is a set: the same
 /// agent may review one conversation and release another. All rows start ticked,
 /// so a person who wants the old behaviour presses `Enter` and is done.
-fn draw_skill_picker(frame: &mut Frame, app: &App, area: Rect) {
-    let Some(picker) = &app.skill_picker else {
-        return;
-    };
-    let card = centred(area);
-    frame.render_widget(Clear, card);
+pub(crate) fn card_skill_picker(app: &App, area: Rect) -> Option<Card> {
+    let picker = app.skill_picker.as_ref()?;
+    let rect = centred(area);
     // The card has room for the skill rows, a blank line, the selected skill's
     // description and the hint. A row the keys can reach has to be a row a person
     // can see, so the rows are a window that follows the cursor.
-    let inner = usize::from(card.height.saturating_sub(2));
+    let inner = usize::from(rect.height.saturating_sub(2));
     let visible = inner.saturating_sub(3).max(1);
     let first = first_visible(picker.selected, app.skills.len(), visible);
     let mut lines: Vec<Line> = app
@@ -4029,28 +4045,33 @@ fn draw_skill_picker(frame: &mut Frame, app: &App, area: Rect) {
         "Space toggles · Enter starts · Esc closes",
         Style::default().fg(app.theme.accent()),
     )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(
+    Some(card(
+        rect,
+        format!(
             " Skills for {} · {}/{} selected ",
             picker.agent,
             picker.chosen.len(),
             app.skills.len()
-        ))
-        .border_style(Style::default().fg(app.theme.accent()));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+        ),
+        app.theme.accent(),
+        lines,
+    ))
+}
+
+/// Draw the skill picker with the hand-drawn shell.
+fn draw_skill_picker(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_skill_picker(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// The pin question: a command whose bytes changed since somebody approved it.
 ///
 /// A card rather than a status line, because the answer decides which program
 /// runs: a decision taken from a sentence is one nobody read.
-fn draw_agent_pin(frame: &mut Frame, app: &App, area: Rect) {
-    let card = centred(area);
-    frame.render_widget(Clear, card);
-    let Some(id) = app.agent_pin.as_deref() else {
-        return;
-    };
+pub(crate) fn card_agent_pin(app: &App, area: Rect) -> Option<Card> {
+    let id = app.agent_pin.as_deref()?;
+    let rect = centred(area);
     let mut lines: Vec<Line> = Vec::new();
     match app.agents.iter().find(|agent| agent.id == id) {
         Some(agent) => {
@@ -4088,11 +4109,19 @@ fn draw_agent_pin(frame: &mut Frame, app: &App, area: Rect) {
         "y approves · n leaves it unapproved",
         Style::default().fg(app.theme.accent()),
     )));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" Approve a command ")
-        .border_style(Style::default().fg(app.theme.warning()));
-    frame.render_widget(Paragraph::new(lines).block(block), card);
+    Some(card(
+        rect,
+        " Approve a command ",
+        app.theme.warning(),
+        lines,
+    ))
+}
+
+/// Draw the agent pin with the hand-drawn shell.
+fn draw_agent_pin(frame: &mut Frame, app: &App, area: Rect) {
+    if let Some(card) = card_agent_pin(app, area) {
+        draw_card(frame, &card);
+    }
 }
 
 /// One row of an overlay card: text, colour, and weight.
@@ -4307,6 +4336,69 @@ fn draw_lsp_picker(frame: &mut Frame, app: &App, area: Rect) {
     if let Some((card, overlay)) = lsp_picker_card(app, area) {
         draw_overlay_card(frame, card, &overlay);
     }
+}
+
+/// One styled card the TUI draws, shared by the hand-drawn shell and the Forge
+/// document.
+///
+/// The hand-drawn path paints the card with ratatui widgets. The Forge path
+/// paints the same rect, title, border and lines with native `Clear`, `Block`
+/// and `Text` elements. Both paths therefore read one answer.
+pub(crate) struct Card {
+    /// The card's cells, border included.
+    pub rect: Rect,
+    /// The title inside the top border, with its surrounding spaces.
+    pub title: String,
+    /// The border colour.
+    pub border: Color,
+    /// The lines inside the border.
+    pub lines: Vec<Line<'static>>,
+    /// Whether long lines wrap instead of clipping.
+    pub wrap: bool,
+    /// Whether wrapped lines trim leading whitespace.
+    pub trim: bool,
+    /// Where the terminal caret sits, when the card owns a query line.
+    pub cursor: Option<(u16, u16)>,
+}
+
+/// Build a clipping card.
+fn card(rect: Rect, title: impl Into<String>, border: Color, lines: Vec<Line<'static>>) -> Card {
+    Card {
+        rect,
+        title: title.into(),
+        border,
+        lines,
+        wrap: false,
+        trim: true,
+        cursor: None,
+    }
+}
+
+/// Draw a card with the hand-drawn ratatui widgets.
+fn draw_card(frame: &mut Frame, card: &Card) {
+    frame.render_widget(Clear, card.rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(card.title.clone())
+        .border_style(Style::default().fg(card.border));
+    let mut paragraph = Paragraph::new(card.lines.clone()).block(block);
+    if card.wrap {
+        paragraph = paragraph.wrap(Wrap { trim: card.trim });
+    }
+    frame.render_widget(paragraph, card.rect);
+    if let Some((x, y)) = card.cursor {
+        frame.set_cursor_position((x, y));
+    }
+}
+
+/// Where a query card puts the terminal caret, when one is open.
+#[cfg(feature = "forge")]
+pub(crate) fn card_cursor(app: &App, area: Rect) -> Option<(u16, u16)> {
+    let body = body_area(area);
+    card_palette(app, body)
+        .or_else(|| card_snippets(app, body))
+        .or_else(|| card_grep(app, body))
+        .and_then(|card| card.cursor)
 }
 
 /// The middle of the screen, two thirds across and half as tall.

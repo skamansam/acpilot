@@ -14,7 +14,7 @@
 # menu card is the next two layers, and the remaining overlays follow in draw
 # order. The order below is the order a person sees when several are open.
 #
-# Pane widths are Forge style bindings from state. The pinned runtime (1.8.0)
+# Pane widths are Forge style bindings from state. The pinned runtime (1.10.0)
 # resolves a binding in a style number, so the document keeps the dynamic
 # column widths that the body plan computes. The centre shows the open buffer
 # through `acpilot.Editor`, or the active changed-file diff through the native
@@ -259,16 +259,253 @@ root:
                                 width: $row.keys_width
                                 color: $menu.muted
 
-    - acpilot.About:
-      if: $overlay.about
-    - acpilot.TransportLog:
-      if: $overlay.transport_log
-    - acpilot.AgentPin:
-      if: $overlay.agent_pin
-    - acpilot.AgentPicker:
-      if: $overlay.agent_picker
-    - acpilot.SkillPicker:
-      if: $overlay.skill_picker
+    # Native overlay cards. Each card has a Clear layer and a Block layer, both
+    # placed and sized from the card's state.
+    - HStack:
+      if: $about.open
+      children:
+        - VStack:
+          style:
+            width: $about.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $about.y
+            - HStack:
+              style:
+                height: $about.height
+              children:
+                - VStack:
+                  style:
+                    width: $about.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $about.open
+      children:
+        - VStack:
+          style:
+            width: $about.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $about.y
+            - HStack:
+              style:
+                height: $about.height
+              children:
+                - VStack:
+                  style:
+                    width: $about.width
+                  children:
+                    - Block:
+                      title: $about.title
+                      border-type: plain
+                      style:
+                        border-color: $about.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $about.spans
+                          wrap: false
+    - HStack:
+      if: $transport_log.open
+      children:
+        - VStack:
+          style:
+            width: $transport_log.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $transport_log.y
+            - HStack:
+              style:
+                height: $transport_log.height
+              children:
+                - VStack:
+                  style:
+                    width: $transport_log.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $transport_log.open
+      children:
+        - VStack:
+          style:
+            width: $transport_log.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $transport_log.y
+            - HStack:
+              style:
+                height: $transport_log.height
+              children:
+                - VStack:
+                  style:
+                    width: $transport_log.width
+                  children:
+                    - Block:
+                      title: $transport_log.title
+                      border-type: plain
+                      style:
+                        border-color: $transport_log.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $transport_log.spans
+                          wrap: false
+    - HStack:
+      if: $agent_pin.open
+      children:
+        - VStack:
+          style:
+            width: $agent_pin.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $agent_pin.y
+            - HStack:
+              style:
+                height: $agent_pin.height
+              children:
+                - VStack:
+                  style:
+                    width: $agent_pin.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $agent_pin.open
+      children:
+        - VStack:
+          style:
+            width: $agent_pin.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $agent_pin.y
+            - HStack:
+              style:
+                height: $agent_pin.height
+              children:
+                - VStack:
+                  style:
+                    width: $agent_pin.width
+                  children:
+                    - Block:
+                      title: $agent_pin.title
+                      border-type: plain
+                      style:
+                        border-color: $agent_pin.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $agent_pin.spans
+                          wrap: false
+    - HStack:
+      if: $agent_picker.open
+      children:
+        - VStack:
+          style:
+            width: $agent_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $agent_picker.y
+            - HStack:
+              style:
+                height: $agent_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $agent_picker.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $agent_picker.open
+      children:
+        - VStack:
+          style:
+            width: $agent_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $agent_picker.y
+            - HStack:
+              style:
+                height: $agent_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $agent_picker.width
+                  children:
+                    - Block:
+                      title: $agent_picker.title
+                      border-type: plain
+                      style:
+                        border-color: $agent_picker.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $agent_picker.spans
+                          wrap: false
+    - HStack:
+      if: $skill_picker.open
+      children:
+        - VStack:
+          style:
+            width: $skill_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $skill_picker.y
+            - HStack:
+              style:
+                height: $skill_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $skill_picker.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $skill_picker.open
+      children:
+        - VStack:
+          style:
+            width: $skill_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $skill_picker.y
+            - HStack:
+              style:
+                height: $skill_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $skill_picker.width
+                  children:
+                    - Block:
+                      title: $skill_picker.title
+                      border-type: plain
+                      style:
+                        border-color: $skill_picker.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $skill_picker.spans
+                          wrap: false
     # Language-server cards: pin then picker, each a clear layer and a card layer.
     - HStack:
       if: $overlay.lsp_pin
@@ -382,27 +619,498 @@ root:
                               style:
                                 color: $row.fg
                                 weight: $row.weight
-    - acpilot.TerminalPicker:
-      if: $overlay.terminal_picker
-    - acpilot.KeyHints:
-      if: $overlay.key_hints
-    - acpilot.Palette:
-      if: $overlay.palette
-    - acpilot.Snippets:
-      if: $overlay.snippets
-    - acpilot.Grep:
-      if: $overlay.grep
-    - acpilot.Held:
-      if: $overlay.held
-    - acpilot.Permission:
-      if: $overlay.permission
-    - acpilot.Review:
-      if: $overlay.review
+    - HStack:
+      if: $terminal_picker.open
+      children:
+        - VStack:
+          style:
+            width: $terminal_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $terminal_picker.y
+            - HStack:
+              style:
+                height: $terminal_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $terminal_picker.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $terminal_picker.open
+      children:
+        - VStack:
+          style:
+            width: $terminal_picker.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $terminal_picker.y
+            - HStack:
+              style:
+                height: $terminal_picker.height
+              children:
+                - VStack:
+                  style:
+                    width: $terminal_picker.width
+                  children:
+                    - Block:
+                      title: $terminal_picker.title
+                      border-type: plain
+                      style:
+                        border-color: $terminal_picker.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $terminal_picker.spans
+                          wrap: false
+    - HStack:
+      if: $key_hints.open
+      children:
+        - VStack:
+          style:
+            width: $key_hints.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $key_hints.y
+            - HStack:
+              style:
+                height: $key_hints.height
+              children:
+                - VStack:
+                  style:
+                    width: $key_hints.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $key_hints.open
+      children:
+        - VStack:
+          style:
+            width: $key_hints.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $key_hints.y
+            - HStack:
+              style:
+                height: $key_hints.height
+              children:
+                - VStack:
+                  style:
+                    width: $key_hints.width
+                  children:
+                    - Block:
+                      title: $key_hints.title
+                      border-type: plain
+                      style:
+                        border-color: $key_hints.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $key_hints.spans
+                          wrap: false
+    - HStack:
+      if: $palette.open
+      children:
+        - VStack:
+          style:
+            width: $palette.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $palette.y
+            - HStack:
+              style:
+                height: $palette.height
+              children:
+                - VStack:
+                  style:
+                    width: $palette.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $palette.open
+      children:
+        - VStack:
+          style:
+            width: $palette.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $palette.y
+            - HStack:
+              style:
+                height: $palette.height
+              children:
+                - VStack:
+                  style:
+                    width: $palette.width
+                  children:
+                    - Block:
+                      title: $palette.title
+                      border-type: plain
+                      style:
+                        border-color: $palette.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $palette.spans
+                          wrap: false
+    - HStack:
+      if: $snippets.open
+      children:
+        - VStack:
+          style:
+            width: $snippets.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $snippets.y
+            - HStack:
+              style:
+                height: $snippets.height
+              children:
+                - VStack:
+                  style:
+                    width: $snippets.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $snippets.open
+      children:
+        - VStack:
+          style:
+            width: $snippets.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $snippets.y
+            - HStack:
+              style:
+                height: $snippets.height
+              children:
+                - VStack:
+                  style:
+                    width: $snippets.width
+                  children:
+                    - Block:
+                      title: $snippets.title
+                      border-type: plain
+                      style:
+                        border-color: $snippets.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $snippets.spans
+                          wrap: false
+    - HStack:
+      if: $grep.open
+      children:
+        - VStack:
+          style:
+            width: $grep.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $grep.y
+            - HStack:
+              style:
+                height: $grep.height
+              children:
+                - VStack:
+                  style:
+                    width: $grep.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $grep.open
+      children:
+        - VStack:
+          style:
+            width: $grep.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $grep.y
+            - HStack:
+              style:
+                height: $grep.height
+              children:
+                - VStack:
+                  style:
+                    width: $grep.width
+                  children:
+                    - Block:
+                      title: $grep.title
+                      border-type: plain
+                      style:
+                        border-color: $grep.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $grep.spans
+                          wrap: false
+    - HStack:
+      if: $held.open
+      children:
+        - VStack:
+          style:
+            width: $held.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $held.y
+            - HStack:
+              style:
+                height: $held.height
+              children:
+                - VStack:
+                  style:
+                    width: $held.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $held.open
+      children:
+        - VStack:
+          style:
+            width: $held.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $held.y
+            - HStack:
+              style:
+                height: $held.height
+              children:
+                - VStack:
+                  style:
+                    width: $held.width
+                  children:
+                    - Block:
+                      title: $held.title
+                      border-type: plain
+                      style:
+                        border-color: $held.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $held.spans
+                          wrap: false
+    - HStack:
+      if: $permission.open
+      children:
+        - VStack:
+          style:
+            width: $permission.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $permission.y
+            - HStack:
+              style:
+                height: $permission.height
+              children:
+                - VStack:
+                  style:
+                    width: $permission.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $permission.open
+      children:
+        - VStack:
+          style:
+            width: $permission.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $permission.y
+            - HStack:
+              style:
+                height: $permission.height
+              children:
+                - VStack:
+                  style:
+                    width: $permission.width
+                  children:
+                    - Block:
+                      title: $permission.title
+                      border-type: plain
+                      style:
+                        border-color: $permission.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $permission.spans
+                          wrap: true
+                          trim: false
+    - HStack:
+      if: $review.open
+      children:
+        - VStack:
+          style:
+            width: $review.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $review.y
+            - HStack:
+              style:
+                height: $review.height
+              children:
+                - VStack:
+                  style:
+                    width: $review.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $review.open
+      children:
+        - VStack:
+          style:
+            width: $review.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $review.y
+            - HStack:
+              style:
+                height: $review.height
+              children:
+                - VStack:
+                  style:
+                    width: $review.width
+                  children:
+                    - Block:
+                      title: $review.title
+                      border-type: plain
+                      style:
+                        border-color: $review.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $review.spans
+                          wrap: false
     - acpilot.CommitComposer:
       if: $overlay.commit_composer
     - acpilot.Lab:
       if: $overlay.lab
-    - acpilot.FirstRun:
-      if: $overlay.first_run
-    - acpilot.Toast:
-      if: $overlay.toast
+    - HStack:
+      if: $first_run.open
+      children:
+        - VStack:
+          style:
+            width: $first_run.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $first_run.y
+            - HStack:
+              style:
+                height: $first_run.height
+              children:
+                - VStack:
+                  style:
+                    width: $first_run.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $first_run.open
+      children:
+        - VStack:
+          style:
+            width: $first_run.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $first_run.y
+            - HStack:
+              style:
+                height: $first_run.height
+              children:
+                - VStack:
+                  style:
+                    width: $first_run.width
+                  children:
+                    - Block:
+                      title: $first_run.title
+                      border-type: plain
+                      style:
+                        border-color: $first_run.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $first_run.spans
+                          wrap: false
+    - HStack:
+      if: $toast.open
+      children:
+        - VStack:
+          style:
+            width: $toast.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $toast.y
+            - HStack:
+              style:
+                height: $toast.height
+              children:
+                - VStack:
+                  style:
+                    width: $toast.width
+                  children:
+                    - Clear:
+    - HStack:
+      if: $toast.open
+      children:
+        - VStack:
+          style:
+            width: $toast.x
+        - VStack:
+          children:
+            - VStack:
+              style:
+                height: $toast.y
+            - HStack:
+              style:
+                height: $toast.height
+              children:
+                - VStack:
+                  style:
+                    width: $toast.width
+                  children:
+                    - Block:
+                      title: $toast.title
+                      border-type: plain
+                      style:
+                        border-color: $toast.border
+                      children:
+                        - Text:
+                          text: ""
+                          spans: $toast.spans
+                          wrap: false

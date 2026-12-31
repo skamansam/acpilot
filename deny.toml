@@ -21,6 +21,11 @@ ignore = [
   # through the Secret Service keyring client. Revisit when `keyring` moves to
   # zbus 6.
   { id = "RUSTSEC-2026-0724", reason = "keyring 4.2 pins zbus 5; no upgrade exists until keyring moves to zbus 6" },
+  # RUSTSEC-2026-0733 (2026-01-25) says eventsource-stream 0.2.3 panics on a
+  # stream that starts with a UTF-8 byte order mark. No release fixes it.
+  # `acpilot-client` removes the mark in `strip_bom` before the parser reads the
+  # stream. Revisit when eventsource-stream publishes the upstream fix.
+  { id = "RUSTSEC-2026-0733", reason = "acpilot-client strips the mark before parsing; no fixed release exists" },
   # RUSTSEC-2026-0543 (2026-11-17) says every chrono version is unmaintained. It
   # arrives through `trash`, which formats the deletion timestamp it hands the OS
   # trash and offers no alternative. The code path here is a timestamp, not a parser

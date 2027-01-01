@@ -15,12 +15,6 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant 5 is maintained inside zbus 6; secret-service still pins zbus 5" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 is maintained inside zbus 6; secret-service still pins zbus 5" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 is maintained inside zbus 6; secret-service still pins zbus 5" },
-  # RUSTSEC-2026-0724 (2026-12-27) says zbus 5 stops reading when a message has
-  # an unknown header field. The fix is zbus 6.9.0. `keyring` 4.2.0 pins the zbus 5
-  # store, and no newer keyring release exists. The crate is reachable only
-  # through the Secret Service keyring client. Revisit when `keyring` moves to
-  # zbus 6.
-  { id = "RUSTSEC-2026-0724", reason = "keyring 4.2 pins zbus 5; no upgrade exists until keyring moves to zbus 6" },
   # RUSTSEC-2026-0733 (2026-01-25) says eventsource-stream 0.2.3 panics on a
   # stream that starts with a UTF-8 byte order mark. No release fixes it.
   # `acpilot-client` removes the mark in `strip_bom` before the parser reads the
@@ -82,13 +76,14 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-required-git-spec = "rev" # a branch-tracking dependency is not a pinned dependency
+# A tag names a release, not a moving branch. The Zed fork still uses a rev.
+required-git-spec = "tag"
 
 # gpui pulls font-kit from a rev-pinned Zed fork (README §5.4). Allowing the org
 # rather than one URL is what cargo-deny supports here. Combined with
-# required-git-spec = "rev" it still cannot mean "track main".
+# required-git-spec = "tag" it still cannot mean "track main".
 #
 # `skamansam` is gpui-forge, which supplies the document schema (ADR 0017). It is
-# pinned by `rev`, because Forge is not published to a registry.
+# pinned by a release tag, because Forge is not published to a registry.
 [sources.allow-org]
 github = ["zed-industries", "skamansam"]

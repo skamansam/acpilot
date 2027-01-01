@@ -87,22 +87,22 @@ acpilot-widgets = { version = "0.1.0", path = "crates/acpilot-widgets" }
 # still apply to `cargo test -p acpilot-host`.
 acpilot-host = { version = "0.1.0", path = "crates/acpilot-host", default-features = false }
 # The Forge schema: the document model, the Forge YAML parser and the catalog
-# parser, with no graphics stack. Pinned by `rev` because `deny.toml` requires one,
-# at the release that carries Apache-2.0 on every crate (1.1.9). Forge follows
-# semver from 1.0, so a bump is one line and a note (ADR 0017).
+# parser, with no graphics stack. Pinned by the release tag `v1.10.0`, because
+# `deny.toml` requires a pinned git spec. Forge follows semver from 1.0, so a
+# bump is one line and a note (ADR 0017).
 # The version is here because `deny.toml` refuses a dependency without one, even a
-# git dependency that a `rev` pins.
-forge-spec = { version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9" }
+# git dependency that a tag pins.
+forge-spec = { version = "1.10.0", git = "https://github.com/skamansam/gpui-forge", tag = "v1.10.0" }
 # The renderer a document is drawn with, and the `ForgeLibrary` seam a host
 # registers an element through. It brings `gpui-kit` and `gpui-pre`, so only the
 # `forge` feature of `acpilot-widgets` asks for it (ADR 0017).
-gpui-forge-runtime = { version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9" }
+gpui-forge-runtime = { version = "1.10.0", git = "https://github.com/skamansam/gpui-forge", tag = "v1.10.0" }
 # The ratatui base of Forge for the TUI host (P17-5, ADR 0018). It is a separate
 # dependency key because `base-ratatui` and `base-gpui-kit` are mutually exclusive
-# in one build. It adds ratatui 0.30 and no GPUI stack. Version 1.8.0 splits the
+# in one build. It adds ratatui 0.30 and no GPUI stack. Version 1.8.0 split the
 # widget set into per-crate features, so this build takes only the base and the
 # diff viewer. That keeps AGPL and source-available widgets out of the graph.
-gpui-forge-runtime-ratatui = { package = "gpui-forge-runtime", version = "1.8.0", git = "https://github.com/skamansam/gpui-forge", rev = "1bd45593901291551c7313f5b3b3d01895ffc7e9", default-features = false, features = ["base-ratatui", "ratatui-diff"] }
+gpui-forge-runtime-ratatui = { package = "gpui-forge-runtime", version = "1.10.0", git = "https://github.com/skamansam/gpui-forge", tag = "v1.10.0", default-features = false, features = ["base-ratatui", "ratatui-diff"] }
 
 # protocol
 agent-client-protocol = { version = "5.3", features = ["process", "stdio"] }
@@ -174,7 +174,7 @@ unicode-width = "0.2"
 # 0.26, not 0.27: the workspace moved from 0.27 when Forge's ratatui base
 # carried `ratatui-code-editor`, which requires tree-sitter ~0.26. Both crates
 # link the native `tree-sitter` library, so one build cannot hold two versions.
-# 0.26 carries the API the editor uses. Forge 1.8.0's per-crate `base-ratatui`
+# 0.26 carries the API the editor uses. Forge's per-crate `base-ratatui`
 # no longer compiles `ratatui-code-editor`, and the pin stays at 0.26.
 tree-sitter = "0.26"
 tree-sitter-highlight = "0.26"

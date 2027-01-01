@@ -37,7 +37,7 @@ sources:
     title: "measurements/tui-shell.md: the TUI shell and its frame budget"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-23T00:00:00Z"
+  at: "2026-12-31T00:00:00Z"
 ---
 
 ADR 0018 puts the TUI shell on Forge's ratatui base.[^adr0018] The host is
@@ -59,7 +59,7 @@ and right columns name `acpilot.Files`, `acpilot.SourceControl`,
 `acpilot.Agents`. The centre names the native tab strip,
 then `acpilot.Editor` or the active diff (`acpilot.DiffToolbar` with the native
 `Diff`), and `acpilot.Terminal`. The document reads the column widths
-from the `$layout` state bindings. gpui-forge 1.8.0 resolves a binding in a
+from the `$layout` state bindings. gpui-forge 1.10.0 resolves a binding in a
 style number, so the widths stay in the document.
 
 The status line, the stats bar and the tab strip are native `HStack` rows of
@@ -114,7 +114,9 @@ can share it without borrowing the app across a draw.
 
 The document first ran on gpui-forge 1.1.9. That release had no rich paragraph,
 no square border, no styled list row, no diff view and no cursor binding. The
-pin is now gpui-forge 1.8.0 at `1bd4559`. That release adds:
+pin is now gpui-forge 1.10.0 at the release tag `v1.10.0`. Cargo pins it by tag,
+not by commit hash, and `deny.toml` requires a tag spec for a git dependency.
+The release adds:
 
 - `Text` and `Title` `spans`, `trim` and `offset`
 - `Block`, `Paper` and `Card` `border-type`, `title-style` and `title-spans`
@@ -137,18 +139,27 @@ active patch, mode and scroll offset. A preview tab draws its name in italic.
 Every tab ends with a close button.
 
 The remaining custom panes are the terminal grid and the editor buffer. Their
-native replacements (`TermGrid` and `Buffer`) exist in Forge 1.8.0, but the
-document has not moved to them yet.
+native replacements (`TermGrid` and `Buffer`) exist in Forge, but the document
+has not moved to them yet.
+
+Most overlay cards are native Forge layers now. `ui::Card` holds a card's rect,
+title, border, styled lines, wrap rule and caret. Its card functions build one
+`Card` for each overlay. The hand-drawn path calls `ui::draw_card`, which paints
+it with ratatui widgets. `forge.rs` sends the same lines to native `Clear`,
+`Block` and `Text` elements as Forge span maps. `card_spans` ends each line's
+last run with a newline, so the runtime splits the flat runs back into lines
+with their exact styles. A card that clips its lines sets `wrap: false`. The
+permission card keeps `wrap: true` and `trim: false`.
+
+The native overlay cards are About, TransportLog, AgentPin, AgentPicker,
+SkillPicker, LspPin, LspPicker, TerminalPicker, KeyHints, Palette, Snippets,
+Grep, Held, Permission, Review, FirstRun and Toast. `acpilot.CommitComposer`
+and `acpilot.Lab` stay custom.
 
 `acpilot.Files`, `acpilot.Outline`, `acpilot.References`, `acpilot.ProjectMap`,
-`acpilot.Agents`, `acpilot.Editor`, `acpilot.Terminal`, `acpilot.About`,
-`acpilot.AgentPin`, `acpilot.AgentPicker`, `acpilot.SkillPicker`,
-`acpilot.TerminalPicker`, `acpilot.KeyHints`, `acpilot.Palette`,
-`acpilot.Snippets`, `acpilot.Grep`, `acpilot.SourceControl`, `acpilot.Held`,
-`acpilot.Permission`, `acpilot.Review`, `acpilot.CommitComposer`, `acpilot.Lab`,
-`acpilot.FirstRun` and `acpilot.Toast` remain in the `acpilot-tui` catalog until
-they move to these elements. The language-server trust card and picker are
-native Forge layers now, so `LspPin` and `LspPicker` are not catalog elements.
+`acpilot.Agents`, `acpilot.Editor`, `acpilot.Terminal`, `acpilot.SourceControl`,
+`acpilot.DiffToolbar`, `acpilot.CommitComposer` and `acpilot.Lab` remain in the
+`acpilot-tui` catalog until they move to native elements.
 
 ## Overlays in the pinned runtime
 
@@ -157,8 +168,8 @@ splits its area into non-overlapping chunks. The root control block works
 around that: each child becomes a root, and each root gets the full frame
 area. Document order therefore fixes z-order. The shell is the first
 root, the menu card's `Clear` and `Block` are the next roots, and the other
-overlays follow. The language-server trust card and picker each add a `Clear`
-root and a `Block` root in their draw order.
+overlays follow. Each native overlay card adds a `Clear` root and a `Block`
+root in its draw order.
 
 ## The tree-sitter alignment
 
@@ -167,7 +178,7 @@ Forge 1.4.0's ratatui base pulled `ratatui-code-editor`, which required
 the native `tree-sitter` library, so one build could not hold both versions.
 The workspace pins `tree-sitter` and `tree-sitter-highlight` at 0.26. The only
 source change is the `QueryMatch` capture access in `acpilot-text`, from the
-0.27 method to the 0.26 field. Forge 1.8.0's `base-ratatui` feature no longer
+0.27 method to the 0.26 field. Forge's `base-ratatui` feature no longer
 compiles `ratatui-code-editor`. The pin stays at 0.26.
 
 ## What the tests prove
@@ -178,9 +189,11 @@ menu, status, stats, tab strip and overlay elements. It renders the
 seeded world through `ForgeHost` and through `ui::draw` into `TestBackend`
 buffers. The test asserts the two buffers match cell for cell, styles included.
 It repeats the comparison with an open menu, with the command palette open and
-with the key-hints overlay open. It also compares several window sizes, moved
-panels, resized columns and an empty editor. One test opens a changed file
-through the native `Diff` and toggles split and unified view.
+with the key-hints overlay open. Another test opens each native overlay card in
+turn, including the wrapping permission card and the padded held and review
+cards. It also compares several window sizes, moved panels, resized columns and
+an empty editor. One test opens a changed file through the native `Diff` and
+toggles split and unified view.
 
 `cargo xtask forge-check` runs these tests and the TUI lint with the `forge`
 feature. The default TUI build now includes the ratatui base. That base adds no

@@ -1,0 +1,13 @@
+[package]
+name = "ACPilot"
+version = "0.1.0"
+id = "dev.forge.ACPilot"
+description = "A modern, collaborative-first rust IDE"
+title = "ACPilot"
+
+[forge]
+base = "gpui-kit"
+document = "crates/acpilot-gui/acpilot.forge.yaml"
+documents = ["crates/acpilot-gui/acpilot.forge.yaml", "crates/acpilot-tui/acpilot.tui.forge.yaml"]
+watch = false
+catalogs = ["crates/acpilot-widgets/catalogs/acpilot-widgets.catalog.yaml"]

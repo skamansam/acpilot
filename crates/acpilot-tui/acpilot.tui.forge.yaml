@@ -27,7 +27,28 @@ use:
 
 meta:
   title: Acpilot TUI shell
+  name: "ACPilot TUI"
 
+catalogs:
+ - catalogs/acpilot-tui.catalog.yaml
+# Design-time seed — the host's `App::projection` rewrites all of this
+# every frame, so it only ever shows in Forge Studio's Mold canvas. The
+# span rows are JSON strings. The pinned parser only accepts scalar state
+# values, and a newer spec parses the JSON into the list the `for:` needs.
+state:
+  shell.ready: true
+  layout.left: true
+  layout.left_width: 26
+  layout.left_files: true
+  layout.centre: true
+  layout.editor: true
+  layout.right: true
+  layout.right_width: 30
+  layout.right_assistant: true
+  menubar.spans: '[{"text": " File ", "width": 6}, {"text": " Edit ", "width": 6}, {"text": " View ", "width": 6}, {"text": " Agent ", "width": 7}, {"text": " Help ", "width": 6}]'
+  tab_strip.spans: '[{"text": " acpilot.tui.forge.yaml ", "width": 24}]'
+  status.spans: '[{"text": " NORMAL ", "width": 8}]'
+  stats.spans: '[{"text": " 80×24 ", "width": 7}]'
 root:
   if: $shell.ready
   children:

@@ -40,14 +40,14 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         include:
-          # macOS, on the Intel image. `macos-latest` is the arm64 runner.
-          # GitHub's own annotation on a queued job says arm64 capacity is the
-          # constraint. On 2026-12-01 this job was cancelled after fifteen
-          # minutes without ever being acquired, while every earlier run of the
-          # same job passed. The Intel image checks the same macOS calls with a
-          # runner that is available. The arm64 build is covered by the release
-          # matrix, which builds the artifacts people download.
-          - os: macos-26-intel
+          # macOS, pinned to `macos-15` (arm64) instead of `macos-latest`.
+          # Both labels resolve to arm64, but the `macos-latest` pool is small.
+          # On 2026-12-01 this job was cancelled after fifteen minutes without
+          # ever being acquired, while every earlier run of the same job passed.
+          # The `macos-15` arm64 pool is much larger, so the job is picked up.
+          # It also checks the same arm64 macOS calls the release matrix builds.
+          # `macos-15` is deprecated on 2027-08-02 and retired on 2027-11-29.
+          - os: macos-15
     steps:
       - uses: actions/checkout@v4
 

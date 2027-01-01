@@ -3122,10 +3122,12 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     the same commit found a runner and published `v0.2.11`, with `homebrew`, `tap` and
     `publish` green. This is a runner-acquisition fault, not a formula fault: `ci.yml`
     records the same fifteen-minute cut for `macos-latest` on 2026-12-01, and there it
-    moved the macOS check to `macos-26-intel`. The release job cannot move, because it
-    must run Homebrew on the architecture the arm64 formula names, so a rerun is its
-    remedy. The cancelled job lost no version: `publish` was skipped rather than
-    failed, and the tag was still absent when `version` ran again.
+    moved the macOS check to `macos-26-intel`. PR #456 pins the CI check and the
+    release jobs to `macos-15` (arm64), because its runner pool is much larger than
+    the `macos-latest` pool. The release jobs must stay arm64: they build the archive
+    and run Homebrew on the architecture the arm64 formula names. The cancelled job
+    lost no version: `publish` was skipped rather than failed, and the tag was still
+    absent when `version` ran again.
   - **Release 2026-12-04 (`v0.2.13`):** the run after #385 merged, `47223513567`, went
     green on all twelve jobs on its first attempt, with `ci.yml`'s run `47223513856`
     green beside it, and published at 00:02:30Z from merge `792bf6e`. It carried no

@@ -16,7 +16,12 @@ base: gpui-kit
 use:
   acpilot: acpilot-widgets
   forge: forge
-
+meta:
+  docs: "acpilot.md"
+  name: "ACPilot GUI"
+catalogs:
+ - ../acpilot-widgets/catalogs/acpilot-widgets.catalog.yaml
+ 
 root:
   VStack:
   style:

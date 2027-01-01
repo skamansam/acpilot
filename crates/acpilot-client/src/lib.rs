@@ -36,7 +36,7 @@ use acpilot_proto::terminal::TerminalSummary;
 use acpilot_proto::workspace::{WorkspaceOpenRequest, WorkspaceSummary};
 use eventsource_stream::Eventsource;
 use futures::stream::BoxStream;
-use futures::{StreamExt, stream};
+use futures::{Stream, StreamExt, stream};
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 
@@ -1082,12 +1082,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, &path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => model_run_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => model_run_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     pub async fn terminals(
@@ -1243,12 +1245,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, &path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => session_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => session_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     async fn open_profile_events(
@@ -1264,12 +1268,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => profile_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => profile_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ClientError> {
@@ -1499,6 +1505,39 @@ fn profile_frame(frame: &eventsource_stream::Event) -> Result<ProfileStream, Cli
     }
 }
 
+/// Remove a leading UTF-8 byte order mark from a byte stream before the SSE
+/// parser sees it.
+///
+/// `eventsource-stream` 0.2.3 slices a leading U+FEFF at byte index 1. The mark
+/// is three bytes, so the slice panics on any stream that starts with one
+/// (RUSTSEC-2026-0733). No release fixes the flaw. A chunk that ends partway
+/// through the mark waits for the next chunk.
+fn strip_bom<S, B, E>(stream: S) -> impl Stream<Item = Result<Vec<u8>, E>>
+where
+    S: Stream<Item = Result<B, E>>,
+    B: AsRef<[u8]>,
+{
+    const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+    let mut pending: Vec<u8> = Vec::new();
+    let mut decided = false;
+    stream.map(move |chunk| {
+        let bytes = chunk.map(|chunk| chunk.as_ref().to_vec())?;
+        if decided {
+            return Ok(bytes);
+        }
+        pending.extend_from_slice(&bytes);
+        if pending.starts_with(&BOM) {
+            decided = true;
+            return Ok(pending[BOM.len()..].to_vec());
+        }
+        if pending.is_empty() || (pending.len() < BOM.len() && BOM.starts_with(&pending)) {
+            return Ok(Vec::new());
+        }
+        decided = true;
+        Ok(std::mem::take(&mut pending))
+    })
+}
+
 /// The notice in a `diagnostics` frame's body.
 ///
 /// The body wraps it in an object rather than sending it bare, the same way a `prefs`
@@ -1644,5 +1683,23 @@ mod tests {
             SessionStream::Other { event, .. } => assert_eq!(event, "session.renamed"),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_reaches_the_parser_removed() {
+        let chunks: Vec<Result<Vec<u8>, std::convert::Infallible>> = vec![
+            Ok(vec![0xEF]),
+            Ok(vec![0xBB]),
+            Ok(vec![0xBF]),
+            Ok(b"event: hello\ndata: {}\n\n".to_vec()),
+        ];
+        let events: Vec<_> = futures::executor::block_on(
+            strip_bom(futures::stream::iter(chunks))
+                .eventsource()
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(events.len(), 1);
+        let event = events[0].as_ref().expect("the mark was removed");
+        assert_eq!(event.event, "hello");
     }
 }

@@ -39,6 +39,8 @@ const PROBLEMS_QUIET: std::time::Duration = std::time::Duration::from_millis(480
 pub enum Focus {
     /// The workspace tree.
     Files,
+    /// The changed-file panel.
+    SourceControl,
     /// The editor pane.
     Editor,
     /// The session list.
@@ -67,6 +69,7 @@ impl Focus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Files => "file manager",
+            Self::SourceControl => "source control",
             Self::Editor => "editor",
             Self::Sessions => "assistant",
             Self::Transcript => "transcript",
@@ -89,6 +92,8 @@ impl Focus {
 pub enum Panel {
     /// The workspace tree, which is also the file finder.
     FileManager,
+    /// The changed files of the repository, opened with `F6`.
+    SourceControl,
     /// The open buffer's definitions, in the order they appear in the file.
     Outline,
     /// Where the name under the caret is used, across the workspace.
@@ -105,6 +110,7 @@ impl Panel {
     pub fn label(self) -> &'static str {
         match self {
             Self::FileManager => "File manager",
+            Self::SourceControl => "Source control",
             Self::Outline => "Outline",
             Self::References => "References",
             Self::ProjectMap => "Project map",
@@ -143,6 +149,8 @@ impl Side {
 pub struct Panels {
     /// Where the file manager is.
     pub files: Side,
+    /// Where the source-control panel is.
+    pub source: Side,
     /// Where the outline is, while it is shown.
     pub outline: Side,
     /// Where the references list is, while it is shown.
@@ -157,6 +165,7 @@ impl Default for Panels {
     fn default() -> Self {
         Self {
             files: Side::Left,
+            source: Side::Left,
             // Beside the tree it describes, and already closed on a first start:
             // `show_outline` is what puts it on screen.
             outline: Side::Left,
@@ -173,6 +182,7 @@ impl Panels {
     pub fn side(&self, panel: Panel) -> Side {
         match panel {
             Panel::FileManager => self.files,
+            Panel::SourceControl => self.source,
             Panel::Outline => self.outline,
             Panel::References => self.references,
             Panel::ProjectMap => self.map,
@@ -190,6 +200,7 @@ impl Panels {
     pub fn move_to(&mut self, panel: Panel, side: Side) {
         match panel {
             Panel::FileManager => self.files = side,
+            Panel::SourceControl => self.source = side,
             Panel::Outline => self.outline = side,
             Panel::References => self.references = side,
             Panel::ProjectMap => self.map = side,
@@ -203,6 +214,7 @@ impl Panels {
     pub fn stack(&self, side: Side) -> Vec<Panel> {
         [
             Panel::FileManager,
+            Panel::SourceControl,
             Panel::Outline,
             Panel::References,
             Panel::ProjectMap,
@@ -268,6 +280,12 @@ pub enum MenuAction {
     About,
     /// Open the command palette.
     Palette,
+    /// Ask the daemon to test the worst stalled host again.
+    RetryTransport,
+    /// Keep the workspace open for editing while a host is away.
+    KeepEditingOffline,
+    /// Show the daemon's newest log lines.
+    InspectLogs,
     /// List the focused pane's keys.
     Keys,
     /// Re-read the daemon's state.
@@ -423,6 +441,16 @@ pub const MENUS: &[MenuDef] = &[
                 action: MenuAction::MovePanel(Panel::FileManager, Side::Right),
             },
             MenuRow {
+                label: "Source control on the left",
+                keys: "",
+                action: MenuAction::MovePanel(Panel::SourceControl, Side::Left),
+            },
+            MenuRow {
+                label: "Source control on the right",
+                keys: "",
+                action: MenuAction::MovePanel(Panel::SourceControl, Side::Right),
+            },
+            MenuRow {
                 label: "Assistant on the left",
                 keys: "",
                 action: MenuAction::MovePanel(Panel::Assistant, Side::Left),
@@ -522,6 +550,29 @@ pub const MENUS: &[MenuDef] = &[
                 label: "Answer Permission…",
                 keys: "",
                 action: MenuAction::AnswerPermission,
+            },
+        ],
+    },
+    MenuDef {
+        title: "Transport",
+        mnemonic: 't',
+        items: &[
+            // The three choices the badge offers. A menu rather than a card, so a
+            // stalled host never takes the keyboard away from the buffer.
+            MenuRow {
+                label: "Retry Host",
+                keys: "",
+                action: MenuAction::RetryTransport,
+            },
+            MenuRow {
+                label: "Keep Editing Offline",
+                keys: "",
+                action: MenuAction::KeepEditingOffline,
+            },
+            MenuRow {
+                label: "Inspect Logs",
+                keys: "",
+                action: MenuAction::InspectLogs,
             },
         ],
     },
@@ -1871,6 +1922,36 @@ fn diff_rows(disk: &str, queued: &str) -> Vec<String> {
     rows
 }
 
+/// One language server the badge picker can choose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspChoice {
+    /// Catalog id, or the daemon row's id.
+    pub id: String,
+    /// The name the picker shows.
+    pub name: String,
+    /// LSP languages it answers.
+    pub languages: Vec<String>,
+    /// Version the catalog would install.
+    pub version: Option<String>,
+    /// Whether this host already has it.
+    pub installed: bool,
+}
+
+/// The language-server badge picker: one list for the open file's language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspPicker {
+    /// The LSP language the list is for.
+    pub language: String,
+    /// Whether the catalog read is still in flight.
+    pub loading: bool,
+    /// Why the catalog could not be read, when it failed.
+    pub error: Option<String>,
+    /// Rows to choose from.
+    pub rows: Vec<LspChoice>,
+    /// Which row `Enter` picks.
+    pub selected: usize,
+}
+
 /// Everything the terminal draws, plus the state the keys act on.
 #[derive(Debug)]
 pub struct App {
@@ -1889,6 +1970,17 @@ pub struct App {
     /// said `connected` beside a dot that already means it would spend its width on
     /// the ordinary case.
     pub transport: Option<acpilot_proto::host::TransportState>,
+    /// Every host row the daemon last listed. The badge keeps the worst state.
+    /// Retry needs the host whose state is worst, not just the word.
+    pub transport_hosts: Vec<acpilot_proto::host::HostSummary>,
+    /// A person chose Keep editing offline for this stall.
+    ///
+    /// The outbox already keeps saves while a host is away. This records that
+    /// the person picked that path, so the choice reads as taken rather than
+    /// waiting to be picked again.
+    pub transport_offline: bool,
+    /// The daemon's log tail, while Inspect logs shows it.
+    pub transport_log: Option<acpilot_proto::log::LogTail>,
     /// A held buffer the file no longer matches, with both texts.
     ///
     /// The flush refuses to write it, and a sentence naming the path asks the person
@@ -1947,6 +2039,10 @@ pub struct App {
     /// A language id rather than a row: the question has to survive the list being
     /// read again. An index would answer about whatever moved into that place.
     pub lsp_pin: Option<String>,
+    /// The language-server picker, when the badge opened it.
+    pub lsp_picker: Option<LspPicker>,
+    /// Where the language-server badge was drawn, for the mouse.
+    pub lsb_area: Option<PaneArea>,
     /// Whether the outline panel is on screen.
     ///
     /// Apart from the side it is on: a panel that is put away has not moved. The
@@ -2049,6 +2145,19 @@ pub struct App {
     /// caret set and the undo history the desktop app and the browser will edit
     /// through. The pane's own viewport arithmetic sits on top of it (P6-4).
     pub editor: Option<EditorPane>,
+    /// The open file tabs. The active tab's pane lives in [`App::editor`] and its
+    /// slot here holds `None`.
+    pub buffer_tabs: Vec<BufferTab>,
+    /// Which file tab is active, even while a diff tab is showing.
+    pub active_buffer: Option<usize>,
+    /// The changed-file diffs open as editor tabs.
+    pub diff_tabs: Vec<DiffTab>,
+    /// Which centre tab is showing.
+    pub active_tab: ActiveTab,
+    /// Whether the next file the daemon answers opens as a preview tab.
+    pending_open_preview: bool,
+    /// The last left press, for recognising a double click.
+    last_click: Option<(std::time::Instant, u16, u16)>,
     /// The grammars this session has compiled, one per language.
     ///
     /// Held by the app rather than by a pane: compiling a tree-sitter query is
@@ -2210,6 +2319,10 @@ pub struct App {
     pub clipboard: Option<String>,
     /// Where the editor's text was last drawn, for the mouse.
     pub editor_area: Option<EditorArea>,
+    /// Where the tab strip was last drawn, for the mouse.
+    pub tab_strip_area: Option<PaneArea>,
+    /// Where the diff mode button was last drawn, for the mouse.
+    pub diff_button_area: Option<PaneArea>,
     /// Where the files tree's rows were last drawn, for the mouse.
     pub files_area: Option<PaneArea>,
     /// Where the session list's rows were last drawn, for the mouse.
@@ -2302,14 +2415,44 @@ pub struct SourceLine {
     pub selected_hunk: bool,
 }
 
-/// The source-control pane: what changed, and the diff of the selected path.
+/// How the source-control panel draws its changed paths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SourceView {
+    /// One row per changed file, named by its file name only.
+    Flat,
+    /// Changed files nested under their directories.
+    #[default]
+    Tree,
+}
+
+/// One row of the changed-file panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceRow {
+    /// A directory that contains a changed file.
+    Dir {
+        /// How many levels deep the row is drawn.
+        depth: u16,
+        /// The directory's own name.
+        label: String,
+    },
+    /// A changed file.
+    File {
+        /// Index into [`SourceControl::status`]'s files.
+        index: usize,
+        /// How many levels deep the row is drawn.
+        depth: u16,
+        /// The file's own name, without its path.
+        label: String,
+    },
+}
+
+/// The source-control panel: what changed in the repository.
 ///
-/// Modal rather than a panel because it is about the repository rather than the
-/// open buffer, and the writes it can lead to are decisions. It reads status and
-/// both diff halves, and `s`/`u` move a path across the index while `h`/`l` choose
-/// an unstaged hunk and `S` stages it through the daemon. `loading` is what
-/// separates "the index is empty" from "the daemon has not answered yet". That
-/// is the difference between a clean tree and a pane that has not looked.
+/// A docked panel like the file manager. It reads status and both diff halves,
+/// and `s`/`u` move a path across the index while `h`/`l` choose an unstaged
+/// hunk and `S` stages it through the daemon. `loading` is what separates "the
+/// index is empty" from "the daemon has not answered yet". That is the
+/// difference between a clean tree and a pane that has not looked.
 #[derive(Debug)]
 pub struct SourceControl {
     /// Branch state and every changed path.
@@ -2324,12 +2467,20 @@ pub struct SourceControl {
     pub hunk: usize,
     /// The first diff line on screen.
     pub scroll: usize,
+    /// Which way the changed files are drawn.
+    pub view: SourceView,
     /// Whether the daemon's answer has arrived.
     pub loading: bool,
     /// Why there is no answer, when the request failed.
     pub error: Option<String>,
     /// A destructive restore waiting for `y`, with the path it was armed on.
     pub pending: Option<PendingRestore>,
+    /// Where the changed-file list was drawn, for the mouse.
+    pub files_area: Option<PaneArea>,
+    /// Where the view button was drawn, for the mouse.
+    pub toggle_area: Option<PaneArea>,
+    /// The first changed-file row on screen.
+    pub list_first: usize,
 }
 
 /// Which destructive reset is waiting for confirmation.
@@ -2385,9 +2536,13 @@ impl SourceControl {
             selected: 0,
             hunk: 0,
             scroll: 0,
+            view: SourceView::Tree,
             loading: true,
             error: None,
             pending: None,
+            files_area: None,
+            toggle_area: None,
+            list_first: 0,
         }
     }
 
@@ -2426,9 +2581,13 @@ impl SourceControl {
             selected: 0,
             hunk: 0,
             scroll: 0,
+            view: SourceView::Tree,
             loading: false,
             error: None,
             pending: None,
+            files_area: None,
+            toggle_area: None,
+            list_first: 0,
         }
     }
 
@@ -2539,6 +2698,46 @@ impl SourceControl {
             .map(|entry| entry.path.as_str())
     }
 
+    /// The rows the panel draws, in draw order.
+    #[must_use]
+    pub fn rows(&self) -> Vec<SourceRow> {
+        match self.view {
+            SourceView::Flat => self
+                .status
+                .files
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| SourceRow::File {
+                    index,
+                    depth: 0,
+                    label: file_name(&entry.path).to_owned(),
+                })
+                .collect(),
+            SourceView::Tree => tree_rows(&self.status.files),
+        }
+    }
+
+    /// The changed-file indices in the order the rows show them.
+    #[must_use]
+    pub fn file_order(&self) -> Vec<usize> {
+        self.rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                SourceRow::File { index, .. } => Some(index),
+                SourceRow::Dir { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The row position of the selected file.
+    #[must_use]
+    pub fn selected_row(&self) -> usize {
+        self.rows()
+            .iter()
+            .position(|row| matches!(row, SourceRow::File { index, .. } if *index == self.selected))
+            .unwrap_or(0)
+    }
+
     /// The selected file's unstaged section, header included.
     ///
     /// This is the half `git apply --cached` can apply. An untracked path has no
@@ -2558,6 +2757,23 @@ impl SourceControl {
             return Vec::new();
         };
         acpilot_git::patch_section(&self.staged_diff.patch, path)
+    }
+
+    /// Both halves of one path's change as one patch, for a diff tab.
+    #[must_use]
+    pub fn patch_for(&self, path: &str) -> String {
+        let mut patch = String::new();
+        for section in [
+            acpilot_git::patch_section(&self.unstaged_diff.patch, path),
+            acpilot_git::patch_section(&self.staged_diff.patch, path),
+        ] {
+            if section.is_empty() {
+                continue;
+            }
+            patch.push_str(&section.join("\n"));
+            patch.push('\n');
+        }
+        patch
     }
 
     /// How many unstaged hunks the selected file has.
@@ -2652,6 +2868,50 @@ impl SourceControl {
     }
 }
 
+/// The last component of a repository-relative path.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The nested tree of changed paths, directories included.
+///
+/// The tree walks the paths in sorted order. Each directory appears once. A
+/// directory row is not selectable: only changed files are targets.
+fn tree_rows(files: &[acpilot_proto::git::GitStatusEntry]) -> Vec<SourceRow> {
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by(|&a, &b| files[a].path.cmp(&files[b].path));
+    let mut rows = Vec::new();
+    let mut open: Vec<String> = Vec::new();
+    for index in order {
+        let path = &files[index].path;
+        let parts: Vec<&str> = path.split('/').collect();
+        let dir_count = parts.len().saturating_sub(1);
+        let mut common = 0;
+        while common < open.len() && common < dir_count {
+            let prefix = parts[..=common].join("/");
+            if open[common] != prefix {
+                break;
+            }
+            common += 1;
+        }
+        open.truncate(common);
+        for depth in common..dir_count {
+            let prefix = parts[..=depth].join("/");
+            rows.push(SourceRow::Dir {
+                depth: u16::try_from(depth).unwrap_or(u16::MAX),
+                label: parts[depth].to_owned(),
+            });
+            open.push(prefix);
+        }
+        rows.push(SourceRow::File {
+            index,
+            depth: u16::try_from(dir_count).unwrap_or(u16::MAX),
+            label: parts.last().copied().unwrap_or(path.as_str()).to_owned(),
+        });
+    }
+    rows
+}
+
 /// Whether the index has something to commit for this kind.
 #[must_use]
 fn staged_kind(kind: acpilot_proto::git::GitChangeKind) -> bool {
@@ -2660,6 +2920,157 @@ fn staged_kind(kind: acpilot_proto::git::GitChangeKind) -> bool {
         acpilot_proto::git::GitChangeKind::Unmodified
             | acpilot_proto::git::GitChangeKind::Untracked
     )
+}
+
+/// Which centre tab is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveTab {
+    /// An open file buffer, by index into [`App::buffer_tabs`].
+    Buffer(usize),
+    /// A changed file's diff, by index into [`App::diff_tabs`].
+    Diff(usize),
+}
+
+impl Default for ActiveTab {
+    fn default() -> Self {
+        Self::Buffer(0)
+    }
+}
+
+/// One open file tab.
+#[derive(Debug)]
+pub struct BufferTab {
+    /// The pane while the tab is not active. The active tab's pane lives in
+    /// [`App::editor`].
+    pub pane: Option<EditorPane>,
+    /// Whether this tab is a preview. Only one preview tab exists at a time.
+    pub preview: bool,
+}
+
+/// One changed file's diff, open as an editor tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffTab {
+    /// Repository-relative path the diff is about.
+    pub path: String,
+    /// The unified patch, unstaged then staged.
+    pub patch: String,
+    /// Whether the viewer draws side-by-side panes.
+    pub split: bool,
+    /// The first visible row.
+    pub offset: usize,
+    /// Whether this tab is a preview. Only one preview tab exists at a time.
+    pub preview: bool,
+}
+
+impl DiffTab {
+    /// How many rows the patch draws at the current mode.
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        diff_row_count(&self.patch, self.split)
+    }
+}
+
+/// How many visible rows a unified patch takes in the chosen view.
+///
+/// The count matches Forge's `Diff` widget. It has one file header row and one
+/// row per metadata line. It has one header row per hunk and a gap row for a
+/// missing range. It has one row per line. A split view puts a replacement block
+/// on `max(deletes, inserts)` rows.
+fn diff_row_count(patch: &str, split: bool) -> usize {
+    if patch.trim().is_empty() {
+        return 0;
+    }
+    let mut segments: Vec<Vec<&str>> = Vec::new();
+    for line in patch.lines() {
+        if line.starts_with("diff --git ") || segments.is_empty() {
+            segments.push(Vec::new());
+        }
+        if let Some(segment) = segments.last_mut() {
+            segment.push(line);
+        }
+    }
+    let mut rows = 0usize;
+    for segment in segments {
+        let mut meta: Vec<&str> = Vec::new();
+        let mut hunks: Vec<Vec<&str>> = Vec::new();
+        let mut binary = false;
+        for line in segment {
+            if line.starts_with("@@") {
+                hunks.push(vec![line]);
+            } else if let Some(hunk) = hunks.last_mut() {
+                hunk.push(line);
+            } else if !line.starts_with("--- ") && !line.starts_with("+++ ") {
+                meta.push(line);
+            }
+            if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+                binary = true;
+            }
+        }
+        while meta.last().is_some_and(|line| line.trim().is_empty()) {
+            meta.pop();
+        }
+        rows += 1 + meta.len() + usize::from(binary);
+        let mut old_end = 1usize;
+        let mut new_end = 1usize;
+        for hunk in hunks {
+            let Some((old_start, old_len, new_start, new_len)) =
+                hunk.first().and_then(|line| hunk_ranges(line))
+            else {
+                continue;
+            };
+            let old_first = old_start + usize::from(old_len == 0);
+            let new_first = new_start + usize::from(new_len == 0);
+            if old_first > old_end || new_first > new_end {
+                rows += 1;
+            }
+            old_end = old_start + old_len + usize::from(old_len == 0);
+            new_end = new_start + new_len + usize::from(new_len == 0);
+            rows += 1;
+            if split {
+                let mut deletes = 0usize;
+                let mut inserts = 0usize;
+                for line in &hunk[1..] {
+                    match line.chars().next() {
+                        Some(' ') => {
+                            rows += deletes.max(inserts);
+                            deletes = 0;
+                            inserts = 0;
+                            rows += 1;
+                        }
+                        Some('-') => deletes += 1,
+                        Some('+') => inserts += 1,
+                        _ => {}
+                    }
+                }
+                rows += deletes.max(inserts);
+            } else {
+                rows += hunk[1..]
+                    .iter()
+                    .filter(|line| matches!(line.chars().next(), Some(' ' | '-' | '+')))
+                    .count();
+            }
+        }
+    }
+    rows
+}
+
+/// The old and new ranges of a hunk header, or `None` when it is not one.
+fn hunk_ranges(line: &str) -> Option<(usize, usize, usize, usize)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(" +")?;
+    let (old_start, old_len) = hunk_range(old)?;
+    let new = rest.split_once(" @@").map_or(rest, |(part, _)| part);
+    let (new_start, new_len) = hunk_range(new)?;
+    Some((old_start, old_len, new_start, new_len))
+}
+
+/// A `start,len` or `start` range from a hunk header.
+fn hunk_range(text: &str) -> Option<(usize, usize)> {
+    let text = text.split_whitespace().next()?;
+    match text.split_once(',') {
+        Some((start, len)) => Some((start.parse().ok()?, len.parse().ok()?)),
+        None => Some((text.parse().ok()?, 1)),
+    }
 }
 
 /// A commit message being written or generated.
@@ -2848,6 +3259,9 @@ impl App {
             workspace: String::new(),
             connected: false,
             transport: None,
+            transport_hosts: Vec::new(),
+            transport_offline: false,
+            transport_log: None,
             held: None,
             files: Vec::new(),
             file_selected: 0,
@@ -2862,6 +3276,8 @@ impl App {
             agent_pin: None,
             lsp_servers: Vec::new(),
             lsp_pin: None,
+            lsp_picker: None,
+            lsb_area: None,
             show_outline: false,
             outline: Vec::new(),
             outline_selected: 0,
@@ -2888,6 +3304,12 @@ impl App {
             diagnostics_seen: 0,
             diagnostics_due: None,
             editor: None,
+            buffer_tabs: Vec::new(),
+            active_buffer: None,
+            diff_tabs: Vec::new(),
+            active_tab: ActiveTab::default(),
+            pending_open_preview: false,
+            last_click: None,
             grammars: Grammars::new(),
             snippets: BTreeMap::new(),
             diff: None,
@@ -2935,6 +3357,8 @@ impl App {
             picker_selected: 0,
             clipboard: None,
             editor_area: None,
+            tab_strip_area: None,
+            diff_button_area: None,
             files_area: None,
             sessions_area: None,
             terminal_area: None,
@@ -2986,7 +3410,8 @@ impl App {
         // card is showing. They are not a list of line numbers the fixture also
         // keeps. The review and the marks are then the same edit, parsed once.
         let marks = acpilot_git::line_changes(&demo.diff.patch(), &demo.editor.path);
-        app.editor = Some(EditorPane::seeded(&demo.editor, marks, &mut app.grammars));
+        let pane = EditorPane::seeded(&demo.editor, marks, &mut app.grammars);
+        app.insert_buffer_tab(pane, false);
         app.apply_vim_mode();
         app.diff = Some(demo.diff.clone());
         // The seeded rows go through the same conversion the daemon's do. A design
@@ -3681,6 +4106,14 @@ impl App {
                 self.transport = acpilot_proto::host::TransportState::worst(
                     hosts.iter().filter_map(|host| host.transport),
                 );
+                self.transport_hosts = hosts;
+                if self.transport == Some(acpilot_proto::host::TransportState::Connected) {
+                    self.transport_offline = false;
+                }
+            }
+            Update::Logs(tail) => {
+                self.status = format!("daemon log · {} lines", tail.lines.len());
+                self.transport_log = Some(tail);
             }
             Update::LabLoaded {
                 recipes,
@@ -4052,6 +4485,27 @@ impl App {
                         .min(source.status.files.len().saturating_sub(1));
                     source.hunk = source.hunk.min(source.hunk_count().saturating_sub(1));
                 }
+                let height = self.diff_height();
+                if let Some(source) = &self.source {
+                    self.diff_tabs
+                        .retain(|tab| source.status.files.iter().any(|file| file.path == tab.path));
+                    for tab in &mut self.diff_tabs {
+                        tab.patch = source.patch_for(&tab.path);
+                        let max = tab.rows().saturating_sub(height);
+                        tab.offset = tab.offset.min(max);
+                    }
+                }
+                if let ActiveTab::Diff(index) = self.active_tab
+                    && index >= self.diff_tabs.len()
+                {
+                    self.active_tab = if let Some(buffer) = self.active_buffer {
+                        ActiveTab::Buffer(buffer)
+                    } else if self.diff_tabs.is_empty() {
+                        ActiveTab::default()
+                    } else {
+                        ActiveTab::Diff(self.diff_tabs.len() - 1)
+                    };
+                }
                 self.status = format!("source control · {changed} changed · {staged_count} staged");
             }
             Update::GitError(message) => {
@@ -4197,7 +4651,9 @@ impl App {
                 pane.set_preferences(&self.preferences);
                 pane.set_etag(etag);
                 pane.set_baseline(text.clone());
-                self.editor = Some(pane);
+                let preview = self.pending_open_preview;
+                self.pending_open_preview = false;
+                self.place_file_tab(pane, &path, preview);
                 self.apply_vim_mode();
                 self.refresh_outline();
                 // A different document has not been checked: the previous file's
@@ -4288,6 +4744,56 @@ impl App {
                         self.status = "every language server here is approved".to_owned();
                     }
                 }
+            }
+            Update::LspStatusList(servers) => {
+                self.lsp_servers = servers;
+            }
+            Update::LspCatalog {
+                language,
+                servers,
+                error,
+            } => {
+                let Some(picker) = self
+                    .lsp_picker
+                    .as_mut()
+                    .filter(|picker| picker.language == language)
+                else {
+                    return;
+                };
+                let mut rows: Vec<LspChoice> = servers
+                    .into_iter()
+                    .filter(|server| server.languages.iter().any(|named| named == &language))
+                    .map(|server| LspChoice {
+                        id: server.id,
+                        name: server.name,
+                        languages: server.languages,
+                        version: server.version,
+                        installed: server.installed,
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    rows = self
+                        .lsp_servers
+                        .iter()
+                        .filter(|row| row.languages.iter().any(|named| named == &language))
+                        .map(|row| LspChoice {
+                            id: row.id.clone(),
+                            name: row.command.clone(),
+                            languages: row.languages.clone(),
+                            version: None,
+                            installed: row.installed,
+                        })
+                        .collect();
+                }
+                picker.rows = rows;
+                picker.loading = false;
+                picker.selected = 0;
+                picker.error = error;
+                self.status = if picker.rows.is_empty() {
+                    format!("no language server answers {language}")
+                } else {
+                    format!("choose a language server for {language}")
+                };
             }
             Update::Status(message) => self.status = message,
             Update::HeldConflict {
@@ -4589,6 +5095,13 @@ impl App {
         // still does its job. Ignoring the card never costs a keystroke.
         self.first_run = false;
 
+        // The daemon log is a page, not a question: any key closes it. It comes
+        // before the palette and the menus because nothing behind it is visible.
+        if self.transport_log.is_some() {
+            self.transport_log = None;
+            return None;
+        }
+
         // The About card is a page, not a question: any key turns it. It comes
         // before the palette and the menus because nothing behind it is visible.
         if self.about {
@@ -4671,9 +5184,6 @@ impl App {
         if self.action(Context::App, key) == Some(Action::SourceControl) {
             return self.toggle_source();
         }
-        if self.source.is_some() {
-            return self.source_key(key);
-        }
 
         // Ctrl-T is the way in and out of the terminal pane. It outranks the
         // permission card: a shell that could not be left because an agent was
@@ -4692,6 +5202,11 @@ impl App {
         // not going to start, so the answer owns the keyboard first.
         if self.lsp_pin.is_some() {
             return self.lsp_pin_key(key);
+        }
+
+        // The badge picker is a list: every key belongs to choosing a row.
+        if self.lsp_picker.is_some() {
+            return self.lsp_picker_key(key);
         }
 
         // `Ctrl-D` is the review. The review is how the diff behind a card is
@@ -4892,7 +5407,7 @@ impl App {
         // nothing could be typed into.
         if self.focus == Focus::Editor && self.editor.as_ref().is_some_and(EditorPane::is_prompting)
         {
-            return self.editor_key(key);
+            return self.editor_key_promoted(key);
         }
 
         // Insert mode is a text field, so the keys that would otherwise be the
@@ -4905,7 +5420,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|editor| editor.mode() == Mode::Insert)
         {
-            return self.editor_key(key);
+            return self.editor_key_promoted(key);
         }
 
         // Global from here down: the pane cycle and the key list. Everything else
@@ -4927,7 +5442,10 @@ impl App {
             // is skipped too when there is nothing in it or a terminal covers it,
             // rather than being a step that goes nowhere.
             let next = match self.focus {
+                Focus::Files if self.source.is_some() => Focus::SourceControl,
+                Focus::SourceControl if self.show_outline => Focus::Outline,
                 Focus::Files if self.show_outline => Focus::Outline,
+                Focus::SourceControl => Focus::Editor,
                 Focus::Outline if self.show_references => Focus::References,
                 Focus::References if self.show_map => Focus::ProjectMap,
                 Focus::Files => Focus::Editor,
@@ -4954,10 +5472,11 @@ impl App {
 
         match self.focus {
             Focus::Files => self.files_key(key),
+            Focus::SourceControl => self.source_key(key),
             Focus::Outline => self.outline_key(key),
             Focus::References => self.references_key(key),
             Focus::ProjectMap => self.map_key(key),
-            Focus::Editor => self.editor_key(key),
+            Focus::Editor => self.editor_key_promoted(key),
             Focus::Sessions => self.sessions_key(key),
             Focus::Transcript => self.transcript_key(key),
             Focus::Prompt => self.prompt_key(key),
@@ -4989,7 +5508,9 @@ impl App {
             }
             Some(Action::Collapse) => return self.set_expanded(false),
             Some(Action::Expand) => return self.set_expanded(true),
-            Some(Action::Activate) => return self.activate_row(),
+            Some(Action::Activate) => {
+                return self.activate_row(!key.modifiers.contains(KeyModifiers::CONTROL));
+            }
             // The workspace's paths are the daemon's to walk, for the same reason its
             // directories are: the ignore rules and the disk are on that side. A
             // find here must not see what the tree cannot.
@@ -5011,7 +5532,7 @@ impl App {
     ///
     /// One method because `Enter` and a click are the same verb. Two copies would be
     /// two answers to what a row means, and the one that drifted would be the mouse's.
-    fn activate_row(&mut self) -> Option<Request> {
+    fn activate_row(&mut self, preview: bool) -> Option<Request> {
         let Some(node) = self.visible_files().get(self.file_selected).cloned() else {
             self.notice("the tree has no rows to open");
             return None;
@@ -5020,6 +5541,7 @@ impl App {
             return self.set_expanded(!node.expanded);
         }
         self.status = format!("opening {}…", node.path);
+        self.pending_open_preview = preview;
         Some(Request::OpenFile(node.path))
     }
 
@@ -5224,6 +5746,7 @@ impl App {
                     return None;
                 };
                 self.status = format!("opening {}…", node.path);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(node.path));
             }
             _ => {}
@@ -5317,6 +5840,7 @@ impl App {
                 self.grep = None;
                 self.pending_line = Some(hit.line);
                 self.status = format!("opening {}:{}\u{2026}", hit.path, hit.line);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(hit.path));
             }
             _ => {}
@@ -5667,6 +6191,7 @@ impl App {
                 };
                 self.pending_line = Some(hit.line);
                 self.status = format!("opening {}:{}\u{2026}", hit.path, hit.line);
+                self.pending_open_preview = false;
                 return Some(Request::OpenFile(hit.path));
             }
             KeyCode::Esc => self.set_focus(Focus::Editor),
@@ -5724,6 +6249,7 @@ impl App {
                     self.notice(":e needs a path");
                     None
                 } else {
+                    self.pending_open_preview = false;
                     Some(Request::OpenFile(path.to_owned()))
                 }
             }
@@ -5973,8 +6499,32 @@ impl App {
     /// What is still not here is not here on purpose. A save goes through the
     /// daemon's files API rather than writing the file from a UI (P7-10 serialises
     /// writes per file). An edited buffer says so and `Ctrl-S` names the task.
+    fn editor_key_promoted(&mut self, key: KeyEvent) -> Option<Request> {
+        let preview = matches!(self.active_tab, ActiveTab::Buffer(_)) && self.active_preview();
+        let request = self.editor_key(key);
+        if preview
+            && matches!(self.active_tab, ActiveTab::Buffer(_))
+            && self.active_preview()
+            && self.editor.as_ref().is_some_and(EditorPane::dirty)
+        {
+            self.promote_preview();
+        }
+        request
+    }
+
     fn editor_key(&mut self, key: KeyEvent) -> Option<Request> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('w') {
+            self.close_active_tab();
+            return None;
+        }
+        if control && key.code == KeyCode::Enter && self.active_preview() {
+            self.promote_preview();
+            return None;
+        }
+        if self.active_diff().is_some() {
+            return self.diff_key(key);
+        }
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         // A completion trigger asks the app rather than the pane: the picker and
         // the active packs are the app's. It is answered before the editable pane
@@ -6255,6 +6805,9 @@ impl App {
     /// click on them is not a caret. It falls through to the divider drag, which
     /// is what a click on a pane's edge is for.
     fn press_editor(&mut self, column: u16, row: u16, shift: bool) -> bool {
+        if self.active_diff().is_some() {
+            return false;
+        }
         let Some(area) = self.editor_area else {
             return false;
         };
@@ -6330,7 +6883,7 @@ impl App {
     /// the indentation are drawn inside the row. The row the pointer is over is the
     /// row it means. A click past the last file is still the pane's. It takes the
     /// keyboard and moves nothing.
-    fn click_files(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
+    fn click_files(&mut self, column: u16, row: u16, double: bool) -> Option<Option<Request>> {
         let area = self.files_area?;
         if !area.holds(column, row) {
             return None;
@@ -6350,7 +6903,7 @@ impl App {
         // A click runs the row's own verb, the same one `Enter` runs: a pointer is a
         // second way to say what the keyboard says. A click that only moved the
         // cursor would be half of a file manager's job.
-        Some(self.activate_row())
+        Some(self.activate_row(!double))
     }
 
     /// Focus the session list, on the session a click landed on, and open it.
@@ -6384,10 +6937,35 @@ impl App {
         if self.scroll_files(column, row, up) {
             return;
         }
+        if self.scroll_source(column, row, up) {
+            return;
+        }
+        if self.scroll_diff_under_pointer(column, row, up) {
+            return;
+        }
         if self.scroll_editor(column, row, -up) {
             return;
         }
         self.scroll_terminal(column, row, up);
+    }
+
+    /// Walk the source-control selection with the wheel.
+    ///
+    /// The panel is a list of rows, so its wheel moves the chosen file the way
+    /// the file manager's wheel moves the chosen row.
+    fn scroll_source(&mut self, column: u16, row: u16, up: i32) -> bool {
+        let Some(source) = &self.source else {
+            return false;
+        };
+        let Some(area) = source.files_area else {
+            return false;
+        };
+        if !area.holds(column, row) {
+            return false;
+        }
+        let step = isize::try_from(up.unsigned_abs()).unwrap_or(1).max(1);
+        self.step_source(if up > 0 { -step } else { step });
+        true
     }
 
     /// Walk the file manager's selection with the wheel.
@@ -6748,6 +7326,42 @@ impl App {
             MenuAction::About => self.about = true,
             MenuAction::Palette => self.toggle_palette(),
             MenuAction::Keys => self.which_key = true,
+            MenuAction::RetryTransport => {
+                let state = self.transport;
+                let stalled = self.transport_hosts.iter().find(|host| {
+                    matches!(
+                        host.transport,
+                        Some(
+                            acpilot_proto::host::TransportState::Disconnected
+                                | acpilot_proto::host::TransportState::Degraded
+                                | acpilot_proto::host::TransportState::Reconciling
+                        )
+                    )
+                });
+                if let Some(host) = stalled {
+                    self.status = format!("testing {}…", host.label);
+                    return Some(Request::TestHost {
+                        id: host.id.clone(),
+                    });
+                }
+                self.status = if state == Some(acpilot_proto::host::TransportState::Connected) {
+                    "every host is connected".to_owned()
+                } else {
+                    "no host is stalled".to_owned()
+                };
+            }
+            MenuAction::KeepEditingOffline => {
+                if self.transport != Some(acpilot_proto::host::TransportState::Connected) {
+                    self.transport_offline = true;
+                    self.status = "editing offline · saves wait in the outbox and flush when the host answers".to_owned();
+                } else {
+                    self.status = "every host is connected".to_owned();
+                }
+            }
+            MenuAction::InspectLogs => {
+                self.status = "reading the daemon log…".to_owned();
+                return Some(Request::Logs);
+            }
             MenuAction::Refresh => {
                 return Some(Request::Refresh {
                     include_ignored: self.show_ignored,
@@ -6832,7 +7446,7 @@ impl App {
             wider
         };
         match self.focus {
-            Focus::Files | Focus::Editor => {
+            Focus::Files | Focus::SourceControl | Focus::Editor => {
                 self.files_width = if grow {
                     (self.files_width + STEP).min(MAX_FILES)
                 } else {
@@ -6976,7 +7590,29 @@ impl App {
         }
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                let now = std::time::Instant::now();
+                let double = self.last_click.is_some_and(|(at, column, row)| {
+                    column == event.column
+                        && row == event.row
+                        && now.duration_since(at) <= std::time::Duration::from_millis(450)
+                });
+                self.last_click = Some((now, event.column, event.row));
                 if let Some(request) = self.click_menu(event.column, event.row) {
+                    return request;
+                }
+                if self.click_source(event.column, event.row, double) {
+                    return None;
+                }
+                if let Some(area) = self.diff_button_area
+                    && area.holds(event.column, event.row)
+                {
+                    self.toggle_diff_mode();
+                    return None;
+                }
+                if self.click_tab(event.column, event.row, double) {
+                    return None;
+                }
+                if let Some(request) = self.click_lsb(event.column, event.row) {
                     return request;
                 }
                 if self.press_editor(
@@ -7001,7 +7637,7 @@ impl App {
                     self.drag_at = None;
                     return None;
                 }
-                if let Some(request) = self.click_files(event.column, event.row) {
+                if let Some(request) = self.click_files(event.column, event.row, double) {
                     return request;
                 }
                 if let Some(request) = self.click_sessions(event.column, event.row) {
@@ -7687,6 +8323,9 @@ impl App {
     fn toggle_source(&mut self) -> Option<Request> {
         if self.source.take().is_some() {
             self.commit = None;
+            if self.focus == Focus::SourceControl {
+                self.set_focus(Focus::Editor);
+            }
             self.notice("source control closed");
             return None;
         }
@@ -7699,12 +8338,492 @@ impl App {
             SourceControl::empty()
         };
         self.source = Some(source);
+        self.set_focus(Focus::SourceControl);
         if self.demo {
             self.status = "design pass · source control · the fixture's change".to_owned();
             return None;
         }
         self.status = "source control · reading the index…".to_owned();
         Some(Request::Git)
+    }
+
+    /// Switch the changed-file panel between the tree and flat views.
+    fn toggle_source_view(&mut self) {
+        let Some(source) = &mut self.source else {
+            return;
+        };
+        source.view = match source.view {
+            SourceView::Flat => SourceView::Tree,
+            SourceView::Tree => SourceView::Flat,
+        };
+        let view = match source.view {
+            SourceView::Flat => "flat",
+            SourceView::Tree => "tree",
+        };
+        source.list_first = 0;
+        self.status = format!("source control · {view} view");
+    }
+
+    /// The active changed-file diff, when its tab is showing.
+    #[must_use]
+    pub fn active_diff(&self) -> Option<&DiffTab> {
+        if let ActiveTab::Diff(index) = self.active_tab {
+            self.diff_tabs.get(index)
+        } else {
+            None
+        }
+    }
+
+    /// One open file tab's pane, whether it is active or not.
+    #[must_use]
+    pub fn buffer_pane(&self, index: usize) -> Option<&EditorPane> {
+        if self.active_buffer == Some(index) {
+            self.editor.as_ref()
+        } else {
+            self.buffer_tabs
+                .get(index)
+                .and_then(|tab| tab.pane.as_ref())
+        }
+    }
+
+    /// One open file tab's path, whether it is active or not.
+    fn buffer_tab_path(&self, index: usize) -> Option<&str> {
+        self.buffer_pane(index).map(EditorPane::path)
+    }
+
+    /// Make one file tab showing, swapping its pane into [`App::editor`].
+    fn activate_buffer(&mut self, index: usize) {
+        if index >= self.buffer_tabs.len() {
+            return;
+        }
+        if self.active_buffer == Some(index) {
+            self.active_tab = ActiveTab::Buffer(index);
+            return;
+        }
+        let incoming = self.buffer_tabs[index].pane.take();
+        if let Some(previous) = self.active_buffer {
+            self.buffer_tabs[previous].pane = self.editor.take();
+        }
+        self.editor = incoming;
+        self.active_buffer = Some(index);
+        self.active_tab = ActiveTab::Buffer(index);
+    }
+
+    /// Add a file tab and make it showing.
+    fn insert_buffer_tab(&mut self, pane: EditorPane, preview: bool) -> usize {
+        let index = self.buffer_tabs.len();
+        self.buffer_tabs.push(BufferTab {
+            pane: Some(pane),
+            preview,
+        });
+        self.activate_buffer(index);
+        index
+    }
+
+    /// Put a new pane in an existing file tab, or choose the tab it belongs to.
+    fn place_file_tab(&mut self, pane: EditorPane, path: &str, preview: bool) {
+        if let Some(index) =
+            (0..self.buffer_tabs.len()).find(|index| self.buffer_tab_path(*index) == Some(path))
+        {
+            if !preview {
+                self.buffer_tabs[index].preview = false;
+            }
+            if self.active_buffer == Some(index) {
+                self.editor = Some(pane);
+                self.active_tab = ActiveTab::Buffer(index);
+            } else {
+                self.buffer_tabs[index].pane = Some(pane);
+                self.activate_buffer(index);
+            }
+            return;
+        }
+        if preview {
+            if let Some(index) = self.buffer_tabs.iter().position(|tab| tab.preview) {
+                if self.active_buffer == Some(index) {
+                    self.editor = Some(pane);
+                    self.active_tab = ActiveTab::Buffer(index);
+                } else {
+                    self.buffer_tabs[index].pane = Some(pane);
+                    self.activate_buffer(index);
+                }
+                return;
+            }
+            if let Some(index) = self.diff_tabs.iter().position(|tab| tab.preview) {
+                self.remove_diff_tab(index);
+            }
+            self.insert_buffer_tab(pane, true);
+            return;
+        }
+        self.insert_buffer_tab(pane, false);
+    }
+
+    /// Remove one file tab and choose the next tab.
+    fn remove_buffer_tab(&mut self, index: usize) -> bool {
+        if index >= self.buffer_tabs.len() {
+            return false;
+        }
+        if self.active_buffer == Some(index) {
+            self.editor = None;
+            self.active_buffer = None;
+            self.buffer_tabs.remove(index);
+            if self.buffer_tabs.is_empty() {
+                self.active_tab = if self.diff_tabs.is_empty() {
+                    ActiveTab::default()
+                } else {
+                    ActiveTab::Diff(self.diff_tabs.len() - 1)
+                };
+            } else {
+                let next = index.min(self.buffer_tabs.len() - 1);
+                self.activate_buffer(next);
+            }
+        } else {
+            self.buffer_tabs.remove(index);
+            if let Some(active) = self.active_buffer
+                && active > index
+            {
+                self.active_buffer = Some(active - 1);
+                if self.active_tab == ActiveTab::Buffer(active) {
+                    self.active_tab = ActiveTab::Buffer(active - 1);
+                }
+            }
+        }
+        true
+    }
+
+    /// Remove one diff tab and choose the next tab when it was showing.
+    fn remove_diff_tab(&mut self, index: usize) -> bool {
+        if index >= self.diff_tabs.len() {
+            return false;
+        }
+        self.diff_tabs.remove(index);
+        if let ActiveTab::Diff(active) = self.active_tab {
+            if active > index {
+                self.active_tab = ActiveTab::Diff(active - 1);
+            } else if active == index {
+                if index < self.diff_tabs.len() {
+                    self.active_tab = ActiveTab::Diff(index);
+                } else if index > 0 {
+                    self.active_tab = ActiveTab::Diff(index - 1);
+                } else if let Some(buffer) = self.active_buffer {
+                    self.active_tab = ActiveTab::Buffer(buffer);
+                } else {
+                    self.active_tab = ActiveTab::default();
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether the showing tab is a preview.
+    #[must_use]
+    pub fn active_preview(&self) -> bool {
+        match self.active_tab {
+            ActiveTab::Buffer(index) => self.buffer_tabs.get(index).is_some_and(|tab| tab.preview),
+            ActiveTab::Diff(index) => self.diff_tabs.get(index).is_some_and(|tab| tab.preview),
+        }
+    }
+
+    /// Make the showing preview a normal tab.
+    fn promote_preview(&mut self) {
+        match self.active_tab {
+            ActiveTab::Buffer(index) => {
+                if let Some(tab) = self.buffer_tabs.get_mut(index) {
+                    tab.preview = false;
+                }
+            }
+            ActiveTab::Diff(index) => {
+                if let Some(tab) = self.diff_tabs.get_mut(index) {
+                    tab.preview = false;
+                }
+            }
+        }
+    }
+
+    /// Close one centre tab.
+    fn close_tab(&mut self, tab: ActiveTab) {
+        match tab {
+            ActiveTab::Buffer(index) => {
+                if self.remove_buffer_tab(index) {
+                    self.status = "tab closed".to_owned();
+                }
+            }
+            ActiveTab::Diff(index) => {
+                if self.remove_diff_tab(index) {
+                    self.status = "diff tab closed".to_owned();
+                }
+            }
+        }
+    }
+
+    /// Close the showing tab.
+    fn close_active_tab(&mut self) {
+        let tab = self.active_tab;
+        self.close_tab(tab);
+    }
+
+    /// Open the selected changed path as a diff tab. The panel stays open.
+    fn open_selected_diff(&mut self, preview: bool) {
+        let Some(source) = &self.source else {
+            return;
+        };
+        let Some(path) = source.selected_path().map(str::to_owned) else {
+            self.notice("source control · no changed file is selected");
+            return;
+        };
+        let patch = source.patch_for(&path);
+        if let Some(index) = self.diff_tabs.iter().position(|tab| tab.path == path) {
+            self.diff_tabs[index].patch = patch;
+            if !preview {
+                self.diff_tabs[index].preview = false;
+            }
+            self.active_tab = ActiveTab::Diff(index);
+        } else if preview {
+            if let Some(index) = self.buffer_tabs.iter().position(|tab| tab.preview) {
+                self.remove_buffer_tab(index);
+                self.diff_tabs.push(DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                });
+                self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+            } else if let Some(index) = self.diff_tabs.iter().position(|tab| tab.preview) {
+                self.diff_tabs[index] = DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                };
+                self.active_tab = ActiveTab::Diff(index);
+            } else {
+                self.diff_tabs.push(DiffTab {
+                    path: path.clone(),
+                    patch,
+                    split: false,
+                    offset: 0,
+                    preview: true,
+                });
+                self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+            }
+        } else {
+            self.diff_tabs.push(DiffTab {
+                path: path.clone(),
+                patch,
+                split: false,
+                offset: 0,
+                preview: false,
+            });
+            self.active_tab = ActiveTab::Diff(self.diff_tabs.len() - 1);
+        }
+        self.status = format!("diff · {path} · m toggles split");
+    }
+
+    /// The row count of the diff viewer.
+    #[must_use]
+    fn diff_height(&self) -> usize {
+        self.pane_size
+            .map_or(1, |size| usize::from(size.rows.max(1)))
+            .max(1)
+    }
+
+    /// Move a diff tab's view by `delta` rows, clamped to the patch.
+    fn scroll_diff(&mut self, delta: isize) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        let height = self.diff_height();
+        let Some(tab) = self.diff_tabs.get_mut(index) else {
+            return;
+        };
+        let max = tab.rows().saturating_sub(height);
+        tab.offset = if delta < 0 {
+            tab.offset.saturating_sub(delta.unsigned_abs())
+        } else {
+            tab.offset.saturating_add(delta as usize)
+        };
+        tab.offset = tab.offset.min(max);
+    }
+
+    /// Switch the active diff tab between the split and unified views.
+    fn toggle_diff_mode(&mut self) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        let height = self.diff_height();
+        let Some(tab) = self.diff_tabs.get_mut(index) else {
+            return;
+        };
+        tab.split = !tab.split;
+        let max = tab.rows().saturating_sub(height);
+        tab.offset = tab.offset.min(max);
+        let mode = if tab.split { "split" } else { "unified" };
+        self.status = format!("diff · {mode} view");
+    }
+
+    /// Switch to another centre tab.
+    fn step_tab(&mut self, delta: isize) {
+        let buffers = self.buffer_tabs.len();
+        let total = buffers + self.diff_tabs.len();
+        if total == 0 {
+            self.active_tab = ActiveTab::default();
+            return;
+        }
+        let current = match self.active_tab {
+            ActiveTab::Buffer(index) if index < buffers => index,
+            ActiveTab::Buffer(_) => 0,
+            ActiveTab::Diff(index) => buffers + index.min(self.diff_tabs.len().saturating_sub(1)),
+        };
+        let next = if delta < 0 {
+            (current + total - delta.unsigned_abs() % total) % total
+        } else {
+            (current + delta as usize) % total
+        };
+        if next < buffers {
+            self.activate_buffer(next);
+        } else {
+            self.active_tab = ActiveTab::Diff(next - buffers);
+        }
+        self.set_focus(Focus::Editor);
+    }
+
+    /// Close the active diff tab and choose the next tab.
+    fn close_diff_tab(&mut self) {
+        let ActiveTab::Diff(index) = self.active_tab else {
+            return;
+        };
+        if self.remove_diff_tab(index) {
+            self.status = "diff tab closed".to_owned();
+        }
+    }
+
+    /// The diff tab's keys: scroll, change view, switch tabs, close.
+    fn diff_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let height = self.diff_height();
+        match key.code {
+            KeyCode::Char('m') => self.toggle_diff_mode(),
+            KeyCode::Char('q') => self.close_diff_tab(),
+            KeyCode::Char(']') => self.step_tab(1),
+            KeyCode::Char('[') => self.step_tab(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_diff(1),
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_diff(-1),
+            KeyCode::PageDown => self.scroll_diff(isize::try_from(height).unwrap_or(1)),
+            KeyCode::PageUp => self.scroll_diff(-isize::try_from(height).unwrap_or(1)),
+            KeyCode::Home | KeyCode::Char('g') => {
+                if let ActiveTab::Diff(index) = self.active_tab
+                    && let Some(tab) = self.diff_tabs.get_mut(index)
+                {
+                    tab.offset = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if let ActiveTab::Diff(index) = self.active_tab {
+                    let max = self
+                        .diff_tabs
+                        .get(index)
+                        .map_or(0, |tab| tab.rows().saturating_sub(height));
+                    if let Some(tab) = self.diff_tabs.get_mut(index) {
+                        tab.offset = max;
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Handle a click in the source-control panel: the view button or a file row.
+    ///
+    /// A click on a directory row takes the keyboard and opens nothing. A click
+    /// on a changed file selects it and opens its diff tab.
+    fn click_source(&mut self, column: u16, row: u16, double: bool) -> bool {
+        let Some(source) = &self.source else {
+            return false;
+        };
+        if let Some(area) = source.toggle_area
+            && area.holds(column, row)
+        {
+            self.toggle_source_view();
+            return true;
+        }
+        let Some(area) = source.files_area else {
+            return false;
+        };
+        if !area.holds(column, row) {
+            return false;
+        }
+        let index = source.list_first + usize::from(row - area.y);
+        let file = match source.rows().get(index) {
+            Some(SourceRow::File { index, .. }) => Some(*index),
+            _ => None,
+        };
+        self.set_focus(Focus::SourceControl);
+        if let Some(file) = file {
+            if let Some(source) = &mut self.source {
+                source.selected = file;
+            }
+            self.open_selected_diff(!double);
+        }
+        true
+    }
+
+    /// Switch to the centre tab that the user clicked in the strip.
+    ///
+    /// The last two cells of a tab are its close button. A double click on the
+    /// name promotes a preview tab to a normal tab.
+    fn click_tab(&mut self, column: u16, row: u16, double: bool) -> bool {
+        let Some(strip) = self.tab_strip_area else {
+            return false;
+        };
+        if !strip.holds(column, row) {
+            return false;
+        }
+        let mut x = strip.x;
+        for cell in crate::ui::tab_cells(self) {
+            let width = u16::try_from(cell.label.chars().count()).unwrap_or(u16::MAX) + 2;
+            if column >= x && column < x.saturating_add(width) {
+                if column >= x.saturating_add(width.saturating_sub(2)) {
+                    self.close_tab(cell.tab);
+                    return true;
+                }
+                match cell.tab {
+                    ActiveTab::Buffer(index) => self.activate_buffer(index),
+                    ActiveTab::Diff(index) => self.active_tab = ActiveTab::Diff(index),
+                }
+                if double && self.active_preview() {
+                    self.promote_preview();
+                }
+                self.set_focus(Focus::Editor);
+                return true;
+            }
+            x = x.saturating_add(width);
+        }
+        false
+    }
+
+    /// Scroll the active diff when the wheel points at the viewer.
+    fn scroll_diff_under_pointer(&mut self, column: u16, row: u16, up: i32) -> bool {
+        if self.active_diff().is_none() {
+            return false;
+        }
+        let Some(strip) = self.tab_strip_area else {
+            return false;
+        };
+        let Some(size) = self.pane_size else {
+            return false;
+        };
+        let area = PaneArea {
+            x: strip.x,
+            y: strip.y.saturating_add(2),
+            width: strip.width,
+            height: size.rows.max(1),
+        };
+        if !area.holds(column, row) {
+            return false;
+        }
+        self.scroll_diff(-up as isize);
+        true
     }
 
     /// The source-control pane's keys: choose a file, scroll its diff, move it across
@@ -7722,10 +8841,23 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.source = None;
                 self.commit = None;
+                self.set_focus(Focus::Editor);
                 self.notice("source control closed");
                 None
             }
             KeyCode::Char('r') => Some(Request::Git),
+            KeyCode::Char('t') => {
+                self.toggle_source_view();
+                None
+            }
+            KeyCode::Enter if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.open_selected_diff(false);
+                None
+            }
+            KeyCode::Enter | KeyCode::Char('o') => {
+                self.open_selected_diff(true);
+                None
+            }
             KeyCode::Char('S') => self.stage_selected_hunk(),
             KeyCode::Char('s') => self.set_selected_staged(true),
             KeyCode::Char('u') => self.set_selected_staged(false),
@@ -7891,17 +9023,28 @@ impl App {
     }
 
     fn step_source(&mut self, delta: isize) {
-        let Some(source) = &mut self.source else {
+        let Some(source) = &self.source else {
             return;
         };
-        let last = source.status.files.len().saturating_sub(1);
-        source.selected = if delta < 0 {
-            source.selected.saturating_sub(delta.unsigned_abs())
+        let order = source.file_order();
+        if order.is_empty() {
+            return;
+        }
+        let at = order
+            .iter()
+            .position(|&index| index == source.selected)
+            .unwrap_or(0);
+        let next = if delta < 0 {
+            at.saturating_sub(delta.unsigned_abs())
         } else {
-            (source.selected + delta as usize).min(last)
+            (at + delta as usize).min(order.len() - 1)
         };
-        source.scroll = 0;
-        source.hunk = 0;
+        let selected = order[next];
+        if let Some(source) = &mut self.source {
+            source.selected = selected;
+            source.scroll = 0;
+            source.hunk = 0;
+        }
     }
 
     /// Open the composer, and optionally ask the session for a first draft.
@@ -8624,6 +9767,80 @@ impl App {
         None
     }
 
+    /// Open the language-server picker from a click on the badge.
+    ///
+    /// `None` means the click was not on the badge. `Some(None)` means it was
+    /// and needs no request, for a toggle or a missing file.
+    fn click_lsb(&mut self, column: u16, row: u16) -> Option<Option<Request>> {
+        let area = self.lsb_area?;
+        if !area.holds(column, row) {
+            return None;
+        }
+        if self.lsp_picker.is_some() {
+            self.lsp_picker = None;
+            self.status = "never mind".to_owned();
+            return Some(None);
+        }
+        let Some(editor) = self.editor.as_ref() else {
+            self.status = "open a file to choose its language server".to_owned();
+            return Some(None);
+        };
+        let language = editor.language().to_owned();
+        self.lsp_picker = Some(LspPicker {
+            language: language.clone(),
+            loading: true,
+            error: None,
+            rows: Vec::new(),
+            selected: 0,
+        });
+        self.status = format!("reading the language-server catalog for {language}…");
+        Some(Some(Request::LspCatalog {
+            language: Some(language),
+        }))
+    }
+
+    /// The keys the language-server badge picker answers to.
+    fn lsp_picker_key(&mut self, key: KeyEvent) -> Option<Request> {
+        let picker = self.lsp_picker.as_mut()?;
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.lsp_picker = None;
+                self.status = "never mind".to_owned();
+                None
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                picker.selected = picker.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if picker.selected + 1 < picker.rows.len() {
+                    picker.selected += 1;
+                }
+                None
+            }
+            KeyCode::Enter => {
+                let row = picker.rows.get(picker.selected).cloned()?;
+                let language = picker.language.clone();
+                self.lsp_picker = None;
+                if row.installed {
+                    self.status = format!("selecting {} for {language}…", row.name);
+                    Some(Request::SelectLspServer {
+                        language,
+                        id: row.id,
+                    })
+                } else {
+                    self.status = format!("downloading {} for {language}…", row.name);
+                    Some(Request::InstallLspServer {
+                        language,
+                        id: row.id,
+                        version: row.version,
+                    })
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// The keys the terminal picker answers to.
     ///
     /// `j`/`k` as well as the arrows, because the picker is a list and the TUI's
@@ -9112,6 +10329,7 @@ mod tests {
                 languages: vec!["rust".to_owned()],
                 command: "rust-analyzer".to_owned(),
                 status: acpilot_proto::lsp::LspServerStatus::Untrusted,
+                installed: true,
                 encoding: None,
                 extension: Some("acpilot.rust-pack".to_owned()),
                 round_trip_ms: None,
@@ -9138,6 +10356,100 @@ mod tests {
         assert_eq!(app.handle_key(key(KeyCode::Esc)), None);
         assert_eq!(app.lsp_pin, None, "the question is closed either way");
         assert!(app.status.contains("will not start"), "{}", app.status);
+    }
+
+    fn catalog_server(
+        id: &str,
+        name: &str,
+        version: Option<&str>,
+        installed: bool,
+    ) -> acpilot_proto::lsp::LspCatalogServer {
+        acpilot_proto::lsp::LspCatalogServer {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            languages: vec!["rust".to_owned()],
+            license: "MIT".to_owned(),
+            redistributable: true,
+            version: version.map(str::to_owned),
+            installed,
+        }
+    }
+
+    #[test]
+    fn the_language_badge_click_opens_the_picker_and_enter_downloads_or_selects() {
+        let mut app = App::demo(&acpilot_demo::demo());
+        let badge = PaneArea {
+            x: 100,
+            y: 20,
+            width: 20,
+            height: 1,
+        };
+        app.lsb_area = Some(badge);
+        let click = |app: &mut App| {
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: badge.x,
+                row: badge.y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        assert_eq!(
+            click(&mut app),
+            Some(Request::LspCatalog {
+                language: Some("rust".to_owned())
+            }),
+            "clicking the badge asks for the current language's catalog"
+        );
+        assert!(
+            app.lsp_picker.as_ref().is_some_and(|picker| picker.loading),
+            "the picker opens while the catalog is read"
+        );
+        app.apply(Update::LspCatalog {
+            language: "rust".to_owned(),
+            error: None,
+            servers: vec![
+                catalog_server("rust-analyzer", "Rust Analyzer", Some("1.0.0"), false),
+                catalog_server("rust-alt", "Rust Alt", None, true),
+            ],
+        });
+        assert_eq!(
+            app.lsp_picker.as_ref().map(|picker| picker.rows.len()),
+            Some(2)
+        );
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Some(Request::InstallLspServer {
+                language: "rust".to_owned(),
+                id: "rust-analyzer".to_owned(),
+                version: Some("1.0.0".to_owned()),
+            }),
+            "Enter on an uninstalled row asks the daemon to download it"
+        );
+        assert!(app.lsp_picker.is_none(), "the picker closes on the choice");
+
+        assert_eq!(
+            click(&mut app),
+            Some(Request::LspCatalog {
+                language: Some("rust".to_owned())
+            })
+        );
+        app.apply(Update::LspCatalog {
+            language: "rust".to_owned(),
+            error: None,
+            servers: vec![
+                catalog_server("rust-analyzer", "Rust Analyzer", Some("1.0.0"), false),
+                catalog_server("rust-alt", "Rust Alt", None, true),
+            ],
+        });
+        assert_eq!(app.handle_key(key(KeyCode::Down)), None);
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Some(Request::SelectLspServer {
+                language: "rust".to_owned(),
+                id: "rust-alt".to_owned(),
+            }),
+            "Enter on an installed row selects it without a download"
+        );
     }
 
     #[test]
@@ -10012,11 +11324,12 @@ mod tests {
         // The gutter's markers are git's. A test buffer has the marks a patch
         // gives it: nothing here, which is a file that did not change.
         let seed = acpilot_demo::editor::buffer();
-        app.editor = Some(EditorPane::seeded(
+        let pane = EditorPane::seeded(
             &seed,
             acpilot_git::line_changes(&acpilot_demo::editor::diff().patch(), &seed.path),
             &mut app.grammars,
-        ));
+        );
+        app.insert_buffer_tab(pane, false);
         app.focus = Focus::Editor;
 
         let start = app.editor.as_ref().expect("a buffer").position();
@@ -10700,6 +12013,7 @@ mod tests {
             app.panels.stack(Side::Left),
             vec![
                 Panel::FileManager,
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap
@@ -10717,6 +12031,7 @@ mod tests {
             app.panels.stack(Side::Left),
             vec![
                 Panel::FileManager,
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap,
@@ -10736,6 +12051,7 @@ mod tests {
         assert_eq!(
             app.panels.stack(Side::Left),
             vec![
+                Panel::SourceControl,
                 Panel::Outline,
                 Panel::References,
                 Panel::ProjectMap,
@@ -12369,7 +13685,7 @@ mod tests {
             &mut app.grammars,
         );
         editor.resize(20, 55);
-        app.editor = Some(editor);
+        app.insert_buffer_tab(editor, false);
         app.set_viewports(Viewports {
             files: None,
             sessions: None,
@@ -14345,5 +15661,55 @@ mod tests {
         assert_eq!(app.transcript.view.cursor.0, 48, "the old key was unhooked");
         assert_eq!(app.handle_key(key(KeyCode::Char('z'))), None);
         assert_eq!(app.transcript.view.cursor.0, 49, "live output");
+    }
+
+    #[test]
+    fn the_transport_menu_offers_retry_offline_and_logs() {
+        use acpilot_proto::host::{HostKind, HostSummary, TransportState};
+
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.transport = Some(TransportState::Degraded);
+        app.transport_hosts = vec![HostSummary {
+            id: "ssh:box".to_owned(),
+            label: "box".to_owned(),
+            kind: HostKind::Ssh,
+            connected: true,
+            transport: Some(TransportState::Degraded),
+            capabilities: None,
+        }];
+
+        // Retry names the worst stalled host, not just the badge word.
+        assert_eq!(
+            app.run_menu(MenuAction::RetryTransport),
+            Some(Request::TestHost {
+                id: "ssh:box".to_owned(),
+            })
+        );
+        // Keep editing offline keeps the workspace open and records the decision.
+        assert_eq!(app.run_menu(MenuAction::KeepEditingOffline), None);
+        assert!(app.transport_offline);
+        // Inspect logs asks the daemon for its newest lines.
+        assert_eq!(app.run_menu(MenuAction::InspectLogs), Some(Request::Logs));
+
+        // A connected daemon says so instead of offering a host to retry.
+        app.transport = Some(TransportState::Connected);
+        app.transport_hosts.clear();
+        assert_eq!(app.run_menu(MenuAction::RetryTransport), None);
+        assert!(app.status.contains("connected"));
+    }
+
+    #[test]
+    fn a_log_tail_opens_the_daemon_log_page_and_any_key_closes_it() {
+        let mut app = App::new("http://127.0.0.1:7777");
+        app.apply(Update::Logs(acpilot_proto::log::LogTail {
+            path: "/tmp/acpilotd.jsonl".to_owned(),
+            lines: vec!["one".to_owned()],
+            truncated: false,
+        }));
+        assert!(app.transport_log.is_some());
+        assert!(app.status.contains("daemon log"));
+
+        assert_eq!(app.handle_key(key(KeyCode::Esc)), None);
+        assert!(app.transport_log.is_none(), "any key closes the page");
     }
 }

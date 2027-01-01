@@ -74,6 +74,7 @@ mod git;
 mod commit;
 pub mod helper;
 pub mod hosts;
+pub mod logs;
 mod lsp;
 pub mod model_runs;
 pub mod providers;
@@ -101,6 +102,8 @@ mod stats;
 // refused rather than promised.
 pub mod telemetry;
 mod terminals;
+// The bounded, coalescing hand-off from a terminal reader to its screen.
+mod terminal_output;
 // What a person approved: the fingerprint a `POST /v1/agents/{id}/trust` records and
 // the `untrusted` state it is the only way out of.
 mod trust;
@@ -373,6 +376,12 @@ pub struct AppState {
     /// directory it owns, because the routes install real files and a test should
     /// not write into somebody's home directory.
     extension_store: Option<std::path::PathBuf>,
+    /// Where managed language-server installs live.
+    ///
+    /// `None` is `<data>/lsp`, the same root `acpilot lsp install` uses. A test
+    /// hands over its own directory so a route test downloads nothing into the
+    /// person's real data directory.
+    lsp_root: Option<std::path::PathBuf>,
     /// Extra trust roots for a private index.
     ///
     /// Beside the maintainer's compiled-in key, never instead of it; the global
@@ -409,7 +418,7 @@ pub struct AppState {
     /// The profile's recipe files, when this daemon has a profile.
     ///
     /// A directory rather than a loaded table: a recipe edited by hand is visible on
-    /// the next read, and a write is what validates the whole set.
+    /// the next read. A write checks the whole set.
     recipes: Option<Arc<recipes::Recipes>>,
     /// Where this profile's runs are appended, when it has a profile.
     run_log: Option<runs::RunLog>,
@@ -499,6 +508,10 @@ pub struct AppState {
     /// The buffers a client could not write, held so a stalled host does not cost a
     /// person their typing (P19-3).
     outbox: Arc<files::Outbox>,
+    /// The JSON log file this daemon writes, when a test or an embedded daemon
+    /// owns one. `None` is the default `<data>/logs/acpilotd.jsonl` path that
+    /// the binary's logging setup writes to.
+    log_file: Option<PathBuf>,
 }
 
 /// How many files the daemon keeps the last problems for.
@@ -563,6 +576,7 @@ impl Default for AppState {
             cors: false,
             agent_terminals: Arc::new(AgentTerminals::new(Arc::new(LocalHost))),
             extension_store: None,
+            lsp_root: None,
             trusted_keys: Vec::new(),
             extension_changes: broadcast::channel(EVENT_BUFFER).0,
             preference_changes: broadcast::channel(EVENT_BUFFER).0,
@@ -572,6 +586,7 @@ impl Default for AppState {
             diagnostics_changes: broadcast::channel(EVENT_BUFFER).0,
             diagnostics: Arc::default(),
             outbox: Arc::new(files::Outbox::new()),
+            log_file: None,
         }
     }
 }
@@ -1080,11 +1095,46 @@ impl AppState {
         self
     }
 
+    /// Read the daemon log from this file, for Inspect logs.
+    ///
+    /// The binary leaves this unset and the route names the file the logging
+    /// setup writes. A test hands over its own file so it never depends on the
+    /// machine's data directory or on another test's log lines.
+    #[must_use]
+    pub fn with_log_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.log_file = Some(path.into());
+        self
+    }
+
+    /// Where the daemon writes its JSON log, and what `GET /v1/logs` reads.
+    #[must_use]
+    pub fn log_path(&self) -> PathBuf {
+        self.log_file.clone().unwrap_or_else(|| {
+            acpilot_profile::data_dir()
+                .join("logs")
+                .join("acpilotd.jsonl")
+        })
+    }
+
     /// Install extensions into this store rather than the platform default.
     #[must_use]
     pub fn with_extension_store(mut self, root: impl Into<std::path::PathBuf>) -> Self {
         self.extension_store = Some(root.into());
         self
+    }
+
+    /// Install managed language servers under this root rather than `<data>/lsp`.
+    #[must_use]
+    pub fn with_lsp_root(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.lsp_root = Some(root.into());
+        self
+    }
+
+    /// The directory managed language-server installs live under.
+    pub(crate) fn lsp_install_root(&self) -> std::path::PathBuf {
+        self.lsp_root
+            .clone()
+            .unwrap_or_else(|| acpilot_profile::data_dir().join("lsp"))
     }
 
     /// The extension store this daemon installs into and lists from.
@@ -2329,6 +2379,27 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
             <__path_lsp_servers_doc as utoipa::Path>::operation(),
         ),
     );
+    paths.insert(
+        "/v1/lsp/servers/{language}/select".to_owned(),
+        utoipa::openapi::path::PathItem::new(
+            utoipa::openapi::path::HttpMethod::Post,
+            <__path_lsp_select_doc as utoipa::Path>::operation(),
+        ),
+    );
+    paths.insert(
+        "/v1/lsp/catalog".to_owned(),
+        utoipa::openapi::path::PathItem::new(
+            utoipa::openapi::path::HttpMethod::Get,
+            <__path_lsp_catalog_doc as utoipa::Path>::operation(),
+        ),
+    );
+    paths.insert(
+        "/v1/lsp/install".to_owned(),
+        utoipa::openapi::path::PathItem::new(
+            utoipa::openapi::path::HttpMethod::Post,
+            <__path_lsp_install_doc as utoipa::Path>::operation(),
+        ),
+    );
     // Sessions, terminals and files add several methods per path, so they append
     // rather than overwrite.
     let module_operations = sessions::operations()
@@ -2697,6 +2768,7 @@ pub(crate) fn lsp_summary(
         languages: vec![server.language.clone()],
         command: server.program.clone(),
         status,
+        installed: server.installed,
         encoding: server
             .running
             .as_ref()
@@ -2725,10 +2797,231 @@ pub(crate) fn lsp_summary(
     tag = "lsp",
     summary = "What the language servers are doing",
     responses(
-        (status = 200, description = "One row per language this build can start: running or stopped, the encoding it negotiated, and the last references round trip", body = Vec<acpilot_proto::lsp::LspServerSummary>)
+        (status = 200,         description = "One row per language this build can start: running or stopped, the encoding it negotiated, and the last references round trip", body = Vec<acpilot_proto::lsp::LspServerSummary>)
     )
 )]
 fn lsp_servers_doc() {}
+
+/// One language server from the signed catalog.
+///
+/// Each row carries this host's install state. There is no cache here: the
+/// catalog load checks the signature over the exact bytes. A cached copy that
+/// skipped that check would be a second trust store.
+async fn lsp_catalog(
+    State(state): State<AppState>,
+    Query(query): Query<LspCatalogQuery>,
+) -> Result<Json<Vec<acpilot_proto::lsp::LspCatalogServer>>, ApiError> {
+    let catalog = acpilot_lsp::install::fetch_catalog()
+        .await
+        .map_err(catalog_error)?;
+    let root = state.lsp_install_root();
+    let rows = catalog
+        .servers
+        .into_iter()
+        .filter(|server| {
+            query
+                .language
+                .as_deref()
+                .is_none_or(|language| server.languages.iter().any(|named| named == language))
+        })
+        .map(|server| catalog_summary(&server, &root, query.language.as_deref()))
+        .collect();
+    Ok(Json(rows))
+}
+
+/// Query string for `GET /v1/lsp/catalog`.
+#[derive(Debug, serde::Deserialize)]
+struct LspCatalogQuery {
+    /// Only servers that answer this LSP language id.
+    language: Option<String>,
+}
+
+/// One catalog server as the wire type reports it.
+fn catalog_summary(
+    server: &acpilot_lsp::install::Server,
+    root: &std::path::Path,
+    language: Option<&str>,
+) -> acpilot_proto::lsp::LspCatalogServer {
+    let installed = server.languages.iter().any(|named| {
+        language.is_none_or(|wanted| wanted == named)
+            && acpilot_lsp::install::installed_for(root, &server.id, named).is_some()
+    }) || acpilot_lsp::install::target_triple().is_some_and(|triple| {
+        server.versions.last().is_some_and(|version| {
+            version
+                .targets
+                .get(triple)
+                .is_some_and(|artifact| lsp::installed(&artifact.executable))
+        })
+    });
+    acpilot_proto::lsp::LspCatalogServer {
+        id: server.id.clone(),
+        name: server.name.clone(),
+        languages: server.languages.clone(),
+        license: server.license.clone(),
+        redistributable: server.redistributable,
+        version: server
+            .versions
+            .last()
+            .map(|version| version.version.clone()),
+        installed,
+    }
+}
+
+/// A catalog or download failure as an API error.
+fn catalog_error(error: String) -> ApiError {
+    ApiError::new(AcpilotError::HostUnavailable { host: error })
+}
+
+/// Install one catalog server, and select it for `language` when named.
+async fn lsp_install(
+    State(state): State<AppState>,
+    body: Result<Json<acpilot_proto::lsp::LspInstallRequest>, JsonRejection>,
+) -> Result<Json<acpilot_proto::lsp::LspCatalogServer>, ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not an install request: {rejection}"
+        )))
+    })?;
+    if !acpilot_lsp::install::valid_id(&request.id) {
+        return Err(ApiError::new(AcpilotError::invalid(format!(
+            "`{}` is not a catalog id",
+            request.id
+        ))));
+    }
+    let catalog = acpilot_lsp::install::fetch_catalog()
+        .await
+        .map_err(catalog_error)?;
+    let root = state.lsp_install_root();
+    acpilot_lsp::install::install_from_catalog(
+        &root,
+        &catalog,
+        &request.id,
+        request.version.as_deref(),
+    )
+    .await
+    .map_err(|error| {
+        if error.starts_with("no `") {
+            ApiError::new(AcpilotError::not_found(error))
+        } else {
+            catalog_error(error)
+        }
+    })?;
+    if let Some(language) = request.language.as_deref() {
+        state.language_servers().choose(language, &request.id).await;
+    }
+    state.refresh_language_servers().await;
+    let server = catalog
+        .servers
+        .iter()
+        .find(|server| server.id == request.id)
+        .ok_or_else(|| {
+            ApiError::new(AcpilotError::not_found(format!(
+                "{} in catalog",
+                request.id
+            )))
+        })?;
+    Ok(Json(catalog_summary(
+        server,
+        &root,
+        request.language.as_deref(),
+    )))
+}
+
+/// Select which server answers `language`, returning its row.
+async fn lsp_select(
+    State(state): State<AppState>,
+    Path(language): Path<String>,
+    body: Result<Json<acpilot_proto::lsp::LspSelectRequest>, JsonRejection>,
+) -> Result<Json<acpilot_proto::lsp::LspServerSummary>, ApiError> {
+    let Json(request) = body.map_err(|rejection| {
+        ApiError::new(AcpilotError::invalid(format!(
+            "the body is not a select request: {rejection}"
+        )))
+    })?;
+    state.refresh_language_servers().await;
+    let root = state.lsp_install_root();
+    let rows = state.language_servers().status().await;
+    let known = rows.iter().any(|row| {
+        row.language == language
+            && (row.program == request.id
+                || acpilot_lsp::install::installed_for(&root, &request.id, &language).is_some())
+    });
+    if !known {
+        return Err(ApiError::new(AcpilotError::not_found(format!(
+            "a language server `{}` for {language} in this build",
+            request.id
+        ))));
+    }
+    state
+        .language_servers()
+        .choose(&language, &request.id)
+        .await;
+    state.refresh_language_servers().await;
+    let pins = crate::trust::lsp_pins(&state);
+    let server = state
+        .language_servers()
+        .status()
+        .await
+        .into_iter()
+        .find(|row| row.language == language)
+        .ok_or_else(|| {
+            ApiError::new(AcpilotError::not_found(format!(
+                "a language server for {language}"
+            )))
+        })?;
+    Ok(Json(lsp_summary(
+        &server,
+        pins.get(&server.program).map(String::as_str),
+    )))
+}
+
+/// The `GET /v1/lsp/catalog` operation, for the OpenAPI document.
+#[allow(dead_code)]
+#[utoipa::path(
+    get,
+    path = "/v1/lsp/catalog",
+    tag = "lsp",
+    summary = "Language servers the signed catalog offers",
+    params(("language" = Option<String>, Query, description = "Only servers that answer this language")),
+    responses(
+        (status = 200, description = "One row per catalog server, with this host's install state", body = Vec<acpilot_proto::lsp::LspCatalogServer>),
+        (status = 502, description = "The signed catalog could not be read", body = ErrorBody)
+    )
+)]
+fn lsp_catalog_doc() {}
+
+/// The `POST /v1/lsp/install` operation, for the OpenAPI document.
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/lsp/install",
+    tag = "lsp",
+    summary = "Install a language server from the signed catalog",
+    request_body = acpilot_proto::lsp::LspInstallRequest,
+    responses(
+        (status = 200, description = "The installed catalog server", body = acpilot_proto::lsp::LspCatalogServer),
+        (status = 400, description = "The id or request is invalid", body = ErrorBody),
+        (status = 404, description = "The id is not in the catalog", body = ErrorBody),
+        (status = 502, description = "The catalog or archive could not be fetched or verified", body = ErrorBody)
+    )
+)]
+fn lsp_install_doc() {}
+
+/// The `POST /v1/lsp/servers/{language}/select` operation, for the OpenAPI document.
+#[allow(dead_code)]
+#[utoipa::path(
+    post,
+    path = "/v1/lsp/servers/{language}/select",
+    tag = "lsp",
+    summary = "Select the language server that answers a language",
+    params(("language" = String, Path, description = "LSP language id")),
+    request_body = acpilot_proto::lsp::LspSelectRequest,
+    responses(
+        (status = 200, description = "The selected row", body = acpilot_proto::lsp::LspServerSummary),
+        (status = 404, description = "No such server for that language", body = ErrorBody)
+    )
+)]
+fn lsp_select_doc() {}
 
 /// Build the HTTP router with no profile loaded.
 ///
@@ -2754,6 +3047,9 @@ pub fn router_with(state: AppState) -> Router {
         .route("/v1/permissions/{id}/resolve", post(resolve))
         .route("/v1/events", get(events))
         .route("/v1/lsp/servers", get(lsp_servers))
+        .route("/v1/lsp/servers/{language}/select", post(lsp_select))
+        .route("/v1/lsp/catalog", get(lsp_catalog))
+        .route("/v1/lsp/install", post(lsp_install))
         .merge(trust::lsp_routes())
         .merge(extensions::routes())
         .route("/v1/openapi.json", get(openapi))
@@ -2769,6 +3065,7 @@ pub fn router_with(state: AppState) -> Router {
         .merge(git::routes())
         .merge(commit::routes())
         .merge(hosts::routes())
+        .merge(logs::routes())
         .merge(providers::routes())
         .merge(recipes::routes())
         .merge(promote::routes())

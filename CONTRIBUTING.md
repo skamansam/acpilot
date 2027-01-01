@@ -80,6 +80,11 @@ sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
   libwayland-dev libfreetype-dev libfontconfig1-dev pkg-config clang
 ```
 
+On Linux, `scripts/mold-linker.sh` links with `mold` when present and falls back
+to `cc` otherwise. `sudo apt install mold` enables it for local builds. Development
+and test builds keep line tables only, so backtraces name files and lines while
+debug artifacts stay small.
+
 and `libc` held at exactly 0.2.189. The crate manifest names both, and `README.md`
 §5.4 explains why the pin exists. The `xkbcommon-x11` half of that list is not
 avoidable from this workspace. Gpui 0.2.2 asks its `xkbcommon` dependency for `x11`
@@ -194,7 +199,7 @@ convenience, not an authority. CI is what protects `main`, so if a hook ever dis
 with CI, the hook is wrong. Do not use `git commit --no-verify` to avoid a failure. The
 same command will fail in CI, and later.
 
-The toolchain is pinned in `rust-toolchain.toml`. The MSRV floor is 1.95, and our
+We pin the toolchain in `rust-toolchain.toml`. The MSRV floor is 1.99, and our
 dependencies choose it, not taste. If an upgrade raises it, that is a reviewed decision
 (README §5.9), so say so in the PR.
 

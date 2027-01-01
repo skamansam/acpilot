@@ -197,6 +197,18 @@ pub struct Shell {
     /// The daemon's transport state, as one badge. `None` means the daemon gave no
     /// host state yet, which is not the same as every host connected.
     transport: Option<TransportState>,
+    /// Every host row the daemon last listed, so Retry can name the stalled host.
+    hosts: Vec<acpilot_proto::host::HostSummary>,
+    /// A person chose Keep editing offline for this stall.
+    transport_offline: bool,
+    /// The daemon's log tail, while Inspect logs shows it.
+    logs: Option<acpilot_proto::log::LogTail>,
+    /// Whether that log panel is showing.
+    logs_open: bool,
+    /// The last answer from a transport choice, for the window to show.
+    notice: Option<String>,
+    /// Where the transport choices send a Retry or an Inspect logs request.
+    host_command: Option<std::sync::mpsc::Sender<crate::daemon::HostCommand>>,
     /// Whether the bar shows each figure's source instead of its numbers.
     stats_sources: bool,
     /// The source-control pane, when it is up.
@@ -222,6 +234,12 @@ impl Shell {
             about: false,
             integrations: Vec::new(),
             transport: None,
+            hosts: Vec::new(),
+            transport_offline: false,
+            logs: None,
+            logs_open: false,
+            notice: None,
+            host_command: None,
             stats_sources: false,
             source: None,
             commit: None,
@@ -277,16 +295,95 @@ impl Shell {
         &self.integrations
     }
 
-    /// Replace the transport badge's state.
-    ///
-    /// One word for the whole daemon, from the worst host in `GET /v1/hosts`. A
-    /// state equal to the one on screen is not a repaint: the poll asks every three
-    /// seconds and most answers say the same thing.
-    pub fn set_transport(&mut self, transport: Option<TransportState>, cx: &mut Context<Self>) {
-        if self.transport == transport {
-            return;
+    /// Where this window's transport choices send a Retry or an Inspect logs request.
+    pub fn set_host_sender(&mut self, sender: std::sync::mpsc::Sender<crate::daemon::HostCommand>) {
+        self.host_command = Some(sender);
+    }
+
+    /// Apply one answer from the host worker: rows, a log tail, or a failure.
+    pub fn apply_host_update(&mut self, update: crate::daemon::HostUpdate, cx: &mut Context<Self>) {
+        match update {
+            crate::daemon::HostUpdate::Rows(rows) => {
+                let transport =
+                    TransportState::worst(rows.iter().filter_map(|host| host.transport));
+                if self.hosts == rows && self.transport == transport {
+                    return;
+                }
+                self.hosts = rows;
+                self.transport = transport;
+                if transport == Some(TransportState::Connected) {
+                    self.transport_offline = false;
+                    self.logs_open = false;
+                }
+            }
+            crate::daemon::HostUpdate::Logs(tail) => {
+                self.logs = Some(tail);
+                self.logs_open = true;
+                self.notice = None;
+            }
+            crate::daemon::HostUpdate::Failed(message) => {
+                self.notice = Some(message);
+            }
         }
-        self.transport = transport;
+        cx.notify();
+    }
+
+    /// The worst host the daemon currently reports, when one is not connected.
+    fn stalled_host(&self) -> Option<&acpilot_proto::host::HostSummary> {
+        self.hosts.iter().find(|host| {
+            matches!(
+                host.transport,
+                Some(
+                    TransportState::Disconnected
+                        | TransportState::Degraded
+                        | TransportState::Reconciling
+                )
+            )
+        })
+    }
+
+    /// The Retry choice: ask the daemon to test the worst stalled host again.
+    pub fn retry_transport_now(&mut self, cx: &mut Context<Self>) {
+        let Some(host) = self.stalled_host().cloned() else {
+            self.notice = Some(if self.transport == Some(TransportState::Connected) {
+                "Every host is connected.".to_owned()
+            } else {
+                "No host is stalled.".to_owned()
+            });
+            cx.notify();
+            return;
+        };
+        if let Some(command) = &self.host_command {
+            let _ = command.send(crate::daemon::HostCommand::Retry(host.id.clone()));
+            self.notice = Some(format!("Testing {}…", host.label));
+        } else {
+            self.notice = Some("This window has no host connection.".to_owned());
+        }
+        cx.notify();
+    }
+
+    /// The Keep editing offline choice: the outbox already keeps saves.
+    pub fn keep_editing_offline_now(&mut self, cx: &mut Context<Self>) {
+        if self.transport == Some(TransportState::Connected) {
+            self.notice = Some("Every host is connected.".to_owned());
+        } else {
+            self.transport_offline = true;
+            self.notice = Some(
+                "Editing offline: saves wait in the daemon outbox and flush when the host answers."
+                    .to_owned(),
+            );
+        }
+        cx.notify();
+    }
+
+    /// The Inspect logs choice: read the daemon's newest log lines.
+    pub fn inspect_logs_now(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = &self.host_command {
+            let _ = command.send(crate::daemon::HostCommand::Logs);
+            self.notice = Some("Reading the daemon log…".to_owned());
+        } else {
+            self.notice = Some("This window has no host connection.".to_owned());
+        }
         cx.notify();
     }
 
@@ -294,6 +391,18 @@ impl Shell {
     #[must_use]
     pub fn transport(&self) -> Option<TransportState> {
         self.transport
+    }
+
+    /// Whether the log panel is showing, for tests and callers drawing ahead.
+    #[must_use]
+    pub fn showing_logs(&self) -> bool {
+        self.logs_open && self.logs.is_some()
+    }
+
+    /// The last answer from a transport choice, for tests drawing ahead.
+    #[must_use]
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
     /// Whether the bar is showing provenance instead of figures.
@@ -780,6 +889,18 @@ impl Shell {
                 self.palette = None;
                 self.toggle_source_now(cx);
             }
+            CommandId::RetryHost => {
+                self.palette = None;
+                self.retry_transport_now(cx);
+            }
+            CommandId::KeepEditingOffline => {
+                self.palette = None;
+                self.keep_editing_offline_now(cx);
+            }
+            CommandId::InspectLogs => {
+                self.palette = None;
+                self.inspect_logs_now(cx);
+            }
             CommandId::Quit => cx.quit(),
         }
     }
@@ -817,6 +938,10 @@ impl Shell {
     fn dismiss_about(&mut self, _: &DismissAbout, _window: &mut Window, cx: &mut Context<Self>) {
         if self.about {
             self.about = false;
+            cx.notify();
+        }
+        if self.logs_open {
+            self.logs_open = false;
             cx.notify();
         }
     }
@@ -1117,25 +1242,69 @@ impl Render for Shell {
             .map(|row| Segment::of(row, self.stats_sources))
             .collect();
 
-        // The daemon's reading of its transports, as one word. Never a dialog: a
-        // stalled host does not take the keyboard away from the window (P19-7).
-        let transport_badge: Option<AnyElement> = match self.transport {
-            None | Some(TransportState::Connected) => None,
-            Some(state) => {
-                let (label, colour) = match state {
-                    TransportState::Connected => ("connected", theme.ui(UiToken::TextMuted)),
-                    TransportState::Degraded => ("degraded", theme.ui(UiToken::Warning)),
-                    TransportState::Disconnected => ("disconnected", theme.ui(UiToken::Danger)),
-                    TransportState::Reconciling => ("reconnecting", theme.ui(UiToken::AccentHigh)),
-                };
-                Some(
+        // The daemon's reading of its transports, as one word and three choices.
+        // Never a dialog: a stalled host does not take the keyboard away from the
+        // window (P19-7). The palette carries the same three choices from the
+        // keyboard.
+        let stalled = matches!(
+            self.transport,
+            Some(
+                TransportState::Degraded
+                    | TransportState::Disconnected
+                    | TransportState::Reconciling
+            )
+        );
+        let transport_badge: Option<AnyElement> = if stalled {
+            let state = self.transport.unwrap_or(TransportState::Connected);
+            let (label, colour) = match state {
+                TransportState::Connected => ("connected", theme.ui(UiToken::TextMuted)),
+                TransportState::Degraded => ("degraded", theme.ui(UiToken::Warning)),
+                TransportState::Disconnected => ("disconnected", theme.ui(UiToken::Danger)),
+                TransportState::Reconciling => ("reconnecting", theme.ui(UiToken::AccentHigh)),
+            };
+            let mut row = div().flex().flex_row().items_center().gap(px(8.0)).child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(colour))
+                    .child(SharedString::from(label)),
+            );
+            if self.transport_offline {
+                row = row.child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(colour))
+                        .text_color(rgb(theme.ui(UiToken::TextMuted)))
+                        .child(SharedString::from("editing offline")),
+                );
+            } else {
+                let choice = |id: &'static str, label: &'static str| {
+                    div()
+                        .id(id)
+                        .px(px(6.0))
+                        .rounded(px(4.0))
+                        .border(px(1.0))
+                        .border_color(rgb(theme.ui(UiToken::Border)))
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme.ui(UiToken::AccentHigh)))
                         .child(SharedString::from(label))
-                        .into_any_element(),
-                )
+                };
+                row = row
+                    .child(choice("transport-retry", "Retry").on_click(
+                        cx.listener(|this, _event, _window, cx| this.retry_transport_now(cx)),
+                    ))
+                    .child(
+                        choice("transport-offline", "Keep editing offline").on_click(cx.listener(
+                            |this, _event, _window, cx| {
+                                this.keep_editing_offline_now(cx);
+                            },
+                        )),
+                    )
+                    .child(choice("transport-logs", "Inspect logs").on_click(
+                        cx.listener(|this, _event, _window, cx| this.inspect_logs_now(cx)),
+                    ));
             }
+            Some(row.into_any_element())
+        } else {
+            None
         };
 
         let palette_rows: Vec<(usize, CommandId, String, String, bool)> = self
@@ -1604,6 +1773,81 @@ impl Render for Shell {
                 .into_any_element()
         });
 
+        let notice_panel = self.notice.clone().map(|text| {
+            div()
+                .px(px(12.0))
+                .py(px(6.0))
+                .text_size(px(11.0))
+                .text_color(rgb(theme.ui(UiToken::TextMuted)))
+                .child(SharedString::from(text))
+                .into_any_element()
+        });
+
+        let logs_view = if self.logs_open {
+            self.logs.clone()
+        } else {
+            None
+        };
+        let logs_panel = logs_view.map(|tail| {
+            let shown: Vec<String> = tail
+                .lines
+                .iter()
+                .rev()
+                .take(32)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            div()
+                .id("transport-log")
+                .p(px(16.0))
+                .bg(rgb(theme.ui(UiToken::BgPanel)))
+                .border(px(1.0))
+                .border_color(rgb(theme.ui(UiToken::Accent)))
+                .text_color(rgb(theme.ui(UiToken::Text)))
+                .child(
+                    div()
+                        .text_size(px(16.0))
+                        .child(SharedString::from("Daemon log")),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme.ui(UiToken::TextMuted)))
+                        .child(SharedString::from(tail.path)),
+                )
+                .children(
+                    shown
+                        .into_iter()
+                        .map(|line| div().text_size(px(11.0)).child(SharedString::from(line))),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme.ui(UiToken::TextMuted)))
+                        .child(SharedString::from(if tail.truncated {
+                            "newer lines only · escape closes"
+                        } else {
+                            "escape closes"
+                        })),
+                )
+                .child(
+                    div()
+                        .id("transport-log-close")
+                        .mt(px(12.0))
+                        .p(px(8.0))
+                        .bg(rgb(theme.ui(UiToken::Accent)))
+                        .text_color(rgb(theme.ui(UiToken::Bg)))
+                        .child(SharedString::from("Close (escape)"))
+                        .on_click(cx.listener(|this, _event, _window, cx| {
+                            this.logs_open = false;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        });
+
         let about_panel = about_open.then(|| {
             let lines: Vec<(usize, String, String)> = about_lines()
                 .into_iter()
@@ -1700,8 +1944,11 @@ impl Render for Shell {
             .on_action(cx.listener(Self::quit))
             .on_key_down(cx.listener(Self::key_down))
             .child(header)
+            .children(notice_panel)
             .children(palette_panel)
-            .child(if let Some(composer) = composer_panel {
+            .child(if let Some(logs) = logs_panel {
+                logs
+            } else if let Some(composer) = composer_panel {
                 composer
             } else if let Some(source) = source_panel {
                 source
@@ -2314,5 +2561,63 @@ mod drawn {
             })
         });
         assert_eq!(state, (true, false), "About on top, palette closed");
+    }
+
+    /// The three transport choices send the requests they name, and the log answer
+    /// opens a panel instead of a modal.
+    #[gpui::test]
+    async fn the_transport_choices_do_what_they_say(cx: &mut gpui::TestAppContext) {
+        let visual = cx.add_empty_window();
+        let shell = visual.update(|_window, cx| cx.new(|cx| Shell::new(Vec::new(), theme(), cx)));
+        let (commands, sent) = std::sync::mpsc::channel();
+
+        visual.update(|_window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.set_host_sender(commands);
+                shell.apply_host_update(
+                    crate::daemon::HostUpdate::Rows(vec![acpilot_proto::host::HostSummary {
+                        id: "ssh:box".to_owned(),
+                        label: "box".to_owned(),
+                        kind: acpilot_proto::host::HostKind::Ssh,
+                        connected: true,
+                        transport: Some(TransportState::Degraded),
+                        capabilities: None,
+                    }]),
+                    cx,
+                );
+                shell.retry_transport_now(cx);
+                shell.keep_editing_offline_now(cx);
+                shell.inspect_logs_now(cx);
+            });
+        });
+
+        assert_eq!(
+            sent.try_recv().ok(),
+            Some(crate::daemon::HostCommand::Retry("ssh:box".to_owned())),
+            "Retry names the stalled host"
+        );
+        assert_eq!(
+            sent.try_recv().ok(),
+            Some(crate::daemon::HostCommand::Logs),
+            "Inspect logs asks for the daemon log"
+        );
+        assert!(visual.update(|_window, cx| shell.read(cx).notice().is_some()));
+
+        visual.update(|_window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.apply_host_update(
+                    crate::daemon::HostUpdate::Logs(acpilot_proto::log::LogTail {
+                        path: "/tmp/acpilotd.jsonl".to_owned(),
+                        lines: vec!["a stalled helper".to_owned()],
+                        truncated: false,
+                    }),
+                    cx,
+                );
+            });
+        });
+        assert!(
+            visual.update(|_window, cx| shell.read(cx).showing_logs()),
+            "the log tail opens the panel"
+        );
     }
 }

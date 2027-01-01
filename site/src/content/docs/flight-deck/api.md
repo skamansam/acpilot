@@ -21,9 +21,12 @@ POST /v1/agents/{id}/trust      # record the current binary as approved
 GET /v1/permissions?status=pending
 POST /v1/permissions/{id}/resolve
 GET /v1/lsp/servers             # one row per language; POST .../{language}/trust pins it
+GET /v1/lsp/catalog             # signed catalog rows for a language; POST /v1/lsp/install downloads one
+POST /v1/lsp/servers/{language}/select   # choose the server that answers a language
 GET /v1/files/references        # scoped references, from a server or the parse tree
 GET /v1/project/map             # the map the agent wrote under .acpilot/
 GET/POST /v1/hosts              # list or add an SSH or WSL host; /test asks it again
+GET /v1/logs                    # newest lines of the daemon's JSON log, for Inspect logs
 GET/POST /v1/workspaces         # list the workspaces, or open one on this host or another
 GET/POST /v1/providers          # PATCH/DELETE one; /probe asks it again
 GET /v1/models                  # what the enabled providers report now
@@ -33,6 +36,8 @@ GET /v1/sessions                # POST starts one; prompt, cancel, and an SSE tr
 GET /v1/terminals?session=      # POST starts one; WS /v1/terminals/{id}/attach is the pane
 GET /v1/files?path=             # PUT writes it back with `if_match`; /v1/files/list for directories
 POST /v1/files/format           # the daemon's language server; unchanged text with a reason when none
+POST /v1/files/hover            # the language server's answer at the caret, cancelled by a newer position
+POST /v1/files/completion       # completion rows at the caret, cancelled by a newer position
 GET/POST /v1/files/outbox       # holds a save the host could not take; /flush writes the ones still matching
 GET/POST /v1/profiles           # PATCH/DELETE one; /preferences reads or changes the cascade; /export is keyring-safe
 GET /v1/git/status              # status, diff, tree and log from the host's git; paths are repo-relative

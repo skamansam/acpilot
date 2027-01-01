@@ -12,6 +12,11 @@ The terminal UI is the primary interface, not the fallback. It runs over an SSH
 session, inside tmux, on a machine with no GPU. It is also the reason the daemon
 exists: close the laptop, reconnect, and the turn is still running.
 
+A Forge document on the ratatui base describes the shell. It includes the menu
+bar, the open menu, the status line, the stats bar, the pane columns and the tab
+strip. The default build renders from that document. A build with
+`--no-default-features` keeps the hand-drawn fallback (ADR 0018).
+
 [The showcase](/acpilot/showcase/) replays its screens in a browser. The frames
 are painted by this crate, in any theme, including one solved from a pair of
 colours you pick.
@@ -22,7 +27,7 @@ colours you pick.
 flowchart LR
     files["files<br/>tree + git state"] -->|open| editor["editor<br/>rope + tree-sitter"]
     agents["agents<br/>sessions · transcript · composer"] -->|proposed diffs| editor
-    editor --> status["status line<br/>mode · position · profile · LSP"]
+    editor --> status["status line<br/>mode · position · profile · LSB"]
 ```
 
 Panels are the same three in every UI: files, text, agents. The mental model
@@ -89,18 +94,31 @@ not once one does.
 
 The editor is the middle of the window, and the columns either side hold panels.
 `Alt-P` opens the Panels menu, which says which panel is on which side. A row is a
-place (`File manager on the right`). Two panels on one side share the column, and
-the arrangement is remembered with the divider widths. Five panels are built
+place (`File manager on the right`). Two panels on one side share the column.
+The client remembers the arrangement with the divider widths. Six panels exist
 today.
 
 | Panel | What it answers | State |
 | --- | --- | --- |
 | **File manager** | where the files are, what git says changed about them, and a find over paths and contents | built |
+| **Source control** | which files changed. `F6` opens the panel. A button at the top switches tree and flat view. A click or `Enter` opens the diff in the preview tab, and a double click or `Ctrl-Enter` opens a normal diff tab | built |
 | **Outline** | what the open buffer defines, from the grammar it is highlighted with. `Enter` on a row puts the caret on the definition's line | built |
 | **Assistant** | the sessions, the open transcript and the composer, the agent's half of the window, shown once an agent is chosen | built |
 | **Project map** | what the workspace is *for*: what each area is for, which path it owns, and what it depends on. The area the open file is in is opened under the list | built |
 | **Wiki** | one linked page per subsystem, written from the code so the repository explains itself | <span class="pill pill--hangar">hangar</span> |
 | **References** | every real use of the identifier under the caret, without the language's own noise. `Enter` on a row opens the file at the use | built |
+
+A single click on a file or a changed path opens the preview tab. Only one
+preview tab exists. The next single click replaces it, and its name is italic.
+The first edit, a double click on the file or tab, or `Ctrl-Enter` makes it a
+normal tab. Every tab has a close button, and `Ctrl-W` closes the active tab.
+
+The language badge (LSB) is at the right end of the status line. It names the
+open file's language and its server. A click on the badge opens the
+language-server picker for that language. `j`/`k` or the arrows choose a row.
+`Enter` selects an installed server, or downloads a missing one from the signed
+catalog and then selects it. `Esc` closes the picker. The badge is a second path
+to the same action, so every stop has a key.
 
 The one still in the hangar is a panel rather than a screen for the same reason the
 others are. It answers a question about *this* workspace while a file is open. It

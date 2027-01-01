@@ -100,6 +100,35 @@ Until inotify-over-SSH exists, a remote workspace watches by polling (500 ms,
 coalesced) with ETag revalidation. The UI shows a "remote" indicator. A stale
 tree that looks live is worse than a tree that admits it is a poll.
 
+## The transport badge
+
+The daemon names the state of each host. Each client draws one word from that
+state. The client does not run its own timer, so all three surfaces agree.
+
+| Badge | What it means | What to do |
+| --- | --- | --- |
+| no word | `connected`. The daemon heard from the host. | Nothing. The connection dot alone carries the state. |
+| `degraded` | A ping got no answer in time, or a call in flight used its 20 s budget. The workspace, buffer and terminal stay open. | Keep editing. A refused save waits in the outbox and flushes when the host answers. Do not restart the daemon. |
+| `disconnected` | A pipe ended, a child exited, or a person aborted the host. Remote sync stops. | Wait for a reconnect. The next call tries again when the host is reachable. Edits stay in the outbox. |
+| `reconnecting` | The daemon is dialing or replaying. The wire calls this `reconciling`. | Wait. The state returns to `connected` after the replay. |
+
+The design note names three choices for a stalled host: **Retry**, **Keep
+editing offline** and **Inspect logs**. Take **Retry** when the host is
+reachable again. Take **Keep editing offline** while the host is away, because
+a save waits in the outbox. Take **Inspect logs** when the state does not clear.
+
+All three clients draw the choices (P19-7). In the TUI they are in the Transport
+menu (`F9`). In the desktop window they sit beside the badge in the header and in
+the command palette. In the browser the badge is a button that opens them. None
+of them is a modal.
+
+- **Retry** tests the worst stalled host again through
+  `POST /v1/hosts/{id}/test`.
+- **Keep editing offline** keeps the workspace open and says that saves wait in
+  the daemon outbox.
+- **Inspect logs** shows the newest lines of the daemon's JSON log from
+  `GET /v1/logs`.
+
 ## Status
 
 Not started. The design phase's P0-4 proves ACP over an SSH exec channel. P0-5

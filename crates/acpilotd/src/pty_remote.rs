@@ -214,6 +214,13 @@ impl RemotePty {
         self.queued.skipped()
     }
 
+    /// The queue the helper's output waits in, shared with the screen pump. That
+    /// lets a frame report both counts: what this queue dropped and what the pump
+    /// dropped.
+    pub(crate) fn queue(&self) -> Arc<ScreenQueue> {
+        Arc::clone(&self.queued)
+    }
+
     /// What the program exited with, once the host has said so.
     pub(crate) fn exit_code(&self) -> Option<i32> {
         (*self.exit.lock().unwrap_or_else(PoisonError::into_inner)).flatten()
@@ -315,8 +322,9 @@ fn dispatch(
                 let Some(data) = value["params"]["data"].as_str() else {
                     continue;
                 };
+                let skipped = value["params"]["skipped"].as_u64().unwrap_or(0);
                 match base64::decode(data) {
-                    Ok(chunk) => bytes.push(chunk),
+                    Ok(chunk) => bytes.push_with_skipped(chunk, skipped),
                     // Our own helper wrote it; a chunk that does not decode is a decoder
                     // that is wrong, and dropping it is better than printing garbage a
                     // person would take for their shell.
@@ -360,9 +368,8 @@ const QUEUED_BYTES: usize = 1 << 20;
 /// A channel cannot do this. It either grows without bound or blocks the helper's
 /// reader, and a blocked reader stops the replies that a keystroke is waiting on.
 /// So the queue keeps a byte budget, drops whole chunks from the front, and counts
-/// what it dropped. The daemon's local terminal makes the same trade one layer up
-/// (see `crate::terminals`). There, the daemon tells a pane that falls behind a
-/// broadcast to attach again.
+/// what it dropped. The daemon makes the same trade in its coalescing pump
+/// (see `crate::terminal_output`), and combines both counts on the frames it sends.
 #[derive(Debug, Default)]
 struct Pending {
     chunks: VecDeque<Vec<u8>>,
@@ -373,7 +380,7 @@ struct Pending {
 
 /// A mutex over [`Pending`], with a condvar so a reader can wait without spinning.
 #[derive(Debug, Default)]
-struct ScreenQueue {
+pub(crate) struct ScreenQueue {
     pending: Mutex<Pending>,
     ready: Condvar,
 }
@@ -384,11 +391,18 @@ impl ScreenQueue {
     }
 
     /// Add one chunk, dropping the oldest if the queue is over budget.
+    #[cfg(test)]
     fn push(&self, chunk: Vec<u8>) {
+        self.push_with_skipped(chunk, 0);
+    }
+
+    /// Add one chunk and any bytes the helper already dropped before it.
+    fn push_with_skipped(&self, chunk: Vec<u8>, skipped: u64) {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if pending.closed {
             return;
         }
+        pending.skipped = pending.skipped.saturating_add(skipped);
         pending.bytes += chunk.len();
         pending.chunks.push_back(chunk);
         // The queue keeps at least one chunk. A single read larger than the budget is
@@ -432,7 +446,7 @@ impl ScreenQueue {
     }
 
     /// Bytes a slow pane cost, for a UI or a test to report.
-    fn skipped(&self) -> u64 {
+    pub(crate) fn skipped(&self) -> u64 {
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

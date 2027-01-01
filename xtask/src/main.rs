@@ -77,12 +77,15 @@ enum Task {
     /// this task, three of that job's steps were raw cargo lines. Now the feature
     /// pair and the order are written once.
     GuiCheck,
-    /// The Forge-dependent half of `acpilot-widgets` alone: its lint and its tests.
+    /// The Forge-dependent code alone: `acpilot-widgets`' `forge` feature
+    /// (gpui-kit base) and `acpilot-tui`'s `forge` feature (ratatui base).
     ///
     /// CI's `forge` job runs this. The workspace gate cannot, because the `forge`
-    /// feature is off by default, so a plain `cargo test` compiles no graphics
-    /// stack. ADR 0017 keeps the renderer behind that feature until a host draws
-    /// it, and this task is what stops it from rotting unwatched.
+    /// features are off by default, so a plain `cargo test` compiles no Forge
+    /// runtime. ADR 0017 and ADR 0018 keep the renderers behind those features,
+    /// and this task is what stops them from rotting unwatched. The two runs are
+    /// separate cargo calls because the Forge base features are mutually
+    /// exclusive in one build.
     ForgeCheck,
     /// Build a client, or the daemon it talks to, without running anything.
     ///
@@ -677,12 +680,13 @@ const GUI_CLIPPY: [&str; 9] = [
     "warnings",
 ];
 
-/// The `forge` feature's half of the gate: the lint that compiles it, and its tests.
+/// The `forge` features' half of the gate: the lint that compiles them, and the
+/// tests beside them.
 ///
-/// This is the whole of CI's `forge` job. The feature links `gpui-forge-runtime`, so
-/// the workspace gate never builds it: `forge` is off by default, and a plain
-/// `cargo test` needs no graphics stack. The catalog test is outside the feature and
-/// runs in the workspace gate already. This covers the element code.
+/// This is the whole of CI's `forge` job. The workspace gate never builds these
+/// features: both are off by default. The two crates run in separate cargo calls
+/// because `base-gpui-kit` and `base-ratatui` are mutually exclusive in one build.
+/// The catalog tests outside the features run in the workspace gate already.
 fn check_forge() -> bool {
     let mut clippy = Command::new(env!("CARGO"));
     clippy.args(FORGE_CLIPPY);
@@ -690,9 +694,27 @@ fn check_forge() -> bool {
         return false;
     }
 
+    let mut tui_clippy = Command::new(env!("CARGO"));
+    tui_clippy.args(FORGE_TUI_CLIPPY);
+    if !run_step("clippy (forge tui)", tui_clippy) {
+        return false;
+    }
+
     let mut tests = Command::new(env!("CARGO"));
     tests.args(["test", "-p", "acpilot-widgets", "--features", "forge"]);
-    run_step("test (forge)", tests)
+    if !run_step("test (forge)", tests) {
+        return false;
+    }
+
+    let mut tui_tests = Command::new(env!("CARGO"));
+    tui_tests.args(["test", "-p", "acpilot-tui", "--features", "forge"]);
+    if !run_step("test (forge tui)", tui_tests) {
+        return false;
+    }
+
+    let mut showcase = Command::new(env!("CARGO"));
+    showcase.args(["test", "-p", "acpilot-showcase", "--features", "forge"]);
+    run_step("test (forge showcase)", showcase)
 }
 
 /// The clippy run for the `forge` feature, in the shape of `GUI_CLIPPY`.
@@ -700,6 +722,19 @@ const FORGE_CLIPPY: [&str; 9] = [
     "clippy",
     "-p",
     "acpilot-widgets",
+    "--features",
+    "forge",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
+];
+
+/// The clippy run for the TUI's `forge` feature on the ratatui base.
+const FORGE_TUI_CLIPPY: [&str; 9] = [
+    "clippy",
+    "-p",
+    "acpilot-tui",
     "--features",
     "forge",
     "--all-targets",
@@ -3844,6 +3879,15 @@ end
         assert!(
             FORGE_CLIPPY.contains(&"forge") && FORGE_CLIPPY.contains(&"--all-targets"),
             "the lint sees the feature and every target"
+        );
+        assert!(
+            FORGE_TUI_CLIPPY.contains(&"forge") && FORGE_TUI_CLIPPY.contains(&"--all-targets"),
+            "the TUI lint sees the feature and every target"
+        );
+        assert_eq!(
+            FORGE_TUI_CLIPPY[1..3],
+            ["-p", "acpilot-tui"],
+            "the TUI lint is the TUI's"
         );
     }
 

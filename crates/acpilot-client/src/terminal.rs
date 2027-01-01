@@ -62,6 +62,8 @@ pub enum TerminalEvent {
         cols: u16,
         /// Rows the bytes were laid out at.
         rows: u16,
+        /// Bytes the daemon dropped before this frame because it fell behind.
+        skipped: u64,
     },
     /// Screen bytes: the replay first, then every chunk as it is produced.
     Data(Vec<u8>),
@@ -169,8 +171,18 @@ impl Terminal {
                                 seq,
                             }));
                         }
-                        Ok(TerminalNotice::Frame { seq, cols, rows }) => {
-                            return Ok(Some(TerminalEvent::Frame { seq, cols, rows }));
+                        Ok(TerminalNotice::Frame {
+                            seq,
+                            cols,
+                            rows,
+                            skipped,
+                        }) => {
+                            return Ok(Some(TerminalEvent::Frame {
+                                seq,
+                                cols,
+                                rows,
+                                skipped,
+                            }));
                         }
                         Ok(TerminalNotice::Exit { code }) => {
                             return Ok(Some(TerminalEvent::Exit { code }));

@@ -15,6 +15,17 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant 5 is maintained inside zbus 6; secret-service still pins zbus 5" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 is maintained inside zbus 6; secret-service still pins zbus 5" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 is maintained inside zbus 6; secret-service still pins zbus 5" },
+  # RUSTSEC-2026-0724 (2026-12-27) says zbus 5 stops reading when a message has
+  # an unknown header field. The fix is zbus 6.9.0. `keyring` 4.2.0 pins the zbus 5
+  # store, and no newer keyring release exists. The crate is reachable only
+  # through the Secret Service keyring client. Revisit when `keyring` moves to
+  # zbus 6.
+  { id = "RUSTSEC-2026-0724", reason = "keyring 4.2 pins zbus 5; no upgrade exists until keyring moves to zbus 6" },
+  # RUSTSEC-2026-0733 (2026-01-25) says eventsource-stream 0.2.3 panics on a
+  # stream that starts with a UTF-8 byte order mark. No release fixes it.
+  # `acpilot-client` removes the mark in `strip_bom` before the parser reads the
+  # stream. Revisit when eventsource-stream publishes the upstream fix.
+  { id = "RUSTSEC-2026-0733", reason = "acpilot-client strips the mark before parsing; no fixed release exists" },
   # RUSTSEC-2026-0543 (2026-11-17) says every chrono version is unmaintained. It
   # arrives through `trash`, which formats the deletion timestamp it hands the OS
   # trash and offers no alternative. The code path here is a timestamp, not a parser
@@ -44,10 +55,20 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+# `ratatui-markdown` declares `LicenseRef-sysl-1.0`. SySL 1.0 grants the same
+# rights as Apache-2.0 and permits Apache-2.0 distribution when the reader
+# keeps the notice in README §14. The hash pins the LICENSE text cargo-deny
+# reads.
+[[licenses.clarify]]
+crate = "ratatui-markdown"
+expression = "Apache-2.0"
+license-files = [{ path = "LICENSE", hash = 0xefacdff5 }]
+
 # The allow-list is intentionally broader than today's graph: adding a dependency
 # should not fail on a licence we already decided is fine. Unused entries are not
 # worth a warning on every run.
-unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "warn"

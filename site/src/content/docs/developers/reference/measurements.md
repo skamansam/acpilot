@@ -32,9 +32,11 @@ concept names its original file under `sources`.
 | [pty-agents](../../measurements/pty-agents/) | Design phase's task P0-2 — a program as an agent: three TUIs under one PTY driver |
 | [ratcn](../../measurements/ratcn/) | ratcn: theming, and what adopting it would take |
 | [release-download](../../measurements/release-download/) | A release download that stops early |
+| [resilient-transport](../../measurements/resilient-transport/) | P19-8 — the thresholds and the numbers the transport states rest on |
 | [resources](../../measurements/resources/) | Every program's CPU and memory |
 | [ssh-agent](../../measurements/ssh-agent/) | Design phase's task P0-4 — ACP over an SSH channel, and a PTY beside it |
 | [stale-branch-audit](../../measurements/stale-branch-audit/) | Stale branch audit: what `main` holds |
+| [terminal-coalescing](../../measurements/terminal-coalescing/) | P19-4 — a 100 MB terminal flood, bounded frames and typing |
 | [transport](../../measurements/transport/) | P19-8 — stall detection and recovery on the call path |
 | [transport-heartbeat](../../measurements/transport-heartbeat/) | P19-2 — an idle helper that stops, and continues |
 | [tui-shell](../../measurements/tui-shell/) | The TUI shell: a design pass |

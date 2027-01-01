@@ -376,6 +376,42 @@ expression: canonical(document)
         ],
         "type": "string"
       },
+      "CompletionItem": {
+        "description": "One completion row a language server offered.",
+        "properties": {
+          "detail": {
+            "description": "Extra information for the row, when the server sends some.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "insert_text": {
+            "description": "The text an editor inserts, when it differs from the label.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "The protocol's completion kind number, when the server names one.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "The text a popup lists for this row.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "ContextBudget": {
         "description": "The budget for one run, in tokens except where stated.",
         "properties": {
@@ -1231,6 +1267,37 @@ expression: canonical(document)
         ],
         "type": "string"
       },
+      "FileCompletion": {
+        "description": "What a language server offers at the caret.\n\n`server` absent means nothing answered, for the same reasons as\n[`FileHover::server`].",
+        "properties": {
+          "encoding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionEncoding",
+                "description": "The encoding the server chose, when a server answered."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "description": "The rows the server offered, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/CompletionItem"
+            },
+            "type": "array"
+          },
+          "server": {
+            "description": "The command that answered, when one did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "FileContent": {
         "description": "File contents plus the token needed to write them back.",
         "properties": {
@@ -1399,6 +1466,37 @@ expression: canonical(document)
           "path",
           "text"
         ],
+        "type": "object"
+      },
+      "FileHover": {
+        "description": "What the language server says about the token under the caret.\n\n`server` absent means nothing answered: no server for the language, none\ninstalled, a server that would not start, or a request a newer cursor\nposition cancelled. `contents` absent is a server saying it has nothing to\nshow, which is an answer rather than a failure.",
+        "properties": {
+          "contents": {
+            "description": "The text to show, when the server has something to show.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encoding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionEncoding",
+                "description": "The encoding the server chose, when a server answered."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server": {
+            "description": "The command that answered, when one did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "FileRenameRequest": {
@@ -1966,6 +2064,94 @@ expression: canonical(document)
         ],
         "type": "object"
       },
+      "LspCatalogServer": {
+        "description": "One language server the signed catalog offers, as `GET /v1/lsp/catalog`\nreports it.",
+        "properties": {
+          "id": {
+            "description": "Catalog id, the argument to `POST /v1/lsp/install`.",
+            "type": "string"
+          },
+          "installed": {
+            "description": "Whether this host already has a managed install or the executable on\n`PATH`.",
+            "type": "boolean"
+          },
+          "languages": {
+            "description": "LSP language ids this server answers.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "license": {
+            "description": "SPDX expression or a short licence name.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human name.",
+            "type": "string"
+          },
+          "redistributable": {
+            "description": "Whether the project's licence permits redistributing a build.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Newest published version, absent when the catalog publishes no version.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "languages",
+          "license",
+          "redistributable",
+          "installed"
+        ],
+        "type": "object"
+      },
+      "LspInstallRequest": {
+        "description": "Request body for `POST /v1/lsp/install`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id to install.",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language to select for after the install.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Version to install. The newest published when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "LspSelectRequest": {
+        "description": "Request body for `POST /v1/lsp/servers/{language}/select`.",
+        "properties": {
+          "id": {
+            "description": "Catalog id or program-backed server id to select for the language.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "LspServerStatus": {
         "description": "Lifecycle state of a language server.",
         "enum": [
@@ -2007,6 +2193,10 @@ expression: canonical(document)
             "$ref": "#/components/schemas/String",
             "description": "Server identifier."
           },
+          "installed": {
+            "description": "Whether this host has the row's program on `PATH` or in a managed catalog\ninstall.",
+            "type": "boolean"
+          },
           "languages": {
             "description": "Language identifiers this server is attached to.",
             "items": {
@@ -2032,7 +2222,8 @@ expression: canonical(document)
           "id",
           "languages",
           "command",
-          "status"
+          "status",
+          "installed"
         ],
         "type": "object"
       },
@@ -2656,6 +2847,39 @@ expression: canonical(document)
           "utf16"
         ],
         "type": "string"
+      },
+      "PositionRequest": {
+        "description": "Request body for `POST /v1/files/hover` and `POST /v1/files/completion`.\n\nThe path names the file and the offset names the caret in that file. The offset\ncounts characters, because a pane places a caret on a glyph. The text is the\nopen buffer when the client has one. The answer is then about what the person\nsees, not about the last save.",
+        "properties": {
+          "offset": {
+            "description": "The caret's offset in the file, counted in characters.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The file the caret is in, workspace-relative.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The buffer as the editor holds it. Absent means the file on disk.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "description": "Workspace id, when the client names one. The daemon serves exactly one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "offset"
+        ],
+        "type": "object"
       },
       "Preferences": {
         "description": "Editor and UI preferences, per profile.\n\nDefaults are data (`defaults.toml`), not code: adding a preference should be a\none-line change that every UI picks up, and unknown keys are reported rather\nthan ignored.",

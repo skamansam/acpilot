@@ -138,11 +138,22 @@ fn a_reattach_hands_the_relay_the_frames_the_pane_missed() {
     terminal.write(b"alpha\n").expect("the shell takes input");
     let printed = wait_for_seq(&terminal, opened + 1);
 
-    // The pane is away for this one.
+    // The pane is away for this one. The screen showing the word is the fact to
+    // wait for: coalescing can split one line across frames or merge two.
     terminal
         .write(b"beta\n")
         .expect("a viewer types while it is away");
-    let head = wait_for_seq(&terminal, printed + 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let replay = terminal.attach(None).replay.expect("the screen replay");
+        if String::from_utf8_lossy(&replay).contains("beta") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the screen never showed beta");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let head = terminal.attach(None).seq;
+    assert!(head > printed, "beta published no frame after the cursor");
 
     let resumed = terminal.attach(Some(printed));
     assert!(
@@ -208,6 +219,7 @@ fn a_reattach_hands_the_relay_the_frames_the_pane_missed() {
             cols,
             rows,
             bytes,
+            skipped: _,
         } = frame
         else {
             panic!("the pane was told the program ended");
@@ -257,6 +269,7 @@ async fn a_reconnect_names_its_cursor_and_gets_only_what_it_missed() {
         seq: frame,
         cols,
         rows,
+        skipped: _,
     } = notice(&mut socket).await
     else {
         panic!("the frame that resumes the cursor is not named");

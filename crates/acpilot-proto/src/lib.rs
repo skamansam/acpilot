@@ -18,6 +18,7 @@ pub mod extension;
 pub mod file;
 pub mod git;
 pub mod host;
+pub mod log;
 pub mod lsp;
 pub mod model;
 pub mod permission;
@@ -87,6 +88,10 @@ pub const API_PREFIX: &str = "/v1";
         file::DiagnosticSeverity,
         file::FileDiagnostics,
         file::DiagnosticsRequest,
+        file::PositionRequest,
+        file::FileHover,
+        file::CompletionItem,
+        file::FileCompletion,
         file::FileFormatRequest,
         file::FileFormat,
         file::LineChange,
@@ -128,6 +133,9 @@ pub const API_PREFIX: &str = "/v1";
         profile::PreferencesPatch,
         lsp::LspServerSummary,
         lsp::LspServerStatus,
+        lsp::LspCatalogServer,
+        lsp::LspInstallRequest,
+        lsp::LspSelectRequest,
         lsp::PositionEncoding,
         model::ProviderKind,
         model::ProviderStatus,

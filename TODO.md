@@ -16,10 +16,14 @@ interfaces, zero rewrites.**
   `P14` studio, `P15` forge, `P18` project identity, `P19` resilient transport.
 - `P16` and `P17` are taken. They belong to two proposals that live on the board
   and not in this file: Checkride (epic #310) and the UI foundation review
-  (#332). The review's decision landed on 2026-12-12 as ADR 0016, and its
-  remaining items are issues #435 to #437. ADR 0017 pins Forge's schema crate at
-  1.1.2 and records what the renderer still waits for. A new phase takes the next
-  free number, which is why the two design notes below landed as `P18` and `P19`.
+  (#332). ADR 0016 records the review decision. ADR 0017 pins Forge's schema
+  crate at 1.1.2 and records the renderer. ADR 0018 records that Forge's ratatui
+  base now hosts the TUI, so the TUI migrates to a Forge document. The remaining
+  items are issues #435 to #437 and the TUI migration in issue #449. The Forge
+  ratatui host and document now draw the default TUI shell. The hand-drawn shell
+  stays as the `--no-default-features` fallback. A new phase
+  takes the next free number, which is why the two design notes below landed as
+  `P18` and `P19`.
 - A phase is done when every box is checked **and** the phase's acceptance test passes.
 - "DoD" (definition of done) is stated per phase. It is deliberately testable.
 - Anything marked **[decide]** needs a short ADR in `site/src/content/docs/developers/decisions/` before code lands.
@@ -2327,6 +2331,7 @@ The largest single chunk. Editor first, agent pane second, but both in one binar
   - **Tests:** 14 in the module — the mapping, the four grammars, a range that stays inside its lines, the edit diff (including that it never splits a `😀`), the registry's caching, extension-to-language, and the two properties above — plus the oracle test against `tree-sitter-highlight`. The crate is 70 tests.
   - **Open:** no injections (markdown in a doc comment, HTML in a JS string), no locals query (so a grammar cannot dim an unused variable), and four grammars compiled in — the other eleven of README §5 and every extension grammar are P4.6-8. The P0-3 note's unmeasured item, highlight cost for a 3k-line window, is still unmeasured; the design makes it a per-edit rather than per-frame cost, but that wants a number.
 - [ ] **P6-3** TUI shell: ratatui `Layout` with editor pane, tab strip, status line (profile, mode, position), agent sidebar, transcript pane, command palette (`Ctrl-P`), which-key hints.
+  - **Updated 2026-12-15:** Forge now ships a `base: ratatui` renderer at the pinned rev. ADR 0018 moves the TUI shell to a Forge document on that base, tracked by issue #449. The shell panes stay Rust through `ForgeLibrary::render`. The hand-drawn shell stays until the document matches the screen.
   - **Started 2026-10-25 (the shell, drawn):** `acpilot tui --demo` draws the whole interface from `crates/acpilot-demo` — files tree, tab strip and editor, agent sidebar, status line, stats bar, command palette, which-key hints, toast, and the permission card with the diff in it. The demo is a *worker*, not a branch in the app: it speaks the same `Update` channel `backend::spawn` does, so every pane is the real pane and the design cannot promise something the product has no seam for. The seeded world is data only, in protocol types, in a crate of its own, so the desktop app (P10) renders the same sessions, tree, buffer and diff instead of a second guess — that is what "the same three panels in every UI" costs to keep true. **Keys:** `Tab` cycles files → editor → sessions → prompt and never lands in the terminal (a shell wants the byte); `?` lists the focused pane's keys; `Ctrl-P` opens the palette. A command that is not built is tagged with its task, and running it raises a toast (`planned · P7-4 · Go to definition`, "not implemented in this build") that the next key dismisses, with the same sentence on the status line — a modal was rejected because the screen is being reviewed rather than used, and a dialog would turn every press into two. Under 100 columns the tree folds away rather than squeezing the editor, and the status line drops the address while the stats bar drops the model and latency. **Not in this pass:** the tree and the buffer are seeded (P6-6, P6-4), no split panes or mouse, and the transcript has no scrollback of its own. The layout, the keys and the questions it is meant to settle are `site/src/content/docs/developers/measurements/tui-shell.md`. **Tests:** six in `acpilot-demo` (the transcript's ordering, the permission naming the diff's file, the tree's flattening, every planned row naming a task, the seeded screen having colour and a prompt, and the palette holding both kinds of row), seven more in the TUI (the palette filtering and running a planned row, a query that matches nothing, a notice dismissed by the next key, the tree moving and a file naming P6-1, the editor's cursor and `Ctrl-S`, the demo seeded through the real renderer, and a narrow terminal dropping the tree) and three drawing tests (the three panels and both footer rows, the palette's task tags, and the toast). Verified by running `tui --demo` at 140×42 and 80×24: palette filtering, the toast, the tree's toggle and open, the editor cursor and the status line's position, the terminal picker, the seeded screen, and copy mode.
 - [x] **P6-4** Editor pane: virtualised line rendering (only visible rows), horizontal scroll, gutter with line numbers + diff markers, current-line highlight, bracket matching, search-in-file (`/`), go-to-line. — **done 2026-10-28**
   - **Result:** the TUI's editor pane draws the seeded buffer as a real `acpilot_text::Document` now, and the arithmetic it needs is `acpilot-text::pane`, a new module of 20 tests. `Viewport` is two numbers — the first visible line and the first visible cell — plus a size, and it answers with the rows that fit and the cells of them the horizontal scroll left. `reveal` scrolls the least that puts a caret on screen, both ways, so a motion key never has to think about the view. `Find` is smart case, non-overlapping, per line, wrapping both directions, with `hit(offset)` telling the current match from the others by binary search because a pane asks once per cell it draws. `bracket_at` matches from the caret or the character just behind it, because the caret after typing `)` is past the bracket, and `parse_position` reads what a go-to-line box actually gets: `12`, `12:5`, `12 5`. The pane itself (`crates/acpilot-tui/src/editor.rs`) holds the document, one `Highlights` from the app's `Grammars`, the viewport, the git markers, the search and the two prompts, and paints rows as runs of a `SyntaxToken` plus a state — so the renderer maps tokens to theme colours and decides nothing about the text.
@@ -3117,10 +3122,12 @@ The `[windows]` and `[windows, wsl]` tickets wait until that path is done.
     the same commit found a runner and published `v0.2.11`, with `homebrew`, `tap` and
     `publish` green. This is a runner-acquisition fault, not a formula fault: `ci.yml`
     records the same fifteen-minute cut for `macos-latest` on 2026-12-01, and there it
-    moved the macOS check to `macos-26-intel`. The release job cannot move, because it
-    must run Homebrew on the architecture the arm64 formula names, so a rerun is its
-    remedy. The cancelled job lost no version: `publish` was skipped rather than
-    failed, and the tag was still absent when `version` ran again.
+    moved the macOS check to `macos-26-intel`. PR #456 pins the CI check and the
+    release jobs to `macos-15` (arm64), because its runner pool is much larger than
+    the `macos-latest` pool. The release jobs must stay arm64: they build the archive
+    and run Homebrew on the architecture the arm64 formula names. The cancelled job
+    lost no version: `publish` was skipped rather than failed, and the tag was still
+    absent when `version` ran again.
   - **Release 2026-12-04 (`v0.2.13`):** the run after #385 merged, `47223513567`, went
     green on all twelve jobs on its first attempt, with `ci.yml`'s run `47223513856`
     green beside it, and published at 00:02:30Z from merge `792bf6e`. It carried no
@@ -3866,7 +3873,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **DoD:** typing during a 10 s freeze loses nothing and flushes on resume; an external edit during
     the freeze produces a diff and no overwrite; a daemon restart reports the outbox as unsent rather
     than replaying it silently; a permission answer is retried with the same id and applied once.
-- [ ] **P19-4 · PTY coalescing and cancellation** (2d)
+- [x] **P19-4 · PTY coalescing and cancellation** (2d)
   - Coalesce terminal output into 16–30 ms frames, or keep a fixed tail with a skipped-byte marker,
     so a verbose build costs bounded memory and a bounded frame rate. Debounce LSP document sync and
     cancel an in-flight completion or hover when the cursor moves.
@@ -3879,10 +3886,30 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     frame a caller is about to consume saves nothing. `RemotePty` reports what a pane cost and logs
     it once when the terminal ends. Tests: two in `pty_remote::tests` (the bound holds and every
     byte is queued or counted; an oversized read survives and a closed queue ends the reader).
-  - **Open:** the 16–30 ms coalescing window, and the helper's own read pace, which is still one
-    notification per 8 KiB read. A pane cannot draw the dropped count yet: `skipped_bytes` is
-    logged, not sent, because a `TerminalNotice` variant is a wire change and belongs with P19-5's
-    attach cursor.
+  - **Result 2026-12-15:** the daemon pump and the helper both use a bounded coalescing queue.
+    The daemon draws at most one frame per 20 ms and at most 64 KiB per frame. The helper publishes
+    at most one `pty.data` notification per 20 ms and adds its dropped count to the notification.
+    Each queue holds 1 MiB, drops the oldest whole chunks, and counts every dropped byte. The
+    daemon adds the remote reader's count to the pump's count. A `frame` notice now carries an
+    optional `skipped` field, so a pane can read the dropped count without a new notice variant.
+    Tests: five in `terminal_output::tests`; one in `terminals::tests` for the published skipped
+    count; two in the helper's `coalesce::tests`; `crates/acpilotd/tests/terminal_coalescing.rs`
+    drives a real 100 MB flood and asserts a readable `TAIL-READY` tail, a non-zero skipped count,
+    and fewer than 1,200 frames. `measurements/terminal-coalescing.md` records 35 frames,
+    104,364,096 skipped bytes, and 0.450 ms maximum typing-write latency in 0.624 s. The LSP
+    client sends `$/cancelRequest` when a request spends its deadline (`client::tests`), and a
+    session skips an unchanged `didChange` (`session::tests`). A new `POST /v1/files/hover` and
+    `POST /v1/files/completion` pair asks the server at the caret. A new request for the same
+    document cancels the request in flight for that document, and the daemon sends
+    `$/cancelRequest` to the server. Tests: two in `client::tests` for cancellation before and
+    during a request, two in `session::tests` for the hover and completion answers, and three in
+    `lsp::tests` for the slot table and a moved cursor cancelling an in-flight hover or
+    completion.
+  - **Open:** the TUI has no hover or completion popup yet, so it sends neither request. The LSP
+    document sync skips unchanged text, but it has no timer debounce because the daemon sends the
+    buffer with each request rather than over a push channel. The pane does not draw the skipped
+    count yet. The agent-terminal path still feeds one chunk at a time. A remote terminal holds up
+    to 2 MiB across its two queues.
 - [x] **P19-5 · Resumable terminal attach** (3d)
   - The attach takes a cursor: the last sequence and the byte offset the client has drawn. The daemon
     answers from its screen model, so a reconnect mid-build shows the current screen and the
@@ -3914,7 +3941,7 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **DoD:** four scenarios run in CI where the tool exists and behind a named flag where it does not;
     each one asserts the state sequence, the absence of data loss and the presence of the recovery
     path; the WSL run is recorded in a measurement note with numbers.
-- [ ] **P19-7 · The client surfaces** (2d)
+- [x] **P19-7 · The client surfaces** (2d)
   - One badge and three choices: Retry, Keep editing offline, Inspect logs. The TUI puts it in the
     status line, the desktop app in its chrome, the browser in the session header, and all three read
     the same state. A degraded host is never a modal and never a reload.
@@ -3929,12 +3956,20 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
     the same word in its topbar. All three read `TransportState::worst`, which is now one function in
     `acpilot-proto` rather than a ranking per client, so the three cannot disagree about which host is
     the worst one.
-  - **Open:** `Retry`, `Keep editing offline` and `Inspect logs` have no home: every surface shows the
-    state and has no choice to offer. The page's badge is only as fresh as its load, because it is
-    read with the rest of the page rather than polled.
+  - **Result:** all three surfaces draw the same daemon state and offer the same three choices.
+    Retry calls `POST /v1/hosts/{id}/test` on the worst stalled host and refreshes the rows. Keep
+    editing offline records the choice and leaves the workspace open while saves wait in the outbox.
+    Inspect logs reads `GET /v1/logs`, the newest lines of the daemon's JSON log. The browser badge
+    polls every 3 s now, so a stall becomes visible without a reload. The TUI puts the choices in a
+    Transport menu (`F9`). The desktop puts them in the header and the command palette. The browser
+    opens them from the badge. None of them is a modal. Tests: the TUI menu and log page, the GUI
+    palette and transport choices, the web choices, and `crates/acpilotd/tests/logs.rs`.
+  - **Open:** the desktop window still has no editor, so Keep editing offline only records the
+    choice there. The log route reads the file the daemon writes. A daemon started with
+    `--foreground` answers an empty tail with the path.
   - **DoD:** the three surfaces show the same state for the same host; each choice does what it says;
     no path in any client reloads a workspace because a transport stalled.
-- [ ] **P19-8 · Measurement and docs** (1d)
+- [x] **P19-8 · Measurement and docs** (1d)
   - Record the numbers the thresholds rest on: time to detect a stall, typing latency during one,
     frames dropped under coalescing, and recovery time to `connected`. The note lives under
     `site/src/content/docs/developers/measurements/` and the design page cites it.
@@ -3945,6 +3980,14 @@ Part of this landed on 2026-12-08 as a fix rather than under a ticket: the helpe
   - **Open:** the design note's 3 s and 45 s thresholds are not the shipped ones. The note now says
     so, and cites the measurement, rather than implying the detector measures them. No operator page
     says what the badge means yet.
+  - **Result 2026-12-27:** `measurements/resilient-transport.md` gathers the shipped numbers for
+    stall detection, typing latency during a flood, dropped bytes and recovery time. The design note
+    cites it at the 3 s and 45 s thresholds and marks both as proposed. `systems/hosts.md` gains
+    "The transport badge", which names each state, what to do and which choice to take. The new note
+    is in `reference/measurements.md`.
+  - **Open 2026-12-27:** the three client choices (`Retry`, `Keep editing offline`, `Inspect logs`)
+    are still not drawn. That work remains P19-7. The 45 s `disconnected` threshold is still proposed
+    and not implemented.
   - **DoD:** the note holds numbers from a named machine; the design page's 3 s and 45 s thresholds
     cite it; the operator page says what the badge means and which choice to take.
 
@@ -4220,8 +4263,8 @@ gpui                       = "=0.2.2"          # exact pin; see D1 + ADR 0009 + 
 # gui fallback (P0-3 veto): iced = "0.14"
 # editor
 ropey                      = "1.6"
-tree-sitter                = "0.27"
-tree-sitter-highlight      = "0.27"
+tree-sitter                = "0.26"
+tree-sitter-highlight      = "0.26"
 imara-diff                 = "0.2"
 similar                    = "3"
 ignore                     = "0.4"

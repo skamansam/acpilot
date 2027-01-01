@@ -23,9 +23,12 @@ sources:
   - id: todo
     resource: "https://github.com/skamansam/acpilot/blob/main/TODO.md"
     title: "The plan text, phases P3, P8 and P19"
+  - id: measure
+    resource: "https://github.com/skamansam/acpilot/blob/main/site/src/content/docs/developers/measurements/resilient-transport.md"
+    title: "Resilient transport: thresholds and shipped numbers (P19-8)"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-15T00:00:00Z"
+  at: "2026-12-27T00:00:00Z"
 ---
 
 A WSL host under `cargo build` is not disconnected. It is busy. The pipe stalls,
@@ -103,17 +106,16 @@ paths name a stalled host. The daemon pings every live helper every 500 ms while
 nothing calls it, and marks a host `degraded` when a ping spends the one-second
 probe ceiling. A pong returns the host to `connected`. A call in flight still
 spends its twenty-second budget. Only then does the host become `degraded`. The
-next call probes a degraded host with the same one-second `ping`. The numbers
-are in [the call-budget
-measurement](/acpilot/developers/measurements/transport/) and [the heartbeat
-measurement](/acpilot/developers/measurements/transport-heartbeat/). The
-shipped heartbeat names a stopped idle host within 1.5 s. The 45 s figure below
-describes the framed transport this note proposes, not the one this build runs.
+next call probes a degraded host with the same one-second `ping`. The phase
+measurement holds the shipped numbers. The call path names a stalled host at its
+20 s budget. The idle heartbeat names one at 1.5 s. The 3 s and 45 s figures
+below are proposals. They describe the framed transport in this note, not the
+one this build runs.[^measure]
 
 Four states, and only one of them is fatal:
 
 ```
-            no lane-0 pong for 3 s
+            no lane-0 pong for 3 s (proposed)
 connected ─────────────────────────▶ degraded
     ▲                                   │
     │        any frame received          │
@@ -138,7 +140,8 @@ The shipped heartbeat uses the probe ceiling: one unanswered ping after the
 500 ms interval names a host `degraded`, measured at 1.5 s or less. That is
 inside the three seconds diagrammed above. Forty-five seconds as `disconnected`
 is still a proposal. This build does not implement it. A dead pipe or a stopped
-helper stays `degraded` until a call finds the pipe ended.
+helper stays `degraded` until a call finds the pipe ended. The phase measurement
+records both thresholds.
 
 ## Part three: what the client does with the gap
 
@@ -209,8 +212,15 @@ compatible and cannot prove liveness under load, which is the entire goal. The
 first is the recommendation, and it is why P19-1 is the largest ticket.
 
 [^issue405]: RFC: Resilient WSL/Remote Transport
+
 [^readme]: Acpilot README
+
 [^api]: The v1 API, frozen
+
 [^helper]: crates/acpilotd-helper
+
 [^wsl]: The WSL helper round trip
+
 [^todo]: The plan text
+
+[^measure]: Resilient transport: thresholds and shipped numbers (P19-8)

@@ -92,6 +92,7 @@ GET    /docs                             (HTML, no token: Swagger UI, --features
 
 GET    /v1/hosts                          POST   /v1/hosts
                                           POST   /v1/hosts/{id}/test
+GET    /v1/logs?lines=
 
 GET    /v1/workspaces                     POST   /v1/workspaces
 
@@ -133,6 +134,8 @@ GET    /v1/providers                      POST   /v1/providers
 
 GET    /v1/lsp/servers                    POST   /v1/lsp/servers/{id}/restart
                                           POST   /v1/lsp/servers/{language}/trust
+                                          POST   /v1/lsp/servers/{language}/select
+GET    /v1/lsp/catalog                    POST   /v1/lsp/install
 GET    /v1/lsp/servers/{id}/logs
 GET    /v1/lsp/diagnostics                POST   /v1/lsp/request
 
@@ -422,6 +425,12 @@ host_unavailable` with `transport` in `details`, and the failure is reported rat
 than stored. `connected` only becomes true when a helper answered in this process.
 An unknown id is `404`. `ACPILOT_SSH` and `ACPILOT_WSL` move the transport program
 for a host where it is not on `PATH`.
+
+`GET /v1/logs?lines=` returns the newest lines of the daemon's JSON log. `lines`
+defaults to 200 and clamps to 500. The body is `{ path, lines, truncated }`. `path`
+names the file, `lines` is oldest first, and `truncated` says whether older lines
+do not fit in the tail. A daemon started with `--foreground` writes no log file and
+answers an empty list with the path.
 
 ## Sessions and turns
 
@@ -765,6 +774,20 @@ rows' lines come back from the machine that has the file. A server on a host is 
 per workspace root and language, so two workspaces on one host are two indexes. It
 is stopped by the same idle sweep as a local one.
 
+`POST /v1/files/hover` takes `PositionRequest { path, offset, text?, workspace? }`.
+`offset` counts characters in the buffer. The answer is `FileHover { server?,
+encoding?, contents? }`. An absent `server` means nothing answered. An absent
+`contents` is a server that has nothing to show.
+
+`POST /v1/files/completion` takes the same request. The answer is `FileCompletion
+{ server?, encoding?, items }`, and each row is `CompletionItem { label, detail?,
+kind?, insert_text? }`. An absent `server` means nothing answered. An empty `items`
+list is a server that has nothing to offer.
+
+A new hover or completion request for the same document cancels the request that
+is in flight for that document. The daemon sends `$/cancelRequest` to the server.
+The cancelled request answers with no `server`, and the newer request runs.
+
 `POST /v1/files/format` takes `FileFormatRequest { path, text, workspace? }` and
 asks that server to format the buffer. It answers `FileFormat { path, text,
 formatted, server?, reason? }`. `formatted` is true only when a server answered, and
@@ -954,8 +977,9 @@ something the person can fix rather than a daemon fault. A missing `git` is stil
 `502`.
 
 Config changes remain a separate, unbuilt action. All three surfaces read these
-routes and prepare or restore the index. The TUI opens with `F6` and shows separate
-**Unstaged** and **Staged** sections. It uses `h`/`l` to choose an unstaged hunk and
+routes and prepare or restore the index. The TUI opens a docked panel with `F6`. It
+lists the changed files by file name in a tree or flat view. `Enter` or a click
+opens the diff in an editor tab. It uses `h`/`l` to choose an unstaged hunk and
 `Shift-S` to stage it. It uses `s`/`u` for the whole path and `d`/`x` for
 discard/checkout. `y` approves and `n` cancels the destructive pair. The desktop
 overlay uses the same `F6`, sections and keys. Both draft and edit in a composer,
@@ -1059,7 +1083,7 @@ output can contain anything a shell can print:
 | client → daemon | text | `{"type":"resize","cols":100,"rows":30}` or `{"type":"detach"}` |
 | daemon → client | text | `{"type":"attached","terminal":{…},"seq":n,"replay_bytes":n}` first |
 | daemon → client | binary | Exactly `replay_bytes` of screen, then live output |
-| daemon → client | text | `{"type":"frame","seq":n,"cols":n,"rows":n}`, before each live frame |
+| daemon → client | text | `{"type":"frame","seq":n,"cols":n,"rows":n,"skipped":n}`, before each live frame |
 | daemon → client | text | `{"type":"exit","code":0}` last, then the socket closes |
 
 `attached` is always the first frame, and its `seq` is the last sequence the replay
@@ -1068,7 +1092,10 @@ terminal's current screen drawn with the escape sequences that reproduce it. Tha
 why attaching late is the normal case rather than a race. A pane that opens on a
 command that finished two minutes ago shows what it printed. Live output follows, and
 a `frame` notice names each chunk's sequence and the grid the daemon laid it out at.
-A pane can then tell a repeated frame from a lost one.
+A pane can then tell a repeated frame from a lost one. The daemon draws at most
+one frame per 20 ms and caps the screen pump queue at 1 MiB. The `skipped` field
+in a `frame` notice names bytes the daemon dropped since the previous frame.
+Absent means zero.
 
 `WS /v1/terminals/{id}/attach?since=n` attaches from a cursor: `n` is the last
 sequence the pane drew. The daemon keeps the tail of the program's output, up to

@@ -43,6 +43,7 @@
 //! terminal by hand would be `unsafe`, which this workspace forbids.
 
 mod base64;
+mod coalesce;
 mod lsp;
 mod output;
 mod pty;

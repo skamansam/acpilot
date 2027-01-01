@@ -157,7 +157,7 @@ pub fn diff() -> Diff {
         path: DIFF_PATH.to_owned(),
         hunks: vec![
             Hunk {
-                header: "@@ -8,6 +8,12 @@ pub struct TerminalPane {".to_owned(),
+                header: "@@ -8,2 +8,6 @@ pub struct TerminalPane {".to_owned(),
                 lines: vec![
                     line(DiffKind::Context, "    pub exit: Option<Option<i32>>,"),
                     line(
@@ -174,7 +174,7 @@ pub fn diff() -> Diff {
                 ],
             },
             Hunk {
-                header: "@@ -126,7 +132,9 @@ impl TerminalPane {".to_owned(),
+                header: "@@ -126,3 +132,4 @@ impl TerminalPane {".to_owned(),
                 lines: vec![
                     line(
                         DiffKind::Context,
@@ -228,7 +228,7 @@ mod tests {
             "{patch}"
         );
         assert!(patch.contains("+++ b/crates/acpilot-tui/src/app.rs"));
-        assert!(patch.contains("@@ -8,6 +8,12 @@ pub struct TerminalPane {"));
+        assert!(patch.contains("@@ -8,2 +8,6 @@ pub struct TerminalPane {"));
         assert!(patch.contains("+    pub mode: PaneMode,\n"), "{patch}");
         assert!(
             patch.contains("-        self.scroll = offset;\n"),

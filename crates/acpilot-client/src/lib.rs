@@ -36,7 +36,7 @@ use acpilot_proto::terminal::TerminalSummary;
 use acpilot_proto::workspace::{WorkspaceOpenRequest, WorkspaceSummary};
 use eventsource_stream::Eventsource;
 use futures::stream::BoxStream;
-use futures::{StreamExt, stream};
+use futures::{Stream, StreamExt, stream};
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 
@@ -262,6 +262,36 @@ impl Client {
     /// disagree exactly when somebody needs them to agree (P19-7).
     pub async fn hosts(&self) -> Result<Vec<acpilot_proto::host::HostSummary>, ClientError> {
         self.get("/v1/hosts").await
+    }
+
+    /// `POST /v1/hosts/{id}/test` — ask the daemon to test one host now.
+    ///
+    /// The Retry choice. The daemon dials or probes the host and answers with
+    /// the row it learned. The client shows the daemon's state, not a second
+    /// opinion of its own.
+    pub async fn test_host(
+        &self,
+        id: &str,
+    ) -> Result<acpilot_proto::host::HostSummary, ClientError> {
+        let path = format!("/v1/hosts/{}/test", query_value(id));
+        let request = self.http.post(self.request_url(&path));
+        self.send(request, &path).await
+    }
+
+    /// `GET /v1/logs` — the newest lines of the daemon's JSON log.
+    ///
+    /// The Inspect logs choice. The route is outside the frozen OpenAPI document
+    /// like `/v1/hosts`, because the log file is a daemon fact rather than part
+    /// of the session contract.
+    pub async fn logs(
+        &self,
+        lines: Option<usize>,
+    ) -> Result<acpilot_proto::log::LogTail, ClientError> {
+        let path = match lines {
+            Some(lines) => format!("/v1/logs?lines={lines}"),
+            None => "/v1/logs".to_owned(),
+        };
+        self.get(&path).await
     }
 
     /// `POST /v1/files/outbox`: hold a save this client could not make.
@@ -515,6 +545,51 @@ impl Client {
         self.get("/v1/lsp/servers").await
     }
 
+    /// `GET /v1/lsp/catalog?language=`.
+    ///
+    /// The signed catalog's servers, filtered to one language when given, with
+    /// this host's install state on each row.
+    pub async fn lsp_catalog(
+        &self,
+        language: Option<&str>,
+    ) -> Result<Vec<acpilot_proto::lsp::LspCatalogServer>, ClientError> {
+        let path = match language {
+            Some(language) => format!("/v1/lsp/catalog?language={}", query_value(language)),
+            None => "/v1/lsp/catalog".to_owned(),
+        };
+        self.get(&path).await
+    }
+
+    /// `POST /v1/lsp/install`: download and install one catalog server.
+    ///
+    /// When `language` is present, the daemon also selects the installed server
+    /// for that language.
+    pub async fn install_lsp_server(
+        &self,
+        request: &acpilot_proto::lsp::LspInstallRequest,
+    ) -> Result<acpilot_proto::lsp::LspCatalogServer, ClientError> {
+        let http = self
+            .http
+            .post(self.request_url("/v1/lsp/install"))
+            .json(request);
+        self.send(http, "/v1/lsp/install").await
+    }
+
+    /// `POST /v1/lsp/servers/{language}/select`: choose which server answers a
+    /// language.
+    pub async fn select_language_server(
+        &self,
+        language: &str,
+        id: &str,
+    ) -> Result<acpilot_proto::lsp::LspServerSummary, ClientError> {
+        let path = format!("/v1/lsp/servers/{language}/select");
+        let request = self
+            .http
+            .post(self.request_url(&path))
+            .json(&acpilot_proto::lsp::LspSelectRequest { id: id.to_owned() });
+        self.send(request, &path).await
+    }
+
     /// `POST /v1/lsp/servers/{language}/trust`: record the program a person approved.
     ///
     /// Keyed by language, because a language is what a client lists; the daemon stores
@@ -583,6 +658,55 @@ impl Client {
             .post(self.request_url("/v1/files/diagnostics"))
             .json(&body);
         self.send(request, "/v1/files/diagnostics").await
+    }
+
+    /// `POST /v1/files/hover`.
+    ///
+    /// What the daemon's language server says about the token at `offset`, which
+    /// counts characters in the buffer. The text travels because an edited buffer
+    /// is not the file on disk. A newer request for the same file cancels this one
+    /// on the server, because the cursor moved on.
+    pub async fn hover(
+        &self,
+        path: &str,
+        offset: usize,
+        text: &str,
+    ) -> Result<acpilot_proto::file::FileHover, ClientError> {
+        let body = acpilot_proto::file::PositionRequest {
+            workspace: None,
+            path: path.to_owned(),
+            offset,
+            text: Some(text.to_owned()),
+        };
+        let request = self
+            .http
+            .post(self.request_url("/v1/files/hover"))
+            .json(&body);
+        self.send(request, "/v1/files/hover").await
+    }
+
+    /// `POST /v1/files/completion`.
+    ///
+    /// What the daemon's language server offers at `offset`, which counts
+    /// characters in the buffer. A newer request for the same file cancels this
+    /// one on the server, because the cursor moved on.
+    pub async fn completion(
+        &self,
+        path: &str,
+        offset: usize,
+        text: &str,
+    ) -> Result<acpilot_proto::file::FileCompletion, ClientError> {
+        let body = acpilot_proto::file::PositionRequest {
+            workspace: None,
+            path: path.to_owned(),
+            offset,
+            text: Some(text.to_owned()),
+        };
+        let request = self
+            .http
+            .post(self.request_url("/v1/files/completion"))
+            .json(&body);
+        self.send(request, "/v1/files/completion").await
     }
 
     /// `POST /v1/files/format`.
@@ -777,7 +901,7 @@ impl Client {
 
     /// `POST /v1/git/commit`.
     ///
-    /// Commits the index with a message the person confirmed. It does not stage
+    /// Commits the index with a message the person approved. It does not stage
     /// anything first: the index is what the person prepared through [`Self::stage`].
     pub async fn commit(
         &self,
@@ -958,12 +1082,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, &path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => model_run_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => model_run_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     pub async fn terminals(
@@ -1119,12 +1245,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, &path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => session_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => session_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     async fn open_profile_events(
@@ -1140,12 +1268,14 @@ impl Client {
         if !response.status().is_success() {
             return Err(self.api_error(response, path).await);
         }
-        Ok(Box::pin(response.bytes_stream().eventsource().map(
-            |frame| match frame {
-                Ok(frame) => profile_frame(&frame),
-                Err(error) => Err(ClientError::Stream(error.to_string())),
-            },
-        )))
+        Ok(Box::pin(
+            strip_bom(response.bytes_stream())
+                .eventsource()
+                .map(|frame| match frame {
+                    Ok(frame) => profile_frame(&frame),
+                    Err(error) => Err(ClientError::Stream(error.to_string())),
+                }),
+        ))
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ClientError> {
@@ -1231,7 +1361,7 @@ fn status_code(status: StatusCode) -> &'static str {
 pub enum ModelRunStream {
     /// The run exists; the frames after this one carry its id.
     Started {
-        /// Run identifier, which the record is fetched by.
+        /// The record's run identifier.
         run_id: String,
     },
     /// Answer text, as the provider produced it. A provider that ignores
@@ -1373,6 +1503,39 @@ fn profile_frame(frame: &eventsource_stream::Event) -> Result<ProfileStream, Cli
             data: frame.data.clone(),
         }),
     }
+}
+
+/// Remove a leading UTF-8 byte order mark from a byte stream before the SSE
+/// parser sees it.
+///
+/// `eventsource-stream` 0.2.3 slices a leading U+FEFF at byte index 1. The mark
+/// is three bytes, so the slice panics on any stream that starts with one
+/// (RUSTSEC-2026-0733). No release fixes the flaw. A chunk that ends partway
+/// through the mark waits for the next chunk.
+fn strip_bom<S, B, E>(stream: S) -> impl Stream<Item = Result<Vec<u8>, E>>
+where
+    S: Stream<Item = Result<B, E>>,
+    B: AsRef<[u8]>,
+{
+    const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+    let mut pending: Vec<u8> = Vec::new();
+    let mut decided = false;
+    stream.map(move |chunk| {
+        let bytes = chunk.map(|chunk| chunk.as_ref().to_vec())?;
+        if decided {
+            return Ok(bytes);
+        }
+        pending.extend_from_slice(&bytes);
+        if pending.starts_with(&BOM) {
+            decided = true;
+            return Ok(pending[BOM.len()..].to_vec());
+        }
+        if pending.is_empty() || (pending.len() < BOM.len() && BOM.starts_with(&pending)) {
+            return Ok(Vec::new());
+        }
+        decided = true;
+        Ok(std::mem::take(&mut pending))
+    })
 }
 
 /// The notice in a `diagnostics` frame's body.
@@ -1520,5 +1683,23 @@ mod tests {
             SessionStream::Other { event, .. } => assert_eq!(event, "session.renamed"),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_reaches_the_parser_removed() {
+        let chunks: Vec<Result<Vec<u8>, std::convert::Infallible>> = vec![
+            Ok(vec![0xEF]),
+            Ok(vec![0xBB]),
+            Ok(vec![0xBF]),
+            Ok(b"event: hello\ndata: {}\n\n".to_vec()),
+        ];
+        let events: Vec<_> = futures::executor::block_on(
+            strip_bom(futures::stream::iter(chunks))
+                .eventsource()
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(events.len(), 1);
+        let event = events[0].as_ref().expect("the mark was removed");
+        assert_eq!(event.event, "hello");
     }
 }

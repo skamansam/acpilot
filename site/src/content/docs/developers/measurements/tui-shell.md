@@ -7,9 +7,12 @@ sources:
   - id: history
     resource: "https://github.com/skamansam/acpilot/blob/main/docs/notes/tui-shell.md"
     title: "The historical copy in docs/"
+  - id: frame
+    resource: "https://github.com/skamansam/acpilot/blob/main/crates/acpilot-tui/examples/frame.rs"
+    title: "crates/acpilot-tui/examples/frame.rs: the frame budget example"
 generated:
   by: "codebuff/deepseek-v4.1-flash"
-  at: "2026-12-05T11:00:00Z"
+  at: "2026-12-23T00:00:00Z"
 ---
 **Status:** designed, drawn and wired where the table below says so. `acpilot tui
 --demo` is the screen this note describes. Everything in it that has a backend
@@ -60,7 +63,7 @@ keys. The picker is closed by the time commands go into it.
 ├─────────────────────┴──────────────────────────────┼─────────────────────────────┤
 │                                                     │ Prompt · Enter sends       │
 └─────────────────────────────────────────────────────┴─────────────────────────────┘
- ● profile · focus · 17:9 · status                                       daemon
+ ● profile · focus · 17:9 · status                 rust · rust-analyzer  daemon
  ● lmstudio · qwen2.5-coder-7b  21 620 tok · $0.000 │ ● anthropic … 7 060 tok
 ```
 
@@ -85,8 +88,9 @@ point of the split.
   below 100 columns rather than squeezing the editor. - **Text** is a tab strip
   and the buffer. It has a gutter for line numbers and git markers, the current
   line highlighted, and the cursor at the position the status line reports. The
-  buffer is a real document (P6-4). The rows are built from the viewport, so it
-  draws only the lines that fit and only the cells the horizontal scroll left.
+  tab strip carries no language detail. The buffer is a real document (P6-4).
+  The rows are built from the viewport, so it draws only the lines that fit and
+  only the cells the horizontal scroll left.
   Their colours are the highlighter's tokens resolved through the theme. -
   **Agents** is the session list, the transcript and the composer, in that
   order. They answer what you can open, what it said, and what you want to say.
@@ -98,12 +102,15 @@ point of the split.
   line and the title says `streaming`. The composer is multiline, and `@` opens
   a path completion the daemon walks. - The **status line** is connection,
   profile, focused pane, cursor, last message, and the daemon address when there
-  is room for it. - The **stats bar** is one row per integration: provider,
+  is room for it. The language badge (LSB) sits at the right end. It names the
+  open file's language and server, and a click opens the server picker. -
+  The **stats bar** is one row per integration: provider,
   model, tokens both ways, money, latency. A provider that stopped answering is
   drawn hollow, not hidden.
 
-Overlays, back to front: the agent picker, the terminal picker, the key list and
-the palette. Then the content search's jump list, the source-control pane, the
+Overlays, back to front: the agent pin, the agent picker, the skill picker, the
+language-server trust card, the language-server picker and the terminal picker.
+Then the key list and the palette. Then the content search's jump list, the
 permission card, the diff review that answers it, the commit composer and the
 toast.
 
@@ -120,13 +127,14 @@ document open.
 | Sessions, transcript, composer | real, over the daemon. The transcript is a pane (`Tab`, `F3`) with scroll, find, copy, markdown, foldable tool calls and thinking rows, and a streaming cursor. The composer is multiline with `@path` completion from the daemon's walk | — |
 | Permission card | real: the request's own title, kind and session. A preview of the write when it is one. One row per option the request actually sent (`y` once, `a` always for the session, `n` deny). `Tab`/`Shift-Tab` move between questions that are waiting. `Esc` answers later. The card is drawn over the transcript while it streams. A turn in flight is exactly when an agent asks | — |
 | Diff review | real: `Ctrl-D` opens it over the card, unified or two columns, a decision per hunk, answered through the same permission path. `Esc` closes it and leaves the question pending | — |
-| Source control | real: `F6` opens a modal pane over the shell, fed by `GET /v1/git/status` and both halves of `GET /v1/git/diff`. The changed paths are on the left. The selected file's **Unstaged** and **Staged** sections are on the right, one hunk at a time, with the chosen unstaged hunk marked. `j`/`k` choose a path and `h`/`l` choose an unstaged hunk. `Shift-S` stages that one hunk through `POST /v1/git/stage-hunk`, `PgUp`/`PgDn` scroll the diff, and `s`/`u` move the selected path in or out of the index through `POST /v1/git/stage` and `/unstage`. `r` asks the daemon again. `d` arms `POST /v1/git/discard` (working tree back to the index, staged changes kept) and `x` arms `POST /v1/git/checkout` (both halves back to `HEAD`). Both wait for `y`, and `n` or `Esc` cancels. Checkout is refused before the first commit and for an untracked path, where discard is the action that removes it. `--demo` uses its one seeded changed file and refuses the writes | — |
+| Source control | real: a docked panel like the file manager, opened with `F6` and fed by `GET /v1/git/status` and both halves of `GET /v1/git/diff`. It lists the changed files by file name. The button at the top or `t` switches between the nested tree and the flat list. The selected path is marked. A click or `Enter` opens its diff in the preview tab with the native Forge `Diff` viewer and leaves the panel open. A double click or `Ctrl-Enter` opens a normal diff tab. `j`/`k` choose a path and `h`/`l` choose an unstaged hunk. `Shift-S` stages that one hunk through `POST /v1/git/stage-hunk`, and `s`/`u` move the selected path in or out of the index through `POST /v1/git/stage` and `/unstage`. `r` asks the daemon again. `d` arms `POST /v1/git/discard` (working tree back to the index, staged changes kept) and `x` arms `POST /v1/git/checkout` (both halves back to `HEAD`). Both wait for `y`, and `n` or `Esc` cancels. Checkout is refused before the first commit and for an untracked path, where discard is the action that removes it. `--demo` uses its one seeded changed file and refuses the writes | — |
+| Diff tab | real: the active changed file draws through the native Forge `Diff` element. The `acpilot.DiffToolbar` above it names the path and offers a mode button; the button or `m` switches split and unified view. `j`/`k` or the arrows scroll, `PgUp`/`PgDn` page, `g`/`Home` and `G`/`End` jump, `[`/`]` switch tabs, and `q` or `Ctrl-W` closes the tab. The hand-drawn fallback draws the same patch and toolbar. A preview tab shows its name in italic and becomes normal on edit, on a double click on the file or tab, or with `Ctrl-Enter`. Every tab has a close button | — |
 | Commit composer | real: `c` opens it over the source pane, and `Ctrl-G` asks the open session for a draft through `POST /v1/git/commit-message`. The message is editable with arrows, `Home`/`End`, `Backspace`/`Delete` and `Enter`. `Ctrl-S` asks, `y` sends the whole message to `POST /v1/git/commit`, and `Esc` closes without writing. The route refuses an empty message and an empty index before git runs, and maps a hook's refusal to `409` | — |
 | Terminal pane | real attach, scrollback, find, copy mode, picker | P6-10 (done in the TUI) |
 | Command palette, which-key, toast | real | — |
 | Theme | real: every colour is a token from the theme the settings name (`theme_tui` over `theme`). The token resolves for the terminal, the desktop app and the page the daemon serves. An activated pack's theme resolves beside the built-ins. A running client watches the settings files and recolours on save. `theme_follow_terminal` solves the terminal's palette from the terminal's own `OSC 11`/`10` pair instead of naming one | `prefs.changed` over the daemon's event stream (P4-7) |
-| File tree | real: the daemon's `GET /v1/files/list`, one directory per row opened and spliced into the flat list with a depth. `Enter` reads a file through `GET /v1/files` and opens it in the editor. `H` asks for the rows an ignore rule hides (`include_ignored`), which arrive marked and are drawn greyed. `/` searches the workspace by path through `GET /v1/files/search`. It ranks a substring or initials and walks with the same ignore rules. A find cannot see what the tree cannot. `Ctrl-Shift-F` (or the palette's **Search file contents**) opens a jump list fed by `GET /v1/files/grep`. Each row carries the line with the words that matched marked (folded the way the daemon folded them). `Enter` opens the file at that line. A row's letter is the daemon's, not the client's. The listing marks each path with what git says changed (`M`, `A`, `?`, `D`, `!`). It gives a directory the most urgent change beneath it. A workspace that is not a repository, or a host without `git`, shows none rather than claiming everything is committed | P6.5-4 opens that pane with `F6`, drawing the changed paths and the selected file's diff |
-| Editor | real: a `Document` drawn through `acpilot-text::pane`. It has virtualised rows and horizontal scroll. The gutter has numbers. It also has git markers parsed from the diff, a current line and bracket matching. The daemon's language-server problems appear as gutter letters. The letters refresh once the buffer has been still for 480 ms. `/` finds with smart case and `Ctrl-G` goes to a line. A click lands a caret, a drag selects and `y` copies, and a wheel scrolls the view. It is editable: `i`/`a`/`I`/`A`/`o`/`O` enter insert mode, `u` and `Ctrl-Z` undo, `Ctrl-Y` redoes, and the title names the mode the keys are in. `v` enters visual mode, where motions extend the run and `y` copies it, `d`/`x` remove it, and `Esc` leaves. `:` opens a command line with `:w`, `:q`/`:q!`, `:N` and `:e path`. A run of Up/Down keeps the column it started from across a short line, and Shift-click extends a selection. The buffer is whatever the tree opened, or the seeded one in `--demo`, and a `+` on the tab says the text is not the file's. Its normal and visual keys are the keymap's, so `keymap.toml` can move them | P7-10 (saving) |
+| File tree | real: the daemon's `GET /v1/files/list`, one directory per row opened and spliced into the flat list with a depth. `Enter` or a single click reads a file through `GET /v1/files` and opens it in the preview tab. A double click or `Ctrl-Enter` opens a normal tab. `H` asks for the rows an ignore rule hides (`include_ignored`), which arrive marked and are drawn greyed. `/` searches the workspace by path through `GET /v1/files/search`. It ranks a substring or initials and walks with the same ignore rules. A find cannot see what the tree cannot. `Ctrl-Shift-F` (or the palette's **Search file contents**) opens a jump list fed by `GET /v1/files/grep`. Each row carries the line with the words that matched marked (folded the way the daemon folded them). `Enter` opens the file at that line. A row's letter is the daemon's, not the client's. The listing marks each path with what git says changed (`M`, `A`, `?`, `D`, `!`). It gives a directory the most urgent change beneath it. A workspace that is not a repository, or a host without `git`, shows none rather than claiming everything is committed | P6.5-4 opens that pane with `F6`, drawing the changed paths and the selected file's diff |
+| Editor | real: a `Document` drawn through `acpilot-text::pane`. It has virtualised rows and horizontal scroll. The gutter has numbers. It also has git markers parsed from the diff, a current line and bracket matching. The daemon's language-server problems appear as gutter letters. The letters refresh once the buffer has been still for 480 ms. `/` finds with smart case and `Ctrl-G` goes to a line. A click lands a caret, a drag selects and `y` copies, and a wheel scrolls the view. It is editable: `i`/`a`/`I`/`A`/`o`/`O` enter insert mode, `u` and `Ctrl-Z` undo, `Ctrl-Y` redoes, and the title names the mode the keys are in. `v` enters visual mode, where motions extend the run and `y` copies it, `d`/`x` remove it, and `Esc` leaves. `:` opens a command line with `:w`, `:q`/`:q!`, `:N` and `:e path`. A run of Up/Down keeps the column it started from across a short line, and Shift-click extends a selection. The buffer is whatever the tree opened, or the seeded one in `--demo`, and a `+` on the tab says the text is not the file's. One preview tab exists at a time. A new single click reuses it, a first edit promotes it to a normal tab, and every tab has a close button. `Ctrl-W` closes the active tab. Its normal and visual keys are the keymap's, so `keymap.toml` can move them | P7-10 (saving) |
 | Stats bar | real: one row per integration from `GET /v1/stats`, drawn by `acpilot-stats` (the crate the desktop app and the page also use). A context and a credit track per row. An indeterminate track when nobody reported a denominator. The fill is coloured by source rather than by level, and `F4` shows where each figure came from. The daemon's rows are a provider row per declaration plus the agent roster. An agent with a conversation behind it gets an estimated context, and no window unless the agent names one. A provider reports credits only where the daemon knows a balance endpoint (OpenRouter today). So a live bar before any session is rows that say so, and the seeded rows in `--demo` exercise all four sources | configured windows and plan ceilings (P4.5-12 `Open:`) |
 | Outline panel | real: `acpilot_text::outline` collects the open buffer's definitions from the parse tree. `Show outline` in the Panels menu puts it up, `j`/`k` choose and `Enter` puts the caret on the definition's line. It re-reads when the text has changed since the last read, because `App::tick` compares `Document::revision`. A burst of typing therefore costs one parse a frame rather than one per keystroke | — |
 | Project map panel | real: the agent writes `.acpilot/project-map.toml` — `updated`, then one `[[areas]]` with a `name`, the `path` it owns, a `summary` and the `depends_on` it leans on — and `GET /v1/project/map` parses it where the workspace is. The panel lists the areas in the order the agent wrote them. It marks the area the open file belongs to (deepest path wins, compared by segments so `crates/tui` is not the parent of `crates/tui-tools`). It opens its summary and edges. `j`/`k` choose, `Enter` puts a summary on the status line, and `r` re-reads a map the agent has just rewritten. A workspace with no map says so rather than showing an empty list | a regeneration prompt over the tree and the README. The map is a document a person can correct, so the panel reads it rather than writing it |
@@ -142,7 +150,7 @@ document open.
 | agent picker | `j`/`k` choose · `Enter` chooses the agent and reveals the assistant · `Esc`/`q` close |
 | menu bar | `←`/`→` titles · `↓`/`Enter` open · `↑`/`↓` rows · `Enter` run · `Esc` back one level · `Alt`+letter another menu · click and hover work too |
 | transcript | the copy keys below. The keyboard being there is what reading it means. `Enter` folds or opens the tool call or thinking row under the cursor |
-| files | `j`/`k` move. `h`/`l` collapse or expand. `Enter` opens. `/` finds a file across the workspace. The daemon's walk applies the ignore rules. `↑`/`↓` choose, `Enter` opens, and `Esc` puts the tree back. `H` shows the paths an ignore rule hides, greyed and italic. It asks every open directory again so the tree keeps its shape. A click focuses the tree on that row. `Ctrl-R` re-lists, which is how a change to `tree_respect_gitignore` arrives. The tree is the daemon's listing, so it hides what the workspace's `.gitignore` files hide unless that preference or `H` says otherwise |
+| files | `j`/`k` move. `h`/`l` collapse or expand. `Enter` or a click opens in the preview tab. A double click or `Ctrl-Enter` opens a normal tab. `/` finds a file across the workspace. The daemon's walk applies the ignore rules. `↑`/`↓` choose, `Enter` opens, and `Esc` puts the tree back. `H` shows the paths an ignore rule hides, greyed and italic. It asks every open directory again so the tree keeps its shape. A click focuses the tree on that row. `Ctrl-R` re-lists, which is how a change to `tree_respect_gitignore` arrives. The tree is the daemon's listing, so it hides what the workspace's `.gitignore` files hide unless that preference or `H` says otherwise |
 | editor | `h`/`j`/`k`/`l` move the cursor in a column that Up/Down remembers. `0`/`$` go to the start or end of the line. `PgUp`/`PgDn` move a page. `/` or `Ctrl-F` finds. `n`/`N` go to the next or previous match. `Ctrl-G` goes to a line and column. `v` selects. `y` copies the selection. `Esc` clears it. `Ctrl-S` or `:w` saves. `:` opens the command line (`:q` refuses unsaved text, `:q!` discards). `i`/`a` insert at the caret or after it. `I`/`A` insert at the line's start or end. `o`/`O` open a line below or above. `u`/`Ctrl-Z` undo. `Ctrl-Y` redo. `x` removes a character. `F12` goes to the definition. A click puts the caret. Shift-click extends the selection. Drag selects. The wheel scrolls the view |
 | visual mode | motions (`h`/`j`/`k`/`l`, arrows, `0`/`$`, `PgUp`/`PgDn`) extend the run · `y` copy · `d`/`x` remove · `:` a command · `v`/`Esc`/click leave |
 | insert mode | any key is text · `Enter` a line · `Backspace`/`Delete` a character · `Tab`/`Shift-Tab` indent/outdent · arrows and `Home`/`End` move · `Ctrl-Z` undo · `Esc` normal mode |
@@ -151,7 +159,8 @@ document open.
 | prompt | `Enter` send · `Alt-Enter`/`Shift-Enter`/`Ctrl-Enter` a line · `@` complete a path · arrows and `Home`/`End` move the caret · `Backspace`/`Delete` edit beside it · `Esc` back to the list |
 | terminal | any key is a byte · `F2` copy mode · drag selects · `Ctrl-T` leave |
 | copy mode | `j`/`k`/`h`/`l` move · `Ctrl-U`/`Ctrl-D` page · `g`/`G` top/live · `/` find (smart-case) · `n`/`N` next match · `v` select · `V` whole lines · `y` copy · `Esc` leaves |
-| source control | `j`/`k` changed file · `h`/`l` unstaged hunk · `Shift-S` stage hunk · `PgUp`/`PgDn` diff · `s`/`u` stage/unstage path · `d`/`x` discard/checkout · `c` compose · `g` generate and compose · `r` re-read · `Esc`/`q` close |
+| source control | `j`/`k` changed file · `Enter`/click preview diff · double click or `Ctrl-Enter` normal diff tab · `t` tree/flat view · `h`/`l` unstaged hunk · `Shift-S` stage hunk · `s`/`u` stage/unstage path · `d`/`x` discard/checkout · `c` compose · `g` generate and compose · `r` re-read · `Esc`/`q` close |
+| diff tab | `m` or button split/unified · `j`/`k` scroll · `PgUp`/`PgDn` page · `g`/`G` top/bottom · `[`/`]` tab · `q` or `Ctrl-W` close tab |
 | commit composer | printable keys and `Enter` edit · arrows/`Home`/`End` move · `Backspace`/`Delete` edit · `Ctrl-G` generate from the open session · `Ctrl-S` ask to commit · `y`/`Enter` confirm · `n`/`Esc` cancel · `Esc` close when not committing |
 | review | `j`/`k` hunk · `a` accept · `x` reject · `A`/`X` all · `s` split/inline · `y` answer · `n` decline · `Esc` or `Ctrl-D` close |
 | permission card | `y` allow once · `a` allow always for this session · `n` deny, only for the options the request sent · `Tab`/`Shift-Tab` the next/previous question · `Esc` answer later. **SEssion → Answer Permission…** brings the card back |
@@ -311,6 +320,25 @@ regression. A sustained doubling is another matter, and that is what the mean
 and the p95 see. It is exactly the bug the budget exists to name. `frame-budget`
 in `.github/workflows/ci.yml` runs it in release and is one of `required`'s
 jobs.
+
+The Forge document path takes `--forge`.[^frame]
+
+```bash
+cargo run --release -p acpilot-tui --example frame -- 200 60 300 --budget 16.7 --forge
+```
+
+On 2026-12-18, one release run at gpui-forge 1.1.9 measured 300 frames of the
+demo world at 200×60. Mean was **0.544 ms**, p95 was **0.738 ms** and worst was
+**0.961 ms**. The worst frame is 6% of the 16.7 ms budget, and the run passed the
+budget gate. CI's
+`frame-budget` job runs this command beside the hand-drawn run and holds both
+paths to the same budget. Both paths share the drawing code for every pane. The
+document now owns the pane columns and the tab strip, so the difference is the
+document's layout and composition cost. This is one release run, not a range
+across runs.
+
+[^frame]: `crates/acpilot-tui/examples/frame.rs` documents the `--forge` flag and
+the budget gate.
 
 The gutter's markers are git's answer, not the buffer's. `acpilot-git` parses
 the same patch the permission card shows. So the `~` beside a line and the hunk
